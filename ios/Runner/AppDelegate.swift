@@ -3,14 +3,28 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  let audio = AudioBridge()
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // A device-bound Keychain key cannot unlock an iCloud copy on another device.
+    // Exclude the library before Dart creates its database and audio directories.
+    if var support = try? FileManager.default.url(
+      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+    ) {
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try? support.setResourceValues(values)
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let channel = FlutterMethodChannel(
+      name: "vm/audio", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    channel.setMethodCallHandler(audio.handle)
   }
 }

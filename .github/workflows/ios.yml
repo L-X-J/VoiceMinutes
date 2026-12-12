@@ -1,0 +1,33 @@
+name: iOS
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Xcode and iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          plutil -lint ios/Runner/Info.plist ios/Runner/Runner.entitlements ios/Runner/PrivacyInfo.xcprivacy
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.3'
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Build iOS Simulator app
+        run: flutter build ios --debug --simulator --no-codesign --no-pub
+      - name: Check app identity and bundled privacy manifest
+        run: |
+          app=build/ios/iphonesimulator/Runner.app
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = net.icxl.app.voiceminutes
+          plutil -lint "$app/PrivacyInfo.xcprivacy"

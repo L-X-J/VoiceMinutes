@@ -1,13 +1,104 @@
-import Flutter
-import Testing
-import UIKit
+import AVFoundation
+import XCTest
+@testable import Runner
 
-struct RunnerTests {
+final class RunnerTests: XCTestCase {
+  private let files = FileManager.default
 
-  func testExample() {
-    // If you add code to the Runner application, consider adding tests here.
-    // See https://developer.apple.com/xcode/swift-testing/ for more information about using
-    // Swift Testing.
+  private func fresh(_ prefix: String = "") throws -> URL {
+    let parent = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("audio", isDirectory: true)
+    try files.createDirectory(at: parent, withIntermediateDirectories: true)
+    let url = parent.appendingPathComponent(prefix + UUID().uuidString)
+    addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+    return url
   }
 
+  func testStorageBoundariesAndRecovery() throws {
+    let pcm = Data((0..<(33_145 * 32)).map { UInt8(truncatingIfNeeded: $0 * 3) })
+    for encrypted in [true, false] {
+      for importing in [true, false] {
+        let folder = try fresh()
+        let writer = try AudioVault.create(folder, encrypted: encrypted, importing: importing)
+        try writer.append(pcm.prefix(1500))
+        try writer.append(pcm.dropFirst(1500))
+        XCTAssertEqual(try AudioVault.open(folder).duration(), importing ? 30_000 : 32_000)
+        try writer.finish()
+        let reader = try AudioVault.open(folder)
+        XCTAssertEqual(try reader.duration(), 33_145)
+        XCTAssertEqual(try reader.read(from: 1_999, to: 33_145), pcm.dropFirst(1_999 * 32))
+        XCTAssertThrowsError(try reader.read(from: 0, to: 120_001))
+        XCTAssertThrowsError(try reader.read(from: 33_144, to: 33_146))
+      }
+    }
+  }
+
+  func testBlockSubstitutionAndPathTraversalAreRejected() throws {
+    let dir = try fresh()
+    let writer = try AudioVault.create(dir, encrypted: true)
+    try writer.append(Data(repeating: 1, count: 128_000))
+    try Data(contentsOf: dir.appendingPathComponent("1.pcmg"))
+      .write(to: dir.appendingPathComponent("0.pcmg"))
+    XCTAssertThrowsError(try AudioVault.open(dir).read(from: 0, to: 10))
+    XCTAssertThrowsError(try AudioVault.directory(dir.appendingPathComponent("../../outside").path))
+    XCTAssertFalse(AudioVault.validID("../files"))
+  }
+
+  func testDecoderPreservesContinuousStereoTime() throws {
+    let folder = try fresh()
+    let vault = try AudioVault.create(folder, encrypted: false)
+    let stereo = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
+    let writer = try PCMWriter(format: stereo, vault: vault)
+    let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: stereo, frameCapacity: 441))
+    buffer.frameLength = 441
+    for channel in 0..<2 {
+      let samples = try XCTUnwrap(buffer.floatChannelData?[channel])
+      for index in 0..<441 { samples[index] = 0.25 }
+    }
+    for _ in 0..<100 { try writer.consume(buffer) }
+    try writer.consume(nil)
+    try vault.finish()
+    XCTAssertEqual(Double(vault.ms), 1000, accuracy: 3)
+    let pcm = try AudioVault.open(folder).read(from: 10, to: 990)
+    XCTAssertEqual(pcm.count, 980 * 32)
+    XCTAssertTrue(pcm.contains { $0 != 0 })
+  }
+
+  func testAndroidBackupFixtureAndIntegrity() throws {
+    // Generated with Java PBEKeySpec and AES/GCM/NoPadding using salt 00...1f.
+    let encoded = "Vk1CAQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAAAAK3QCHa4wqF/JT6Juy3PR"
+      + "KPsF3NRSTGiKX5DRwYD30vZC7Tqloe/PYZTDqJgAAAAUrDbaVZ+x526CMf/Q/GQpafzf5J8A"
+      + "AAAU3ACiflgHWc74XH0GfMcMRcC0k+M="
+    let bytes = try XCTUnwrap(Data(base64Encoded: encoded))
+    let archive = try fresh()
+    let staging = try fresh("restore_")
+    let password = "声笺-123456"
+    try bytes.write(to: archive)
+    XCTAssertThrowsError(try AudioBackup.restore(from: archive, into: staging, password: "wrong-password"))
+    XCTAssertFalse(files.fileExists(atPath: staging.path))
+    try (bytes + Data([1])).write(to: archive)
+    XCTAssertThrowsError(try AudioBackup.restore(from: archive, into: staging, password: password))
+    XCTAssertFalse(files.fileExists(atPath: staging.path))
+    try bytes.write(to: archive)
+    XCTAssertEqual(
+      try AudioBackup.restore(from: archive, into: staging, password: password),
+      #"{"version":1,"meetings":[]}"#)
+  }
+
+  func testPlainAudioIsAlwaysReencryptedOnRestore() throws {
+    let source = try fresh()
+    let archive = try fresh()
+    let staging = try fresh("restore_")
+    let id = source.lastPathComponent
+    let password = "portable-backup"
+    let writer = try AudioVault.create(source, encrypted: false)
+    let pcm = Data(repeating: 91, count: 32 * 2345)
+    try writer.append(pcm)
+    try writer.finish()
+    try AudioBackup.save(to: archive, password: password, metadata: "{}", dirs: [id: source.path])
+    _ = try AudioBackup.restore(from: archive, into: staging, password: password)
+    let copy = staging.appendingPathComponent(id)
+    XCTAssertTrue(files.fileExists(atPath: copy.appendingPathComponent("key.vm").path))
+    XCTAssertEqual(try AudioVault.open(copy).read(from: 0, to: 2345), pcm)
+  }
 }
