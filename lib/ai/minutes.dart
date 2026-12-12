@@ -157,13 +157,16 @@ class _Evidence {
         };
         final owner = e['ownerId'];
         if (key == 'speakerSummaries') {
-          if (owner is! String || !evidence.any((s) => s.speaker == owner)) {
+          if (owner is! String ||
+              owner == 'unknown' ||
+              !evidence.any((s) => s.speaker == owner)) {
             continue;
           }
           item['ownerId'] = owner;
         }
         if (key == 'actions') {
           if (owner is String &&
+              owner != 'unknown' &&
               evidence.any(
                 (s) =>
                     s.speaker == owner &&
@@ -233,10 +236,14 @@ class MinuteProcessor {
     double progress,
   ) async {
     final digest = sha256
-        .convert(utf8.encode(jsonEncode([Bailian.textModel, system, input])))
+        .convert(utf8.encode(jsonEncode([cloud.selectedText, system, input])))
         .toString();
     final cached = memo[digest];
-    if (cached is Json) return cached;
+    if (cached is Json) {
+      _writing = _writing.then((_) => onStage(stage, progress));
+      await _writing;
+      return cached;
+    }
     for (var attempt = 0; attempt < 2; attempt++) {
       final response = await cloud.json(
         attempt == 0
@@ -345,7 +352,9 @@ class MinuteProcessor {
         },
       );
     }
+    var round = 0;
     while (results.length > 1) {
+      round++;
       final reduced = <Json>[];
       // Merge in chronological groups, carrying the original evidence rather
       // than treating earlier compressed summaries as primary sources.
@@ -362,12 +371,15 @@ class MinuteProcessor {
                 ...(row['evidenceSegmentIds'] as List).cast<String>(),
         };
         final cited = source.where((s) => refs.contains(s.id)).toList();
+        final label =
+            '汇总纪要 · 第 $round 轮 ${i ~/ 4 + 1}/${(results.length + 3) ~/ 4}';
+        await onStage(label, 0.98);
         reduced.add(
           await _request(
             '按时间顺序合并各段纪要，以后续明确撤回和改期为准。\n$_verify',
             {'drafts': group, 'transcript': cited.map(_line).toList()},
             _Evidence(cited).minutes,
-            '汇总整场会议',
+            label,
             0.98,
           ),
         );

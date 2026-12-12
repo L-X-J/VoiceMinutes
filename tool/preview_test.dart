@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:voiceminutes/import_progress.dart';
 import 'package:voiceminutes/main.dart' show LibraryPage, appTheme;
 import 'package:voiceminutes/models.dart';
 import 'package:voiceminutes/recorder.dart';
@@ -123,6 +124,7 @@ void main() {
       );
     }
     store.key = 'preview-only';
+    store.autoUpdateCheck = false;
     final capture = GlobalKey();
     final navigation = GlobalKey<NavigatorState>();
     final history = Random(91);
@@ -154,7 +156,7 @@ void main() {
       await tester.runAsync(() async {
         final image = await render.toImage(pixelRatio: 2);
         expect(image.width, 780);
-        expect(image.height, 1688);
+        expect(image.height, tester.view.physicalSize.height.toInt());
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         image.dispose();
         File('docs/screens/$name.png')
@@ -204,10 +206,35 @@ void main() {
           ),
           navigation.currentContext!,
         ),
+        precacheImage(
+          const ResizeImage(
+            AssetImage('assets/branding/icon-rounded.png'),
+            width: 152,
+          ),
+          navigation.currentContext!,
+        ),
       ]).timeout(const Duration(seconds: 5));
     });
     await tester.pumpAndSettle();
     await snap('home');
+
+    // Simulate the native decoder's progress without touching a local file.
+    store.busy = true;
+    store.importing = const ImportProgress(
+      stage: '解码并加密保存',
+      processedMs: 1323000,
+      totalMs: 2100000,
+      elapsedMs: 18000,
+      background: true,
+    );
+    tester.element(find.byType(LibraryPage)).markNeedsBuild();
+    await tester.pumpAndSettle();
+    expect(find.text('63%'), findsOneWidget);
+    await snap('import');
+    store.importing = null;
+    store.busy = false;
+    tester.element(find.byType(LibraryPage)).markNeedsBuild();
+    await tester.pumpAndSettle();
     await tester.tap(find.text(m.title));
     await tester.pumpAndSettle();
     await snap('minutes');
@@ -219,10 +246,24 @@ void main() {
     await snap('speakers');
     navigation.currentState!.pop();
     await tester.pumpAndSettle();
+    store.autoUpdateCheck = true;
+    // Give the update controls and price assumptions room on a taller display.
+    tester.view.physicalSize = const Size(780, 1840);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     await snap('settings');
+    // The model picker uses the bundled catalog without an account.
     store.key = '';
+    await tester.tap(find.text('模型与费用'));
+    await tester.pumpAndSettle();
+    expect(find.text('推荐 · 原生区分发言人'), findsOneWidget);
+    expect(find.textContaining('文件转写 · 整段最长 2 小时'), findsOneWidget);
+    expect(find.textContaining('录音整段提交一次，不会切分'), findsOneWidget);
+    await snap('models');
+    tester.view.physicalSize = const Size(780, 1688);
+    navigation.currentState!.pop();
+    await tester.pumpAndSettle();
     navigation.currentState!.pushNamed('/key');
     await tester.pumpAndSettle();
     await snap('key');

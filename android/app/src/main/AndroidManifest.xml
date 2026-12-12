@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
@@ -35,6 +36,8 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
+        <service android:name=".ProcessingService" android:foregroundServiceType="dataSync"
+            android:exported="false" android:stopWithTask="false" />
         <service android:name=".RecordingService" android:foregroundServiceType="microphone"
             android:exported="false" android:stopWithTask="false" />
         <meta-data android:name="flutterEmbedding" android:value="2" />

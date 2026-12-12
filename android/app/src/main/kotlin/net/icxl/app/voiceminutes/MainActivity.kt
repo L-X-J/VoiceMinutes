@@ -15,10 +15,15 @@ import java.util.concurrent.TimeUnit
 
 private const val REQUEST_MIC = 8031
 private const val REQUEST_DOCUMENT = 8032
+private const val REQUEST_JOB = 8033
 
 class MainActivity : FlutterActivity() {
     private val player by lazy { AudioPlayer(applicationContext) }
+    private val aac = AacEncoder()
     private var shared: Uri? = null
+    private var permissionReady: (() -> Unit)? = null
+    private var resumeReady: (() -> Unit)? = null
+    private var visible = false
     private var permission: Pair<MethodCall, MethodChannel.Result>? = null
     private var document: Pair<MethodCall, MethodChannel.Result>? = null
 
@@ -27,6 +32,7 @@ class MainActivity : FlutterActivity() {
         private val controls = Executors.newSingleThreadExecutor()
         private val io = Executors.newSingleThreadExecutor()
         private val reader = Executors.newSingleThreadExecutor()
+        private val encoding = Executors.newSingleThreadExecutor()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,14 +90,60 @@ class MainActivity : FlutterActivity() {
         fun dir() = AudioVault.dir(applicationContext, call.argument<String>("dir"))
         fun number(name: String) = call.argument<Number>(name) ?: 0
         when (call.method) {
+            "appVersion" -> {
+                @Suppress("DEPRECATION")
+                val app = packageManager.getPackageInfo(packageName, 0)
+                @Suppress("DEPRECATION")
+                val build = if (Build.VERSION.SDK_INT >= 28) app.longVersionCode else app.versionCode.toLong()
+                result.success(mapOf("version" to app.versionName, "build" to build,
+                    "arm64" to Build.SUPPORTED_ABIS.contains("arm64-v8a")))
+            }
+            "importStatus" -> result.success(ProcessingJob.importStatus())
+            "cancelImport" -> {
+                ProcessingJob.current?.takeIf { it.importing }?.let {
+                    it.cancelled = true
+                    it.stage = "正在取消导入"
+                }
+                result.success(null)
+            }
+            "processingStart" -> {
+                val active = ProcessingJob.current
+                if (active != null && active.handover && active.background) {
+                    active.handover = false
+                    result.success(true)
+                } else {
+                    if (active?.handover == true) active.finish()
+                    if (ProcessingJob.current != null) result.success(false)
+                    else beginJob(false) { _, ok -> result.success(ok) }
+                }
+            }
+            "processingActive" -> result.success(ProcessingJob.current?.background == true)
+            "processingUpdate" -> {
+                ProcessingJob.current?.takeUnless { it.importing }?.let {
+                    it.stage = call.argument<String>("stage") ?: "处理会议"
+                    it.percent = number("percent").toInt().coerceIn(0, 100)
+                }
+                result.success(null)
+            }
+            "encodeAac" -> execute(result, encoding) {
+                val pcm = call.argument<ByteArray>("pcm") ?: throw AudioProblem("缺少音频片段")
+                aac.encode(pcm, call.argument<Boolean>("first") == true, call.argument<Boolean>("last") == true)
+            }
+            "closeAac" -> execute(result, encoding) {
+                aac.close()
+                null
+            }
+            "processingEnd" -> {
+                encoding.execute { aac.close() }
+                ProcessingJob.current?.takeUnless { it.importing }?.finish()
+                result.success(null)
+            }
             "hasShare" -> result.success(shared != null)
             "discardShare" -> { shared = null; result.success(null) }
             "importShare" -> {
                 val uri = shared
                 shared = null
-                if (uri == null) result.success(null) else execute(result, io) {
-                    AudioImport.decode(applicationContext, uri, dir())
-                }
+                if (uri == null) result.success(null) else importAudio(uri, call, result)
             }
             "pick", "backup", "restore" -> chooseFile(call, result)
             "start" -> {
@@ -140,6 +192,68 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        visible = true
+        val resume = resumeReady
+        resumeReady = null
+        resume?.invoke()
+    }
+
+    override fun onPause() {
+        visible = false
+        super.onPause()
+    }
+
+    private fun beginJob(importing: Boolean, ready: (ProcessingJob, Boolean) -> Unit) {
+        val task = ProcessingJob(importing)
+        task.register()
+        val launch = { task.launch(applicationContext) { ok -> ready(task, ok) } }
+        val prepare = {
+            val prefs = getSharedPreferences("active_mic", MODE_PRIVATE)
+            if (!task.cancelled && visible && Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !prefs.getBoolean("notified", false) && permission == null) {
+                prefs.edit().putBoolean("notified", true).apply()
+                permissionReady = launch
+                try {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_JOB)
+                } catch (_: Exception) {
+                    permissionReady = null
+                    launch()
+                }
+            } else {
+                launch()
+            }
+        }
+        // ACTION_OPEN_DOCUMENT delivers the URI just before onPostResume.
+        if (importing && !visible) resumeReady = prepare else prepare()
+    }
+
+    private fun importAudio(uri: Uri, call: MethodCall, result: MethodChannel.Result) {
+        ProcessingJob.current?.takeIf { it.handover }?.finish()
+        if (ProcessingJob.current != null) {
+            result.error("busy", "已有处理任务，请稍后重试", null)
+            return
+        }
+        val auto = call.argument<Boolean>("autoProcess") == true
+        beginJob(true) { job, _ ->
+            execute(result, io) {
+                var completed = false
+                try {
+                    val dir = AudioVault.dir(applicationContext, call.argument("dir"))
+                    val data = AudioImport.decode(applicationContext, uri, dir, job)
+                    completed = true
+                    data
+                } catch (e: Exception) {
+                    if (job.cancelled) null else throw e
+                } finally {
+                    runOnUiThread { job.completeImport(completed && auto) }
+                }
+            }
+        }
+    }
+
     private fun startMic(call: MethodCall, result: MethodChannel.Result) {
         execute(result) {
             player.stop()
@@ -149,6 +263,12 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
+        if (code == REQUEST_JOB) {
+            val launch = permissionReady
+            permissionReady = null
+            if (visible) launch?.invoke() else resumeReady = launch
+            return
+        }
         if (code != REQUEST_MIC) {
             super.onRequestPermissionsResult(code, permissions, grants)
             return
@@ -198,9 +318,12 @@ class MainActivity : FlutterActivity() {
             result.error("uri", "请选择系统文件管理器中的文件", null)
             return
         }
+        if (call.method == "pick") {
+            importAudio(uri, call, result)
+            return
+        }
         execute(result, io) {
             when (call.method) {
-                "pick" -> AudioImport.decode(applicationContext, uri, AudioVault.dir(applicationContext, call.argument("dir")))
                 "backup" -> Backups.save(applicationContext, uri, call)
                 else -> Backups.restore(applicationContext, uri, call)
             }
@@ -208,6 +331,15 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        // Home/lock only pause the Activity. If the Flutter engine is actually
+        // destroyed, do not leave its wake lock or unfinished import behind.
+        ProcessingJob.current?.let {
+            if (it.importing) it.cancelled = true
+            it.finish()
+        }
+        permissionReady = null
+        resumeReady = null
+        encoding.execute { aac.close() }
         player.stop()
         super.onDestroy()
     }

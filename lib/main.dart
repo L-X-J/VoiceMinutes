@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'detail.dart';
+import 'import_progress.dart';
+import 'updates.dart';
 import 'models.dart';
 import 'recorder.dart';
 import 'settings.dart';
@@ -139,12 +141,21 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (mounted) {
         if (store.recording != null) {
           record();
         } else {
-          incoming();
+          if (store.migratedAutomatic) {
+            toast(context, '转写模型已升级，自动处理已暂停。请确认模型费用后在设置中重新开启。');
+          }
+          await incoming();
+          if (Platform.isAndroid &&
+              mounted &&
+              store.autoUpdateCheck &&
+              ModalRoute.of(context)?.isCurrent == true) {
+            unawaited(checkUpdates(context, manual: false));
+          }
         }
       }
     });
@@ -181,6 +192,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   Future<void> incoming() async {
     if (!Platform.isAndroid ||
         sharedBusy ||
+        store.running ||
         store.busy ||
         store.recording != null) {
       return;
@@ -224,7 +236,15 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     }
     try {
       final m = await store.import(shared: shared);
-      if (m != null && mounted) open(m, fresh: true);
+      if (m != null && mounted) {
+        if (ModalRoute.of(context)?.isCurrent == true) {
+          open(m, fresh: true);
+        } else if (store.auto && store.key.isNotEmpty && !store.running) {
+          unawaited(store.process(context, m, automatic: true));
+        } else {
+          toast(context, '导入完成，录音已保存到会议库');
+        }
+      }
     } catch (e) {
       if (mounted) toast(context, issue(e));
     }
@@ -379,7 +399,10 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 20),
                           if (!library) ...[
-                            _CapturePanel(onRecord: record, onImport: pick),
+                            if (store.importing case final progress?)
+                              ImportPanel(progress)
+                            else
+                              _CapturePanel(onRecord: record, onImport: pick),
                             if (store.key.isEmpty) ...[
                               const SizedBox(height: 12),
                               Card(
@@ -506,13 +529,23 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                                 label: const Text('返回录音'),
                               ),
                           ],
-                          if (store.busy)
-                            const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: LinearProgressIndicator(),
+                          if (library && store.importing != null)
+                            ImportPanel(store.importing!),
+                          if (store.busy &&
+                              store.importing == null &&
+                              store.busyLabel.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                children: [
+                                  Text(store.busyLabel),
+                                  const SizedBox(height: 8),
+                                  const LinearProgressIndicator(),
+                                ],
+                              ),
                             ),
                           const SizedBox(height: 8),
-                          if (n == 0)
+                          if (n == 0 && store.importing == null)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 vertical: 38,
@@ -648,7 +681,11 @@ class _CapturePanel extends StatelessWidget {
                 if (active == null) ...[
                   const SizedBox(height: 10),
                   FilledButton.icon(
-                    onPressed: store.busy ? null : onImport,
+                    onPressed: store.busy
+                        ? null
+                        : store.running
+                        ? () => toast(context, '请等待当前会议处理完成，或在会议详情暂停处理')
+                        : onImport,
                     style: FilledButton.styleFrom(
                       backgroundColor: c.surface,
                       foregroundColor: c.onSurface,
@@ -683,7 +720,7 @@ class _MeetingTile extends StatelessWidget {
     final status = switch (m.status) {
       'failed' => '待继续',
       'ready' => '已整理',
-      'processing' => m.stage,
+      'processing' => '${m.stage} · 总进度 ${(m.progress * 100).floor()}%',
       _ => '仅本地',
     };
     return Padding(
@@ -767,6 +804,106 @@ class _MeetingTile extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class ImportPanel extends StatelessWidget {
+  const ImportPanel(this.progress, {super.key});
+  final ImportProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final value = progress.fraction;
+    final status = progress.background
+        ? '可切换到其他应用，通知栏可查看进度。请勿强制停止声笺。'
+        : '后台服务尚未启用，请保持应用在前台。';
+    return Semantics(
+      container: true,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(c.primary.withValues(alpha: .06), c.surface),
+          border: Border.all(color: c.primary.withValues(alpha: .16)),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.audio_file_outlined, size: 21, color: c.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '导入录音 · 本机处理',
+                    style: TextStyle(
+                      color: c.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (value != null)
+                  Text(
+                    '${(value * 100).floor()}%',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                      color: c.primary,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              progress.title,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 19),
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              borderRadius: BorderRadius.circular(8),
+              minHeight: 7,
+              value: value,
+              semanticsLabel: progress.title,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              progress.detail,
+              style: const TextStyle(
+                fontSize: 13,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (progress.canCancel) ...[
+              const SizedBox(height: 12),
+              Text(
+                '$status\n${store.auto && store.key.isNotEmpty ? '导入完成后将自动发送到百炼处理。' : '此步骤不会向百炼上传音频。'}',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: c.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () async {
+                    try {
+                      await store.cancelImport();
+                    } catch (e) {
+                      if (context.mounted) toast(context, issue(e));
+                    }
+                  },
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  label: const Text('取消导入'),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

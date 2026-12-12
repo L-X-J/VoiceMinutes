@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'ai/bailian.dart';
+import 'model_settings.dart';
+import 'updates.dart';
 import 'pipeline.dart';
 import 'store.dart';
 
-const _version = '1.0.0';
+const _version = '1.0.1';
 const _docs = 'https://help.aliyun.com/zh/model-studio/';
 const _console = 'https://bailian.console.aliyun.com/cn-beijing/';
 const _themeNames = {
@@ -54,10 +56,6 @@ void _registerLicenses() {
     for (final (names, path) in const [
       (['VoiceMinutes'], 'LICENSE'),
       (['Noto Sans SC'], 'assets/fonts/OFL.txt'),
-      (
-        ['CAM++', 'ONNX Runtime', 'pyannote', 'sherpa-onnx'],
-        'assets/models/NOTICE.md',
-      ),
     ]) {
       yield LicenseEntryWithLineBreaks(
         names,
@@ -181,7 +179,7 @@ class _SettingsPageState extends State<SettingsPage> {
         !await confirm(
           context,
           '开启自动处理？',
-          '录音结束或上传已有录音后，声笺将自动把语音片段和文字发送至阿里云百炼，费用从你的百炼账号结算。请确保每次处理前均已获得参会者授权。可随时在此关闭。',
+          '录音结束或导入成功后，声笺将自动把录音和文字发送至阿里云百炼，按所选模型计费。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。',
           '同意并开启',
         )) {
       return;
@@ -281,6 +279,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 _divider(),
                 _row(
+                  Icons.tune_rounded,
+                  '模型与费用',
+                  () => _show(context, const ModelSettingsPage()),
+                  note: '${store.asrModel}\n${store.textModel}',
+                ),
+                _divider(),
+                _row(
                   Icons.auto_awesome_outlined,
                   '自动转写与生成纪要',
                   () => _auto(!store.auto),
@@ -290,13 +295,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     onChanged: _auto,
                     activeTrackColor: _accent(context),
                   ),
-                ),
-                _divider(),
-                _row(
-                  Icons.graphic_eq_rounded,
-                  '声纹管理',
-                  () => _show(context, const _VoicesPage()),
-                  note: '已记住 ${store.profiles.length} 人   ·   仅在本机匹配',
                 ),
               ]),
               _section(context, '本机数据'),
@@ -314,8 +312,21 @@ class _SettingsPageState extends State<SettingsPage> {
                   _backingUp ? null : () => _backup(true),
                   note: '保留本机数据，跳过重复会议',
                 ),
-                if (_backingUp) const LinearProgressIndicator(),
+                if (_backingUp) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Text(
+                      store.busyLabel.isNotEmpty ? store.busyLabel : '正在准备备份文件',
+                    ),
+                  ),
+                  const LinearProgressIndicator(),
+                ],
               ]),
+              _section(context, '版本更新'),
+              _panel(context, [const UpdateTile()]),
               _section(context, '通用'),
               _panel(context, [
                 _row(
@@ -403,8 +414,8 @@ class _PasswordDialogState extends State<_PasswordDialog> {
             children: [
               Text(
                 restore
-                    ? '选择备份后将导入会议和声纹。同名声纹保留本机版本。请只恢复可信的文件。'
-                    : '备份包含录音、会议内容和已授权的声纹。请妥善保管密码，遗失后无法恢复。',
+                    ? '从备份导入录音和会议内容，保留本机已有会议，跳过重复项。请只恢复可信的文件。'
+                    : '备份包含录音和会议内容，不含 API Key。请妥善保管密码，遗失后无法恢复。',
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -495,7 +506,7 @@ class _KeyPageState extends State<KeyPage> {
     if (!await confirm(
           context,
           '测试两个模型？',
-          '将向阿里云百炼发送内置短音频和测试文字，不会使用你的会议。语音识别与文本生成按实际调用计费。',
+          '将使用 ${store.asrModel} 和 ${store.textModel}。向阿里云百炼发送内置短音频和测试文字，不会使用你的会议。按实际调用计费。',
           '开始测试',
         ) ||
         !mounted) {
@@ -508,7 +519,12 @@ class _KeyPageState extends State<KeyPage> {
       _message = '';
     });
     try {
-      final probe = Pipeline(key: _value, workspace: _space.text.trim());
+      final probe = Pipeline(
+        key: _value,
+        workspace: _space.text.trim(),
+        asrModel: store.asrModel,
+        textModel: store.textModel,
+      );
       _probe = probe;
       await probe.test();
       _success = true;
@@ -687,7 +703,13 @@ class _KeyPageState extends State<KeyPage> {
                       if (_busy)
                         const Padding(
                           padding: EdgeInsets.only(bottom: 14),
-                          child: LinearProgressIndicator(),
+                          child: Column(
+                            children: [
+                              Text('正在验证或保存百炼配置…'),
+                              SizedBox(height: 8),
+                              LinearProgressIndicator(),
+                            ],
+                          ),
                         ),
                       FilledButton(
                         onPressed: _busy ? null : () => _save(),
@@ -722,7 +744,7 @@ class _KeyPageState extends State<KeyPage> {
                         (
                           '2',
                           '确认服务和费用',
-                          '确认业务空间可用 qwen3-asr-flash 和 qwen-plus，建议设置费用预警。',
+                          '在「模型与费用」中选择转写和纪要模型，确认业务空间已获授权，并设置费用预警。',
                         ),
                         (
                           '3',
@@ -805,221 +827,6 @@ class _KeyPageState extends State<KeyPage> {
   }
 }
 
-class _VoicesPage extends StatefulWidget {
-  const _VoicesPage();
-  @override
-  State<_VoicesPage> createState() => _VoicesPageState();
-}
-
-class _VoicesPageState extends State<_VoicesPage> {
-  bool _saving = false;
-  Future<void> _change(VoidCallback change, String message) async {
-    if (!mounted || _saving) return;
-    if (store.running || store.busy) {
-      toast(context, '请先等待当前任务结束');
-      return;
-    }
-    final before = Map.of(store.profiles);
-    setState(() => _saving = true);
-    try {
-      change();
-      await store.save();
-      if (mounted) toast(context, message);
-    } catch (_) {
-      store.profiles
-        ..clear()
-        ..addAll(before);
-      if (mounted) toast(context, '声纹更改未保存，请重试');
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _rename(String old) async {
-    final form = GlobalKey<FormState>();
-    String next = old;
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('更改声纹姓名'),
-        content: Form(
-          key: form,
-          child: TextFormField(
-            initialValue: old,
-            autofocus: true,
-            maxLength: 40,
-            decoration: const InputDecoration(
-              labelText: '姓名',
-              helperText: '不修改历史会议中的姓名',
-            ),
-            onChanged: (s) => next = s.trim(),
-            validator: (_) => next.isEmpty
-                ? '请输入姓名'
-                : old != next && store.profiles.containsKey(next)
-                ? '已有同名声纹，请换个姓名'
-                : null,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (form.currentState!.validate()) Navigator.pop(ctx, next);
-            },
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    if (name == null || name == old || !mounted) return;
-    await _change(() {
-      store.profiles[name] = store.profiles.remove(old)!;
-    }, '已更改声纹姓名');
-  }
-
-  Future<void> _remove({String? name, int? sample}) async {
-    final all = name == null;
-    final label = all
-        ? '全部声纹'
-        : sample == null
-        ? '“$name”的声纹'
-        : '“$name”的样本 ${sample + 1}';
-    if (!await confirm(
-      context,
-      '删除$label？',
-      '删除后无法撤回。历史会议中的姓名、录音和已导出的备份仍会保留。',
-      '删除',
-    )) {
-      return;
-    }
-    await _change(() {
-      if (name == null) {
-        store.profiles.clear();
-      } else if (sample == null || store.profiles[name]!.length == 1) {
-        store.profiles.remove(name);
-      } else {
-        store.profiles[name] = List.of(store.profiles[name]!)..removeAt(sample);
-      }
-    }, '已删除$label');
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('声纹管理')),
-    body: ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final names = store.profiles.keys.toList()..sort();
-        final scheme = Theme.of(context).colorScheme;
-        return SafeArea(
-          top: false,
-          child: ListView(
-            padding: _insets,
-            children: [
-              const Text(
-                '只有经本人单独同意的声纹才能保留。样本是本机匹配用的数字特征，不包含可播放的音频。改名或删除不会修改历史会议。',
-                style: TextStyle(height: 1.65),
-              ),
-              if (names.isEmpty) ...[
-                const SizedBox(height: 38),
-                _panel(context, [
-                  const SizedBox(height: 32),
-                  Icon(
-                    Icons.graphic_eq_rounded,
-                    color: _accent(context),
-                    size: 52,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '还没有记住的声音',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(22, 10, 22, 30),
-                    child: Text(
-                      '在会议详情中打开“发言人”，核对发言片段后即可登记声纹。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(height: 1.6),
-                    ),
-                  ),
-                ]),
-              ] else ...[
-                _section(context, '本机已记住 ${names.length} 人'),
-                for (final name in names)
-                  Padding(
-                    key: ValueKey(name),
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _panel(context, [
-                      ExpansionTile(
-                        shape: const Border(),
-                        leading: CircleAvatar(
-                          backgroundColor: _accent(context)
-                              .withValues(alpha: 0.12),
-                          child: Icon(
-                            Icons.person_outline,
-                            color: _accent(context),
-                          ),
-                        ),
-                        title: Text(name),
-                        subtitle: Text('${store.profiles[name]!.length} 个样本'),
-                        children: [
-                          for (var i = 0; i < store.profiles[name]!.length; i++)
-                            ListTile(
-                              dense: true,
-                              title: Text('样本 ${i + 1}'),
-                              leading: const Icon(Icons.graphic_eq_rounded),
-                              trailing: IconButton(
-                                tooltip: '删除样本 ${i + 1}',
-                                onPressed: _saving
-                                    ? null
-                                    : () => _remove(name: name, sample: i),
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          const Divider(height: 1),
-                          Wrap(
-                            spacing: 12,
-                            children: [
-                              TextButton(
-                                onPressed: _saving ? null : () => _rename(name),
-                                child: const Text('更改姓名'),
-                              ),
-                              TextButton(
-                                onPressed: _saving
-                                    ? null
-                                    : () => _remove(name: name),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: scheme.error,
-                                ),
-                                child: const Text('忘记此人'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ]),
-                  ),
-                TextButton(
-                  onPressed: _saving ? null : () => _remove(),
-                  style: TextButton.styleFrom(foregroundColor: scheme.error),
-                  child: const Text('清空全部声纹'),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    ),
-  );
-}
-
 class _InfoPage extends StatelessWidget {
   const _InfoPage({required this.privacy});
   final bool privacy;
@@ -1029,20 +836,21 @@ class _InfoPage extends StatelessWidget {
       '在开始录音、导入或云端处理之前，请告知所有参会人使用目的、处理范围、存储方式和第三方服务，并取得必要授权。请遵守所在组织和当地的相关要求。',
     ),
     (
-      '仅在设备保存的内容',
-      '声笺无需注册。会议、语音、任务进度和声纹以加密形式存储在本机。API Key 单独保存在系统安全存储中。受控、越狱或已获取 root 权限的设备仍有泄露风险。',
+      '本机数据保护',
+      '声笺无需注册。录音、会议内容和任务进度以加密形式存储在本机。API Key 单独保存在系统安全存储中。受控、越狱或已获取 root 权限的设备仍有泄露风险。',
     ),
     (
       '云端处理及费用',
-      '开启转写后，录音片段和文字会直接发送至阿里云百炼北京地域。声音和文字中可能包含姓名及其他敏感信息。云端数据使用与留存遵循阿里云的服务条款。开启自动处理后，新会议无需逐次确认，请按需关闭。',
+      '开启转写后，录音和文字会直接发送至阿里云百炼北京地域。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。云端数据使用与留存遵循阿里云的服务条款。开启自动处理后，新会议无需逐次确认，请按需关闭。',
     ),
-    (
-      '声纹属于敏感个人信息',
-      '跨会议识别需要获得本人单独同意。声纹特征仅用于本机匹配，模型可能误认，请核对重要发言。可在声纹管理中删除样本或撤回授权。声纹不能用于身份认证。',
-    ),
+    ('云端发言人区分', '同一场会议使用一次云端转写，百炼为发言人分配匿名编号。声笺不保存声纹，不跨会议识别身份。旧版已保存的声纹会在升级时清除。'),
     (
       '删除、备份与导出',
-      '在会议详情删除本地录音和记录，另在声纹管理中删除已登记样本。卸载前请创建加密备份。导出文档、字幕和分享缓存是明文，已分享的副本、加密备份和云端记录不会随本地删除而清除。',
+      '可在会议详情删除本机录音和记录。卸载前请创建加密备份。导出文档、字幕和分享缓存是明文，已分享的副本、加密备份和云端记录不会随本地删除而清除。',
+    ),
+    (
+      '版本与模型检查',
+      '默认启动时向 GitHub 请求声笺最新公开版本。请求不含百炼密钥或会议数据，可在设置中关闭。查看模型列表时仅向百炼北京地域发送查询请求和认证信息。',
     ),
     ('密钥管理', '建议为本应用单独创建密钥并设置用量预警。手机遗失或密钥泄露时，请立刻在百炼控制台撤销并创建新密钥。'),
   ];
@@ -1051,12 +859,19 @@ class _InfoPage extends StatelessWidget {
       '录音能在锁屏后继续吗？',
       '在应用前台开始录音并允许麦克风和通知权限后，可以锁屏或切换应用。来电、麦克风被占用、系统省电或强制停止可能中断录音。长会前请检查电量和空间。',
     ),
-    ('如何上传已有录音？', '选择上传录音，或从其他应用分享音频到声笺。应用会将音频导入本机。未开启自动处理时，确认转写后才会上传语音片段。'),
+    ('如何上传已有录音？', '选择上传录音，或从其他应用分享音频到声笺。应用会将音频导入本机。未开启自动处理时，确认转写后才会上传录音。'),
     (
       '如何连接模型？',
-      '使用北京地域的百炼 API Key。默认调用 qwen3-asr-flash 语音识别和 qwen-plus 文本模型。认证失败请核对密钥、地域、业务空间、模型权限和账户余额。',
+      '使用北京地域的百炼 API Key。在「模型与费用」分别选择转写和纪要模型。认证失败请核对密钥、地域、业务空间、模型权限和账户余额。',
     ),
-    ('处理意外中断怎么办？', '处理长录音时建议接通电源并保持应用在前台。失败后可在会议详情继续已保存的步骤，超时未确认的请求可能重复计费。'),
+    (
+      '处理意外中断怎么办？',
+      '导入和云处理支持切到后台。请勿强制停止，省电策略和后台时限可能中断任务。导入中断请重新选择文件，云处理可从会议详情继续，超时请求可能重复计费。',
+    ),
+    (
+      '哪些模型能区分发言人？',
+      '默认使用 qwen-audio-3.1-asr-flash-filetrans，整场录音最长 2 小时，单次提交并由模型统一编号。Understanding 支持 10 分钟，ASR Flash 支持 5 分钟。超过短模型时长会提示改用文件转写，不会自动切段。',
+    ),
     (
       '如何核对发言人和纪要？',
       '点击时间戳回听原音，在会议详情调整发言人、逐字稿和纪要。多人重叠、方言和远距离录音都会影响识别。金额、日期和任务负责人请再核对。',

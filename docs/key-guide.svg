@@ -42,8 +42,8 @@
     <text x="328" y="116" class="t">选择获授权的业务空间</text>
     <path d="M594 105 l6 6 6 -6" class="line"/>
     <use href="#check" x="54" y="178"/>
-    <text x="82" y="185" class="t">qwen3-asr-flash</text>
-    <text x="608" y="185" class="muted" text-anchor="end">语音转文字</text>
+    <text x="82" y="185" class="sm">qwen-audio-3.1-asr-flash-filetrans</text>
+    <text x="608" y="185" class="muted" text-anchor="end">整段转写与发言人标注</text>
     <path d="M84 201 H609" stroke="#E9ECEB"/>
     <use href="#check" x="54" y="226"/>
     <text x="82" y="233" class="t">qwen-plus</text>
@@ -80,7 +80,7 @@
       <rect x="-9" y="-3" width="18" height="16" rx="3"/>
       <path d="M-6 -3 V-8 A6 6 0 0 1 6 -8 V-3 M0 4 V7"/>
     </g>
-    <text x="34" y="170" class="muted">业务空间 ID 按需填写。连接测试会调用两个模型，可能计费。</text>
+    <text x="34" y="170" class="muted">连接测试用 1.89 秒示例音频，调用两个模型，可能计费。</text>
     <rect x="28" y="196" width="608" height="56" rx="28" fill="#007E72"/>
     <text x="332" y="232" class="light" text-anchor="middle">测试连接</text>
   </g>

@@ -48,9 +48,9 @@ class Meeting {
   List<int> marks = [];
   List<Segment> segments = [];
   Map<String, String> names = {};
-  Map<String, List<double>> vectors = {};
   Map<String, dynamic> minutes = {}, checkpoint = {};
   String display(String speaker) {
+    if (speaker == 'unknown') return '发言人待确认';
     if (speaker == "overlap") return "多人重叠";
     if (names[speaker]?.trim().isNotEmpty == true) return names[speaker]!;
     if (speaker.isEmpty) return '未指定';
@@ -99,7 +99,9 @@ class Meeting {
       ..segments = [for (final s in j['segments']) Segment.fromJson(s)]
       ..names = Map<String, String>.from(j['names'])
       ..minutes = j['minutes']
-      ..checkpoint = j['checkpoint'];
+      ..checkpoint = (Map<String, dynamic>.from(j['checkpoint'] ?? const {})
+        ..remove('centers')
+        ..remove('vectors'));
   }
 }
 

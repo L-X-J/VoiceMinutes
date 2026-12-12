@@ -15,7 +15,6 @@ void main() {
     store.key = '';
     store.workspace = '';
     store.auto = false;
-    store.profiles.clear();
     store.theme = ThemeMode.system;
   });
 
@@ -82,26 +81,6 @@ void main() {
     await press(tester, '自动转写与生成纪要');
     expect(store.auto, isFalse);
   });
-
-  testWidgets(
-    'sample deletion requires confirmation and preserves other samples',
-    (tester) async {
-      store.profiles['测试人'] = [
-        [0.2],
-        [0.6],
-      ];
-      await tester.pumpWidget(app());
-      await press(tester, '声纹管理');
-      await press(tester, '测试人');
-      await tester.tap(find.byTooltip('删除样本 1'));
-      await tester.pumpAndSettle();
-      expect(store.profiles['测试人'], hasLength(2));
-      await press(tester, '删除');
-      expect(store.profiles['测试人'], [
-        [0.6],
-      ]);
-    },
-  );
 
   testWidgets('weak backup passwords do not open a file picker', (
     tester,

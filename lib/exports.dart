@@ -233,7 +233,9 @@ $body
 }
 
 String _speaker(Meeting m, Segment segment) =>
-    segment.overlap ? '多人重叠' : _plain(m.display(segment.speaker));
+    segment.overlap && segment.speaker != 'overlap'
+    ? '${_plain(m.display(segment.speaker))} · 重叠'
+    : _plain(m.display(segment.speaker));
 
 String _transcript(Segment segment) =>
     segment.text.trim().isEmpty ? segment.raw : segment.text;
@@ -276,8 +278,8 @@ List<_Entry> _entries(Meeting m) {
   append(_Kind.title, _plain(m.title).isEmpty ? '会议记录' : _plain(m.title));
   append(_Kind.meta, '$stamp      /      ${_time(m.ms)}');
   final speakers = m.segments
-      .where((s) => !s.overlap)
-      .map((s) => _speaker(m, s))
+      .where((s) => s.speaker != 'overlap' && s.speaker != 'unknown')
+      .map((s) => _plain(m.display(s.speaker)))
       .toSet();
   if (speakers.isNotEmpty) append(_Kind.meta, '发言人    ${speakers.join('、')}');
   if (m.tags.isNotEmpty) append(_Kind.meta, '标签    ${m.tags.join('、')}');

@@ -1,310 +1,44 @@
-# 本地语音模型与第三方许可
+# 云端转写与发言人标注
 
-模型及推理库均适用各自的许可，不适用声笺自有源码的分发限制。应用内含模型，不需要第三方下载凭据。模型文件来自 sherpa-onnx 公开转换包，除路径和文件名外未改动。上游原始权重的下载条件请查看各自项目。
+声笺在本机完成录音、文件解码、加密保存和回听。确认云端处理或启用自动处理后，新会议整段发送到北京百炼。语音转写和发言人区分在同一个云端任务中完成。声笺在本场会议中保存用户设置的姓名，不跨会议自动认人。
 
-| 文件 | 来源及用途 | 许可 |
-| --- | --- | --- |
-| `cam.onnx` | [阿里通义 CAM++ 中文说话人模型](https://www.modelscope.cn/models/iic/speech_campplus_sv_zh-cn_16k-common) 的[公开 ONNX 转制版](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx)，用于提取 192 维说话人特征 | Apache-2.0 |
-| `segmentation.onnx` | [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0) 的[公开 ONNX 转制包](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2)中 model.onnx，用于区分发言时段 | MIT，© 2022 CNRS |
-| sherpa_onnx | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)，离线推理及说话人聚类 | Apache-2.0 |
-| ONNX Runtime | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime)，模型运行时 | MIT |
+## 选择模型
 
-## 文件完整性
+进入「设置 → 模型与费用」。转写与纪要共用北京地域的一把百炼 API Key。模型列表可见并不保证账号有调用权限。更换后可点「测试连接」，声笺会用内置 1.89 秒示例音频实际调用所选转写模型和文字模型，可能计费。
 
-在仓库根目录运行以下命令验证打包文件。运行时也会在加载本地模型前检查摘要。
+| 转写模型 | 声笺允许的整段时长 | 处理方式 |
+|---|---|---|
+| `qwen-audio-3.1-asr-flash-filetrans`（默认） | 最长 2 小时 | 上传到百炼临时存储，提交单个异步转写任务，查询并下载带发言人标签和时间戳的逐句结果。 |
+| `qwen-audio-3.1-understanding` | 最长 10 分钟 | 在一次同步请求中提交整段录音和分角色转写提示，取得带时间区间、匿名标签的文字。 |
+| `qwen-audio-3.1-asr-flash` | 最长 5 分钟 | 在一次同步请求中提交整段录音，取得逐句标注、说话人编号和时间戳。 |
 
-```sh
-sha256sum -c <<'CHECKSUMS'
-e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25  assets/models/cam.onnx
-220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079  assets/models/segmentation.onnx
-CHECKSUMS
-```
+应用不把长录音拆成多个转写任务。超过短录音模型上限时，可在确认页同意本次使用 Filetrans，不会更改默认设置。超过两小时的录音无法在本版本进行云端转写，仍可在本机回听。文字纪要默认由 `qwen-plus` 生成，详见[费用估算](models-prices.md)。
 
-## 使用边界
+## Filetrans 如何工作
 
-分离和匹配均在设备本地执行。匿名发言分组的特征仅用于当次处理，只有参会者明确同意且用户确认绑定后，才能加入声纹库。声纹不用于身份认证。环境噪声、多人重叠、录音设备及距离的变化可能导致认错或漏认。自动匹配采用保守启发式阈值，仍需用真实场景独立验证。原始语音片段会在用户选择云转写时发送给阿里云百炼。
+1. **准备录音。** 百炼的录音文件说话人分离只支持单声道。声笺使用本机的单声道音频，按照[非实时语音识别指南](https://help.aliyun.com/zh/model-studio/non-realtime-speech-recognition-user-guide)对该能力的建议，将时长限制为两小时。
+2. **选择上传格式。** Android 版对不足 30 分钟的新会议流式上传单声道 WAV。达到 30 分钟时，先在本机内存中编码为 48 kbps 单声道 AAC，再上传压缩后的音频。按目标码率估算，1 小时约 22 MB。两种格式都只上传一份完整音频，提交一个任务。
+3. **临时上传。** 声笺用同一把百炼 Key 获取临时上传凭据，将整段音频传至百炼指定的 OSS 临时存储。无需用户申请 OSS 存储桶、配置另一把 Key 或提供公网下载链接。
+4. **提交任务。** 声笺使用[文件转写 HTTP API](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-filetrans-http-api)，携带临时 `oss://` 地址并启用 `diarization_enabled`。百炼返回任务编号，声笺在本机保存编号并定期查询。排队或转写期间可能暂时没有新的百分比。
+5. **下载结果。** 成功后，声笺下载包含时间戳和发言人编号的逐句结果，保存到本场会议，再按所选文字模型整理纪要。
 
-## pyannote segmentation 3.0
+**两个链接的有效期不同。** 临时输入音频链接有效期为 48 小时，转写结果下载链接有效期为 24 小时。请及时取回结果。链接有效期不代表服务商承诺的文件删除时间。已存入本机的逐字稿不受下载链接期限影响。
 
-```text
-MIT License
+## 中断与恢复
 
-Copyright (c) 2022 CNRS
+- 上传或提交时断网，若还没有拿到任务编号，请先核对百炼任务记录和用量。服务器可能已收到请求，重新提交可能重复计费。
+- 取得任务编号后，在原会议点「继续查询原任务」可查询已有任务。等待期间暂停、关闭客户端或删除本地记录不会取消云端已受理的任务。删除本机记录前请先确认已取回所需结果。
+- 如任务或结果链接已失效，请确认网络和账户状态，核对费用后再明确选择重新提交。重新提交可能按完整录音再次计费。
+- 从 1.0.0 升级后，未完成的转写保留原有内容，继续时只发送未转写的剩余音频。旧任务和新任务的标签互不关联。不能因为编号相同就将两人认作同一人。
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## 如何核对
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. 在「发言人」页点带时间的发言片段，回听不同位置的原音。
+2. 同一人有不同标签时，确认无误后选择「合并发言人」。合并无法撤销。不同人的发言被分到同一标签时，可在「逐字稿」中逐条修正归属。
+3. 设置姓名时请核对本场关联发言，并复查纪要中的负责人、截止时间和关键数字。发言人标注不适用于身份认证。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+声笺不跨会议自动认人。升级后会清除旧版应用内保存的声音识别模板。恢复旧版备份时，模板不会导入，已写入本场会议的姓名和文字仍可保留。旧版外部备份本身不会被改写，请按需另行清理。详见[隐私与数据说明](privacy.md)。
 
-```
+## 云端验收建议
 
-## ONNX Runtime
-
-```text
-MIT License
-
-Copyright (c) Microsoft Corporation
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-## CAM++ 和 sherpa-onnx
-
-```text
-
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-
-```
-
-## 复验与上线校准
-
-常规 `flutter test test/voice_test.dart` 使用合成输入检查未知人员拒识、相似候选拒识、跨窗重排、多人重叠、静音和摘要验证。下面的可选分支使用 sherpa-onnx 测试素材在 Linux x64 上执行实际 CPU 推理。音频仅放在本机临时目录，不随应用或仓库分发。需要已运行 `flutter pub get`，并已安装 FFmpeg。
-
-```bash
-set -eu
-export VM_VOICE_FIXTURES="$(mktemp -d)"
-export VM_SHERPA_LIB="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/sherpa_onnx_linux-2.0.4/linux/x64"
-base=https://github.com/k2-fsa/sherpa-onnx/releases/download
-for pair in four:0-four-speakers-zh a:fangjun-sr-1 a2:fangjun-test-sr-1 b:leijun-sr-1 b2:leijun-test-sr-1; do
-  folder=speaker-recongition-models
-  if [ "${pair%:*}" = four ]; then folder=speaker-segmentation-models; fi
-  clip="$VM_VOICE_FIXTURES/${pair%:*}"
-  curl -fsSL "$base/$folder/${pair#*:}.wav" -o "$clip.wav"
-  ffmpeg -v error -i "$clip.wav" -ar 16000 -ac 1 -f s16le "$clip.pcm"
-done
-flutter test --no-pub --no-test-assets test/voice_test.dart
-```
-
-该分支验证一段 56.86 秒公开录音分出 4 个说话人、相同片段重复推理后可用特征的编号保持一致、两组注册和测试片段各自匹配，以及 1 秒截断输入可处理。重复同一段录音无法证明跨设备和跨天准确率。
-
-匹配分值为归一化的余弦相似度，不能解释成百分比概率。跨会识别先要求过半数已确认模板得分至少为 0.55，再要求最佳人物中心得分至少为 0.68、较次名至少高 0.12。每次会议的匿名分组只使用本次会议的临时中心。正式校准应使用独立的参会者集合，区分注册、校准和最终评估，覆盖不同设备、房间、口音、录音距离、陌生人、短句及重叠讲话。分别报告错误接受、错误拒绝、未注册者误标率和说话人分离错误率，覆盖人工纠正及撤回后的再测试。
+使用有权处理的多人音频分别测试三种模型，重点复核 5 分钟、10 分钟、30 分钟、2 小时时长边界，上传中断、恢复查询、结果过期，以及长时间未说话后重新发言和多人重叠。逐项核对时间戳、漏句、重复文字、误合并、手动修改和继续处理后的结果，并对照百炼实际账单。模拟请求仅能验证客户端处理逻辑，不能证明实际模型效果。

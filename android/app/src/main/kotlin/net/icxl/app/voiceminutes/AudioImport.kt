@@ -13,22 +13,32 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal object AudioImport {
-    fun decode(context: Context, uri: Uri, dir: File): Map<String, Any> {
+    fun decode(context: Context, uri: Uri, dir: File, job: ProcessingJob): Map<String, Any> {
+        job.checkActive()
+        job.stage = "正在读取音频"
         val name = runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0)?.take(240) else null
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                if (!it.moveToFirst()) return@use null
+                val index = it.getColumnIndex(OpenableColumns.SIZE)
+                if (index >= 0 && !it.isNull(index)) job.bytes = it.getLong(index).coerceAtLeast(0L)
+                it.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { col -> col >= 0 }
+                    ?.let { col -> it.getString(col)?.take(240) }
             }
         }.getOrNull() ?: "导入的录音"
         val ex = MediaExtractor()
         var owned = false
         var finished = false
         try {
+            job.checkActive()
             ex.setDataSource(context, uri, null)
+            job.checkActive()
             val id = (0 until ex.trackCount).firstOrNull {
                 ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: throw AudioProblem("未找到音轨，请选择支持的音频文件")
             val format = ex.getTrackFormat(id)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: throw AudioProblem("无法读取录音格式")
+            job.totalMs = runCatching { format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L) / 1000 }.getOrDefault(0L)
+            job.stage = "解码并加密保存"
             ex.selectTrack(id)
             val vault = AudioVault.create(dir)
             owned = true
@@ -36,12 +46,14 @@ internal object AudioImport {
             if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
                 val buf = ByteBuffer.allocateDirect(1024 * 1024)
                 while (true) {
+                    job.checkActive()
                     buf.clear()
                     val n = ex.readSampleData(buf, 0)
                     if (n < 0) break
                     buf.position(0)
                     buf.limit(n)
                     convert(buf, format, sink)
+                    job.processedMs = vault.ms
                     if (!ex.advance()) break
                 }
             } else {
@@ -49,15 +61,19 @@ internal object AudioImport {
                 try {
                     codec.configure(format, null, null, 0)
                     codec.start()
-                    transcode(ex, codec, sink)
+                    transcode(ex, codec, sink, vault, job)
                 } finally {
                     codec.release()
                 }
             }
+            job.checkActive()
+            job.stage = "正在完成导入"
             sink.drain()
             val ms = vault.ms
             if (ms == 0L) throw AudioProblem("录音为空，无法导入")
+            job.processedMs = ms
             vault.flush()
+            job.checkActive()
             finished = true
             return mapOf("name" to name, "ms" to ms)
         } catch (e: AudioProblem) {
@@ -67,17 +83,18 @@ internal object AudioImport {
         } catch (_: Exception) {
             throw AudioProblem("导入失败，请检查文件格式、文件完整性或存储空间")
         } finally {
-            ex.release()
+            runCatching { ex.release() }
             if (owned && !finished) AudioVault.discardPartial(dir)
         }
     }
 
-    private fun transcode(ex: MediaExtractor, codec: MediaCodec, sink: MonoSink) {
+    private fun transcode(ex: MediaExtractor, codec: MediaCodec, sink: MonoSink, vault: AudioVault, job: ProcessingJob) {
         val info = MediaCodec.BufferInfo()
         var eos = false
         var decodedFormat: MediaFormat? = null
         var last = SystemClock.elapsedRealtime()
         while (true) {
+            job.checkActive()
             if (SystemClock.elapsedRealtime() - last > 20000) throw AudioProblem("读取音频超时，请检查文件内容")
             if (!eos) {
                 val i = codec.dequeueInputBuffer(1000)
@@ -104,6 +121,7 @@ internal object AudioImport {
                     output.position(info.offset)
                     output.limit(info.offset + info.size)
                     convert(output, decodedFormat ?: codec.outputFormat, sink)
+                    job.processedMs = vault.ms
                 }
             } finally {
                 codec.releaseOutputBuffer(o, false)

@@ -17,10 +17,7 @@ void main() {
       addTearDown(vault.close);
       final m = Meeting(id: 'm01', title: 'Private budget', dir: 'private/path')
         ..checkpoint = {'cursor': 1550}
-        ..names = {'S1': '张三'}
-        ..vectors = {
-          'S1': [.4],
-        };
+        ..names = {'S1': '张三'};
       final encoded = jsonEncode(m.toJson());
       expect(encoded, isNot(contains('private/path')));
       expect(encoded, isNot(contains('vectors')));
@@ -46,6 +43,19 @@ void main() {
       );
     },
   );
+  test('old meeting and backup data discard voice centers, retaining names and progress', () {
+    final m = Meeting(id: 'old', title: '旧会议', dir: 'audio')
+      ..names = {'S1': '小明'}
+      ..checkpoint = {
+        'cursor': 5000,
+        'centers': {
+          'S1': [0.8, 0.2],
+        },
+      };
+    final restored = Meeting.fromJson(m.toJson(), 'new');
+    expect(restored.checkpoint, {'cursor': 5000});
+    expect(restored.display('S1'), '小明');
+  });
   test('reject directory escape in restored records', () {
     expect(
       () => Meeting.fromJson({'id': '../tmp'}, '/root'),

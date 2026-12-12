@@ -118,6 +118,30 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+    'unassigned speech remains editable outside the participant count',
+    (tester) async {
+      ready();
+      m.segments = [m.segments.first, m.segments[1]..speaker = 'unknown'];
+      await tester.pumpWidget(app());
+      expect(find.text('1 个发言人标签'), findsOneWidget);
+      await tester.tap(find.text('发言人'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('设置姓名'), findsOneWidget);
+      expect(find.text('合并发言人'), findsNothing);
+      await tester.tap(find.text('1 段发言待确认'));
+      await tester.pumpAndSettle();
+      expect(find.text('修改发言'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), '更新后的发言');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(m.segments.last.text, '更新后的发言');
+      expect(m.segments.last.speaker, 'unknown');
+      expect(m.names.containsKey('unknown'), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('dark transcript view fits large labels and wide screens', (
     tester,
   ) async {

@@ -9,10 +9,11 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'ai/catalog.dart';
+import 'import_progress.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'vault.dart';
-import 'voice.dart';
 
 const audio = MethodChannel('vm/audio');
 final store = Store();
@@ -60,11 +61,38 @@ class Store extends ChangeNotifier {
   late String root;
   String key = '', workspace = '';
   bool auto = false, notice = false, busy = false;
+  bool autoUpdateCheck = true;
+  bool migratedAutomatic = false;
+  String skippedRelease = '';
+  String asrModel = ModelCatalog.defaultAsr,
+      textModel = ModelCatalog.defaultText;
+  ImportProgress? importing;
+  String busyLabel = '';
+  bool backgroundProcessing = false;
+  bool _endingCloud = false;
+
+  Future<void> setModels(String asr, String text) async {
+    if (running || busy) throw Exception('请等待当前任务结束再更换模型');
+    if (!ModelCatalog.isAsr(asr) || !ModelCatalog.isText(text)) {
+      throw Exception('所选模型不支持当前转写或纪要流程');
+    }
+    final previous = (asrModel, textModel);
+    asrModel = asr;
+    textModel = text;
+    try {
+      await save();
+    } catch (_) {
+      asrModel = previous.$1;
+      textModel = previous.$2;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   ThemeMode theme = ThemeMode.system;
   final meetings = <Meeting>[];
-  final profiles = <String, List<List<double>>>{};
   Pipeline? _active;
-  bool get running => _active != null;
+  bool get running => _active != null || _endingCloud;
   Meeting? recording;
   String micState = 'idle', micError = '';
   double level = 0;
@@ -79,9 +107,36 @@ class Store extends ChangeNotifier {
     theme = ThemeMode.values.byName(options['theme'] ?? 'system');
     workspace = options['workspace'] ?? '';
     auto = options['auto'] == true;
+    autoUpdateCheck = options['autoUpdateCheck'] != false;
+    skippedRelease = options['skippedRelease'] ?? '';
+    final asr = options['asrModel'] as String?;
+    final text = options['textModel'] as String?;
+    if (asr != null && ModelCatalog.isAsr(asr)) asrModel = asr;
+    // The previous ASR only accepted locally segmented input. An opt-in to
+    // that model must not authorize billing with a different model.
+    if (auto && asr == null) {
+      auto = false;
+      migratedAutomatic = true;
+    }
+    if (text != null && ModelCatalog.isText(text)) textModel = text;
+    // Do not silently switch the billing model of an automatic job.
+    if ((asr != null && asr != asrModel) ||
+        (text != null && text != textModel)) {
+      auto = false;
+    }
     notice = options['notice'] == true;
     key = await Vault.secure.read(key: 'bailian') ?? '';
-    _loadProfiles(rows.remove('_voices') ?? {});
+    // Excluding this legacy row from the next replacement deletes it from
+    // the encrypted database, regardless of whether the user enrolled a voice.
+    rows.remove('_voices');
+    final obsolete = Directory('${app.path}/speaker-v1');
+    if (await obsolete.exists()) {
+      try {
+        await obsolete.delete(recursive: true);
+      } on FileSystemException {
+        // Keep access to meetings, retry deleting model binaries on next boot.
+      }
+    }
     for (final j in rows.values) {
       final m = Meeting.fromJson(j, root);
       if (m.status == 'processing') {
@@ -111,25 +166,19 @@ class Store extends ChangeNotifier {
     await save();
   }
 
-  void _loadProfiles(Map data) {
-    for (final e in data.entries) {
-      profiles[e.key] = [
-        for (final List v in e.value)
-          v.map((i) => (i as num).toDouble()).toList(),
-      ];
-    }
-  }
-
   Future<void> save() {
     notifyListeners();
     final records = <String, String>{
       '_settings': jsonEncode({
         'theme': theme.name,
         'auto': auto,
+        'autoUpdateCheck': autoUpdateCheck,
+        'skippedRelease': skippedRelease,
+        'asrModel': asrModel,
+        'textModel': textModel,
         'workspace': workspace,
         'notice': notice,
       }),
-      '_voices': jsonEncode(profiles),
       for (final m in meetings) m.id: jsonEncode(m.toJson()),
     };
     final f = _queue.then((_) => db.replace(records));
@@ -163,36 +212,6 @@ class Store extends ChangeNotifier {
         'start': start,
         'end': end,
       }))!;
-  Future<void> remember(Meeting m, String speaker, String name) async {
-    if (speaker == 'overlap' || name.trim().isEmpty) {
-      throw Exception('请选择单人发言并输入姓名');
-    }
-    final samples =
-        m.segments
-            .where(
-              (s) =>
-                  !s.overlap && s.speaker == speaker && s.end - s.start >= 2000,
-            )
-            .toList()
-          ..sort((a, b) => (b.end - b.start).compareTo(a.end - a.start));
-    final engine = VoiceEngine();
-    final refs = <List<double>>[];
-    try {
-      for (final s in samples.take(3)) {
-        final v = await engine.embed(
-          await read(m, s.start, min(s.start + 10000, s.end)),
-        );
-        if (v.isNotEmpty) refs.add(v);
-      }
-    } finally {
-      await engine.dispose();
-    }
-    if (refs.isEmpty) throw Exception('需要至少 2 秒清晰的单人语音');
-    profiles[name] = [...refs, ...?profiles[name]].take(6).toList();
-    m.names[speaker] = name;
-    await save();
-  }
-
   Meeting _fresh() {
     final id = newId();
     return Meeting(
@@ -202,27 +221,89 @@ class Store extends ChangeNotifier {
     );
   }
 
+  Future<void> cancelImport() async {
+    final current = importing;
+    if (current == null || !current.canCancel) return;
+    const stopping = ImportProgress(cancelling: true);
+    importing = stopping;
+    notifyListeners();
+    try {
+      await audio.invokeMethod<void>('cancelImport');
+    } catch (_) {
+      if (identical(importing, stopping)) {
+        importing = current;
+        notifyListeners();
+        throw Exception('暂时无法取消，请稍后重试');
+      }
+    }
+  }
+
   Future<Meeting?> import({bool shared = false}) async {
-    if (busy || recording != null) return null;
+    if (busy || running || recording != null) return null;
     busy = true;
+    importing = ImportProgress(shared: shared);
     notifyListeners();
     final m = _fresh();
+    final elapsed = Stopwatch();
+    bool polling = false, finished = false;
+    Future<void> poll() async {
+      if (finished || polling) return;
+      polling = true;
+      try {
+        final snapshot = await audio.invokeMapMethod<String, dynamic>(
+          'importStatus',
+        );
+        if (finished || snapshot == null) return;
+        final next = importing!.update(snapshot, elapsed.elapsedMilliseconds);
+        if (!identical(next, importing)) {
+          if (!elapsed.isRunning && next.started) elapsed.start();
+          importing = next;
+          notifyListeners();
+        }
+      } on PlatformException {
+        // Progress is best effort. The import call owns the terminal result.
+      } on MissingPluginException {
+        // Older platform channels have no progress method.
+      } finally {
+        polling = false;
+      }
+    }
+
+    final ticker = Timer.periodic(
+      const Duration(milliseconds: 450),
+      (_) => unawaited(poll()),
+    );
     try {
       final result = await audio.invokeMapMethod<String, dynamic>(
         shared ? 'importShare' : 'pick',
-        {'dir': m.dir},
+        {'dir': m.dir, 'autoProcess': auto && key.isNotEmpty},
       );
+      finished = true;
       if (result == null) return null;
+      importing = const ImportProgress(saving: true);
       m.ms = result['ms'];
       m.title = (result['name'] as String).replaceFirst(
         RegExp(r'\.[^.]+$'),
         '',
       );
+      if (m.title.trim().isEmpty) m.title = '导入的录音';
       meetings.insert(0, m);
-      await save();
+      try {
+        await save();
+      } catch (_) {
+        meetings.remove(m);
+        final dir = Directory(m.dir);
+        if (await dir.exists()) await dir.delete(recursive: true);
+        rethrow;
+      }
       return m;
     } finally {
+      finished = true;
+      ticker.cancel();
+      elapsed.stop();
+      importing = null;
       busy = false;
+      busyLabel = '';
       notifyListeners();
     }
   }
@@ -267,6 +348,7 @@ class Store extends ChangeNotifier {
   Future<void> start() async {
     if (busy || recording != null) return;
     busy = true;
+    busyLabel = '正在启动麦克风';
     final m = _fresh()..status = 'recording';
     meetings.insert(0, m);
     try {
@@ -281,6 +363,7 @@ class Store extends ChangeNotifier {
       rethrow;
     } finally {
       busy = false;
+      busyLabel = '';
       notifyListeners();
     }
   }
@@ -288,14 +371,28 @@ class Store extends ChangeNotifier {
   Future<Meeting?> stop() async {
     if (busy) return null;
     busy = true;
+    busyLabel = '正在加密保存录音';
     notifyListeners();
     try {
       final state = await audio.invokeMapMethod<String, dynamic>('stop');
       return await syncMic(state);
     } finally {
       busy = false;
+      busyLabel = '';
       notifyListeners();
     }
+  }
+
+  String estimate(Meeting m, {bool textOnly = false, String? asr}) {
+    final rate = textOnly
+        ? ModelCatalog.perMinute(textModel)
+        : ModelCatalog.combinedPerMinute(asr ?? asrModel, textModel);
+    if (rate == null || rate <= 0) return '暂无完整估价，以百炼账单为准';
+    final total = rate * m.ms / 60000;
+    final cost = total < 0.0001
+        ? '不足 ¥0.0001'
+        : '约 ¥${total.toStringAsFixed(4)}';
+    return '按整段估算$cost（约 ¥${rate.toStringAsFixed(5)} / 分钟）';
   }
 
   Future<void> process(
@@ -303,6 +400,7 @@ class Store extends ChangeNotifier {
     Meeting m, {
     bool regenerate = false,
     bool automatic = false,
+    bool resubmit = false,
   }) async {
     if (running || busy) {
       toast(context, '已有任务在执行，请稍后重试');
@@ -320,42 +418,161 @@ class Store extends ChangeNotifier {
       }
       if (key.isEmpty || !context.mounted) return;
     }
-    if (!automatic &&
-        !await confirm(
-          context,
-          regenerate ? '重新生成纪要？' : '开始云端处理？',
-          regenerate
-              ? '将根据当前逐字稿重新生成并替换原纪要。费用由你的百炼账户结算。'
-              : '语音片段和文字会发给阿里云百炼，按实际用量计费。请确保已获参会人授权。已完成的步骤会保留，超时未确认的请求可能重复计费。',
-          '确认处理',
-        )) {
+    final textOnly =
+        regenerate ||
+        m.checkpoint['asrDone'] == true ||
+        (m.segments.isNotEmpty && !m.checkpoint.containsKey('cursor'));
+    final offset = Pipeline.speechOffset(m);
+    final remaining = m.ms - offset;
+    final hasTask = !textOnly && m.checkpoint['taskId'] != null;
+    final resume = hasTask && !resubmit;
+    if (!textOnly && remaining > 7200000) {
+      toast(context, '整场分人最多支持 2 小时。录音已保存在本机，未上传。');
       return;
     }
-    if (running || busy || !meetings.contains(m)) return;
+    final tooLong =
+        !textOnly && remaining > ModelCatalog.maxAudioMinutes(asrModel) * 60000;
+    final selection = hasTask || tooLong ? ModelCatalog.filetransAsr : asrModel;
+    final changed =
+        !regenerate && Pipeline.modelsChanged(m, selection, textModel);
+    if (!automatic || changed || tooLong || resubmit) {
+      final models = textOnly
+          ? '纪要 · $textModel'
+          : '转写 · $selection\n纪要 · $textModel';
+      final body = [
+        if (tooLong && !hasTask)
+          '当前模型最多支持 ${ModelCatalog.maxAudioMinutes(asrModel)} 分钟。本次可改用整场转写，保留原设置。',
+        models,
+        '${estimate(m, textOnly: textOnly || resume)}。费用随实际用量和重试变化，以百炼账单为准。',
+        if (changed) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
+        if (regenerate)
+          '将根据当前逐字稿重新生成并替换原纪要。'
+        else if (textOnly)
+          '仅发送文字至阿里云百炼。'
+        else if (resume)
+          '沿用已提交的云端任务，不会重新上传。以上仅估算纪要费用，已提交的转写另行结算。结果链接有效期 24 小时。'
+        else ...[
+          if (resubmit) '将放弃原任务编号并重新上传，可能重复计费。请先核对原任务状态。',
+          if (offset > 0) '仅转写旧任务中未完成的录音，新增发言人编号与此前分开。',
+          if (selection == ModelCatalog.filetransAsr)
+            '将录音作为一个文件上传至百炼临时存储，链接有效期 48 小时。语音与文字由百炼处理，请确保已获参会人授权。'
+          else
+            '将整段录音与文字发送至百炼，请确保已获参会人授权。',
+          if (m.status == 'failed' && !resubmit) '超时未确认的请求可能重复计费。',
+        ],
+      ].join('\n\n');
+      if (!await confirm(
+        context,
+        resubmit
+            ? '重新提交并计费？'
+            : resume
+            ? '继续查询原任务？'
+            : tooLong
+            ? '本次改用整场转写？'
+            : changed
+            ? '确认更换处理模型？'
+            : regenerate
+            ? '重新生成纪要？'
+            : '开始云端处理？',
+        body,
+        resubmit ? '重新提交' : '确认处理',
+      )) {
+        return;
+      }
+    }
+    if (running || busy || !meetings.contains(m) || !context.mounted) return;
     if (regenerate) m.checkpoint.clear();
+    if (resubmit) m.checkpoint.remove('taskId');
     m.status = 'processing';
     m.error = '';
-    m.stage = '准备中';
+    m.stage = '准备处理会议';
     m.progress = 0;
+    Timer? watchdog;
+    bool serviceLost = false, pending = false;
     try {
-      final p = Pipeline(key: key, workspace: workspace);
+      final p = Pipeline(
+        key: key,
+        workspace: workspace,
+        asrModel: selection,
+        textModel: textModel,
+      );
       _active = p;
+      notifyListeners();
+      if (Platform.isAndroid) {
+        try {
+          backgroundProcessing =
+              await audio.invokeMethod<bool>('processingStart') ?? false;
+        } on PlatformException {
+          backgroundProcessing = false;
+        }
+      }
+      if (backgroundProcessing) {
+        watchdog = Timer.periodic(const Duration(seconds: 12), (_) async {
+          if (pending || _active != p) return;
+          pending = true;
+          try {
+            final active = await audio.invokeMethod<bool>('processingActive');
+            if (active == false && _active == p) {
+              serviceLost = true;
+              p.cancel();
+            }
+          } on PlatformException {
+            // An unavailable progress channel shouldn't invalidate the checkpoint.
+          } finally {
+            pending = false;
+          }
+        });
+      } else {
+        await WakelockPlus.enable().catchError((_) {});
+      }
       await save();
-      await WakelockPlus.enable().catchError((_) {});
+      Future<void> updateProgress() async {
+        if (backgroundProcessing) {
+          try {
+            await audio.invokeMethod<void>('processingUpdate', {
+              'stage': m.stage,
+              'percent': (m.progress * 100).floor().clamp(0, 100),
+            });
+          } on PlatformException {
+            // Progress notification is best effort.
+          }
+        }
+      }
+
       await p.run(
         m,
         read: (a, b) => read(m, a, b),
-        save: save,
-        profiles: Map.of(profiles),
+        compressLongAudio: Platform.isAndroid,
+        refresh: () async {
+          notifyListeners();
+          await updateProgress();
+        },
+        save: () async {
+          await save();
+          await updateProgress();
+        },
+        allowModelChange: changed,
       );
       m.status = 'ready';
     } catch (e) {
       m.status = 'failed';
-      m.error = issue(e);
+      m.error = serviceLost ? '后台服务已被系统停止，已保存进度，请回到应用继续处理' : issue(e);
     } finally {
+      watchdog?.cancel();
+      _endingCloud = true;
       _active = null;
-      m.vectors.clear();
-      await WakelockPlus.disable().catchError((_) {});
+      if (Platform.isAndroid) {
+        try {
+          await audio.invokeMethod<void>('processingEnd');
+        } on PlatformException {
+          // The service may have already been stopped by Android.
+        }
+      }
+      if (!backgroundProcessing) {
+        await WakelockPlus.disable().catchError((_) {});
+      }
+      backgroundProcessing = false;
+      _endingCloud = false;
       await save();
     }
   }
@@ -364,13 +581,13 @@ class Store extends ChangeNotifier {
   Future<bool> backup(String password, {required bool restore}) async {
     if (busy || running || recording != null) throw Exception('请先结束当前任务');
     busy = true;
+    busyLabel = restore ? '正在恢复加密备份' : '正在创建加密备份';
     notifyListeners();
     try {
       if (!restore) {
         final data = jsonEncode({
           'version': 1,
           'meetings': meetings.map((m) => m.toJson()).toList(),
-          'profiles': profiles,
         });
         return await audio.invokeMethod<bool>('backup', {
               'password': password,
@@ -404,7 +621,6 @@ class Store extends ChangeNotifier {
         }
         meetings.addAll(imported);
         meetings.sort((a, b) => b.created.compareTo(a.created));
-        _loadProfiles({...data['profiles'], ...profiles});
         await save();
         return true;
       } finally {
@@ -412,6 +628,7 @@ class Store extends ChangeNotifier {
       }
     } finally {
       busy = false;
+      busyLabel = '';
       notifyListeners();
     }
   }

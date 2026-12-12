@@ -312,11 +312,10 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   bool _sharing = false;
   bool get _processing => m.status == 'processing';
   bool get _editable => m.status == 'ready';
-  List<String> get _speakers => m.segments
-      .where((s) => !s.overlap)
-      .map((s) => s.speaker)
-      .toSet()
-      .toList();
+  bool _hasLabel(Segment s) =>
+      s.speaker.isNotEmpty && s.speaker != 'unknown' && s.speaker != 'overlap';
+  List<String> get _speakers =>
+      m.segments.where(_hasLabel).map((s) => s.speaker).toSet().toList();
   List<Map> _entries(String section) =>
       (m.minutes[section] as List? ?? []).whereType<Map>().toList();
   String _from(String id) => m.display(id);
@@ -523,7 +522,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       case 'delete':
         if (await _confirm(
               '删除这场会议？',
-              '录音、逐字稿和纪要会一起删除，删除后无法恢复。已单独登记的声纹可在声纹管理中删除。',
+              '录音、逐字稿、本场发言人姓名和纪要会一起删除，删除后无法恢复。',
               '删除',
               destructive: true,
             ) &&
@@ -793,7 +792,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              if (_processing) Text('${(m.progress * 100).round()}%'),
+              if (_processing) Text('总进度 ${(m.progress * 100).floor()}%'),
             ],
           ),
           const SizedBox(height: 12),
@@ -807,15 +806,25 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
           ],
           Text(
             _processing
-                ? '可以先回听录音。请尽量保持应用在前台，以免系统暂停任务。'
+                ? (store.backgroundProcessing
+                      ? '可切换应用，通知栏可查看进度。请勿强制停止声笺。'
+                      : '后台服务尚未启用，请保持应用在前台。')
                 : failed && m.error.isNotEmpty
                 ? m.error
-                : '使用阿里云百炼将录音转成文字，按发言人整理决议与待办。你也可以只在本机回听。',
+                : '使用阿里云百炼将录音转成文字，按发言人整理决议与待办。你也可以只在本机回听。\n${store.estimate(m)}，以实际用量结算。',
             style: TextStyle(color: cs.onSurfaceVariant, height: 1.55),
           ),
           const SizedBox(height: 16),
+          if (_processing && m.checkpoint['taskId'] != null)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text('暂停查询后，百炼仍会继续转写并计费。请及时返回领取结果。'),
+            ),
           if (_processing)
-            OutlinedButton(onPressed: store.cancel, child: const Text('暂停处理'))
+            OutlinedButton(
+              onPressed: store.cancel,
+              child: Text(m.checkpoint['taskId'] != null ? '暂停查询' : '暂停处理'),
+            )
           else
             FilledButton.icon(
               onPressed: () => store.process(context, m),
@@ -823,7 +832,16 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 failed ? Icons.refresh : Icons.auto_awesome_outlined,
                 size: 19,
               ),
-              label: Text(failed ? '继续处理' : '转写并生成纪要'),
+              label: Text(
+                failed
+                    ? (m.checkpoint['taskId'] != null ? '继续查询原任务' : '继续处理')
+                    : '转写并生成纪要',
+              ),
+            ),
+          if (failed && m.checkpoint['taskId'] != null)
+            TextButton(
+              onPressed: () => store.process(context, m, resubmit: true),
+              child: const Text('原任务已失败或过期？重新提交'),
             ),
         ],
       ),
@@ -901,7 +919,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                   runSpacing: 6,
                   children: [
                     Text(
-                      '${_speakers.length} 位发言人',
+                      '${_speakers.length} 个发言人标签',
                       style: TextStyle(
                         color: cs.onSurfaceVariant,
                         fontSize: 13,
@@ -1138,33 +1156,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     await _save();
   }
 
-  Future<void> _remember(String id) async {
-    final name = await _edit(
-      '记住这位发言人',
-      m.names[id] ?? '',
-      label: '姓名',
-      helper: '请先试听并确认这些发言来自同一人。在获得对方单独同意后，才能将声纹保存在本机，用于后续会议自动识别。',
-    );
-    if (name == null || !mounted) return;
-    if (!await _confirm(
-          '已获得 $name 的同意？',
-          store.profiles.containsKey(name)
-              ? '此姓名已有声纹，将补充本场样本。请确认是同一个人。以后可在声纹管理中删除。'
-              : '本机将提取声音特征并与姓名关联。以后可在声纹管理中删除。',
-          '已获同意，保存',
-        ) ||
-        !mounted) {
-      return;
-    }
-    try {
-      await store.remember(m, id, name);
-      if (!mounted) return;
-      _notify('已记住 $name 的声音');
-    } catch (e) {
-      _notify(e is StateError ? e.message : '未能登记，请确认有足够的清晰单人发言');
-    }
-  }
-
   Future<void> _mergeSpeaker(String source) async {
     final target = await _sheet<String>(
       '合并到哪位发言人？',
@@ -1180,7 +1171,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     if (target == null || !mounted) return;
     if (!await _confirm(
           '合并本场发言？',
-          '“${_from(source)}”的发言和关联事项将归入“${_from(target)}”。不会合并已登记的声纹。',
+          '“${_from(source)}”的发言和关联事项将归入“${_from(target)}”。合并只在这场会议中生效，无法撤销。',
           '确认合并',
         ) ||
         !mounted) {
@@ -1195,13 +1186,13 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       }
     }
     m.names.remove(source);
-    m.vectors.remove(source);
     await _save();
   }
 
   Widget _participants() {
     final grouped = <String, List<Segment>>{};
-    for (final s in m.segments.where((s) => !s.overlap)) {
+    final pending = m.segments.where((s) => s.speaker == 'unknown').toList();
+    for (final s in m.segments.where(_hasLabel)) {
       (grouped[s.speaker] ??= []).add(s);
     }
     final cs = Theme.of(context).colorScheme;
@@ -1209,21 +1200,32 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       padding: const EdgeInsets.all(16),
       children: [
         if (!_editable) _status(),
-        if (grouped.isEmpty && _editable) const Text('未识别到独立发言，可在逐字稿中手动更正。'),
+        if (_editable && pending.isNotEmpty)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.person_search_outlined),
+            title: Text('${pending.length} 段发言待确认'),
+            subtitle: const Text('逐条指定已有发言人或新建标签。'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _editSegment(pending.first),
+          )
+        else if (grouped.isEmpty && _editable)
+          const Text('未识别到独立发言，可在逐字稿中手动更正。'),
         if (grouped.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: Text(
-              '先试听再修改姓名。仅在单独同意后记住声音，识别结果请以本人确认为准。',
+              '云端模型按整场录音分配匿名编号，编号只在本次会议中使用。重叠发言或噪声可能影响识别，试听后可改名或合并。',
               style: TextStyle(color: cs.onSurfaceVariant, height: 1.5),
             ),
           ),
-        for (final group in grouped.entries) _person(group.key, group.value),
+        for (final group in grouped.entries)
+          _person(group.key, group.value, grouped.length > 1),
       ],
     );
   }
 
-  Widget _person(String id, List<Segment> speech) {
+  Widget _person(String id, List<Segment> speech, bool canMerge) {
     final duration = speech.fold<int>(0, (sum, s) => sum + s.end - s.start);
     final samples = speech
         .where((s) => !s.overlap && s.end - s.start >= 1500)
@@ -1302,22 +1304,11 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          if (_editable)
-            Wrap(
-              spacing: 8,
-              children: [
-                if (speech.any((s) => !s.overlap))
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.graphic_eq, size: 18),
-                    onPressed: () => _remember(id),
-                    label: const Text('记住声音'),
-                  ),
-                if (_speakers.length > 1)
-                  TextButton(
-                    onPressed: () => _mergeSpeaker(id),
-                    child: const Text('合并发言人'),
-                  ),
-              ],
+          if (_editable && canMerge)
+            TextButton.icon(
+              onPressed: () => _mergeSpeaker(id),
+              icon: const Icon(Icons.merge_rounded, size: 18),
+              label: const Text('合并发言人'),
             ),
         ],
       ),
@@ -1334,7 +1325,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   }
 
   Future<void> _editSegment(Segment s) async {
-    String id = s.speaker;
+    String id = s.speaker.isEmpty ? 'unknown' : s.speaker;
     final fresh = _freshSpeaker();
     final result = await _edit(
       '修改发言',
@@ -1353,6 +1344,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
               value: speaker,
               child: Text(_from(speaker), overflow: TextOverflow.ellipsis),
             ),
+          const DropdownMenuItem(value: 'unknown', child: Text('发言人待确认')),
           const DropdownMenuItem(value: 'overlap', child: Text('多人重叠')),
           DropdownMenuItem(value: fresh, child: Text('新建${_from(fresh)}')),
         ],
@@ -1361,7 +1353,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     );
     if (result == null || !mounted) return;
     if (s.speaker != id) {
-      m.vectors.remove(s.speaker);
       s.speaker = id;
       s.overlap = id == 'overlap';
     }
@@ -1516,7 +1507,11 @@ class _TranscriptState extends State<_Transcript> {
       );
     }
     final query = _search.text.trim().toLowerCase();
-    if (_person != null && !page._speakers.contains(_person)) _person = null;
+    final filters = [
+      ...page._speakers,
+      if (m.segments.any((s) => s.speaker == 'unknown')) 'unknown',
+    ];
+    if (_person != null && !filters.contains(_person)) _person = null;
     final rows = m.segments.where((s) {
       if (_raw && s.raw.isEmpty) return false;
       if (_person != null && s.speaker != _person) return false;
@@ -1571,7 +1566,7 @@ class _TranscriptState extends State<_Transcript> {
                 },
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: '', child: Text('所有发言人')),
-                  for (final id in page._speakers)
+                  for (final id in filters)
                     PopupMenuItem(value: id, child: Text(page._from(id))),
                 ],
               ),
@@ -1675,7 +1670,9 @@ class _TranscriptState extends State<_Transcript> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  s.overlap ? '多人重叠' : page._from(s.speaker),
+                  s.overlap && page._hasLabel(s)
+                      ? '${page._from(s.speaker)} · 重叠'
+                      : page._from(s.speaker),
                   style: TextStyle(
                     color: cs.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
@@ -1690,7 +1687,7 @@ class _TranscriptState extends State<_Transcript> {
                   tooltip: '编辑发言',
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'edit', child: Text('修改文字或发言人')),
-                    if (!s.overlap)
+                    if (page._hasLabel(s))
                       const PopupMenuItem(
                         value: 'name',
                         child: Text('设置这位发言人的姓名'),
