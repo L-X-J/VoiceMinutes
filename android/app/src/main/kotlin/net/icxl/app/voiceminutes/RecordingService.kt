@@ -103,7 +103,7 @@ internal object Mic {
     }
 
     fun pause(reason: String? = null) {
-        if (state == "recording") {
+        if (state == "recording" && started.count == 0L) {
             state = "paused"
             level = 0.0
             error = reason

@@ -25,12 +25,21 @@ class _RecorderState extends State<RecorderPage> {
   }
 
   Future<void> tick() async {
-    if (locking || ticking || !mounted) return;
+    if (locking ||
+        ticking ||
+        !mounted ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     ticking = true;
     try {
       final ended = await store.syncMic();
-      if (!mounted) return;
+      // The recorder can still be mounted while its route is animating out.
+      if (!mounted || locking || ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       if (store.recording == null) {
+        timer?.cancel();
         if (store.micError.isNotEmpty) toast(context, store.micError);
         Navigator.pop(context, ended);
         return;
@@ -61,7 +70,10 @@ class _RecorderState extends State<RecorderPage> {
         }
         final m = await store.stop();
         if (command == 'discard' && m != null) await store.delete(m);
-        if (mounted) Navigator.pop(context, command == 'discard' ? null : m);
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          timer?.cancel();
+          Navigator.pop(context, command == 'discard' ? null : m);
+        }
       } else if (command == 'mark') {
         if (meeting.marks.isEmpty || meeting.ms - meeting.marks.last > 500) {
           meeting.marks.add(meeting.ms);

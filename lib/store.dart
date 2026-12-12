@@ -236,7 +236,10 @@ class Store extends ChangeNotifier {
           snapshot ?? (await audio.invokeMapMethod<String, dynamic>('status'))!;
       final dir = data['dir'] as String? ?? '';
       if (dir.isEmpty) return null;
-      final m = meetings.where((x) => x.dir == dir).firstOrNull;
+      // Android canonicalizes /data/user/0 to /data/data on some devices.
+      // The private recording directory's basename is the stable meeting ID.
+      final id = dir.split('/').last;
+      final m = meetings.where((x) => x.id == id).firstOrNull;
       if (m == null) {
         if (data['state'] == 'idle') await audio.invokeMethod('ack');
         return null;
