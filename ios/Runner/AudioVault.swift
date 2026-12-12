@@ -22,14 +22,22 @@ final class AudioVault {
   // A platform channel supplies local meeting paths, never arbitrary paths to read or delete.
   static func directory(_ path: String?, importing: Bool = false) throws -> URL {
     guard let path, path.hasPrefix("/") else { throw AudioProblem("录音路径无效") }
-    let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
-    var root = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    // Resolve the existing audio root before adding the as-yet missing meeting.
+    // Resolving a nonexistent leaf can leave iOS's /var alias unexpanded.
+    let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+    let parent = url.deletingLastPathComponent()
+    let base = importing ? parent.deletingLastPathComponent() : parent
+    let root = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("audio", isDirectory: true)
-    if importing { root.appendPathComponent(".importing", isDirectory: true) }
-    guard validID(url.lastPathComponent),
-          url.deletingLastPathComponent().path == root.resolvingSymlinksInPath().path
+    guard validID(url.lastPathComponent), !importing || parent.lastPathComponent == ".importing",
+          base.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
     else { throw AudioProblem("录音路径无效") }
-    return url
+    let container = importing ? root.appendingPathComponent(".importing", isDirectory: true) : root
+    let local = container.appendingPathComponent(url.lastPathComponent, isDirectory: true)
+    guard (try? files.destinationOfSymbolicLink(atPath: container.path)) == nil,
+          (try? files.destinationOfSymbolicLink(atPath: local.path)) == nil
+    else { throw AudioProblem("录音路径无效") }
+    return local
   }
 
   // One non-migratory Keychain item wraps a separate random key for every meeting.

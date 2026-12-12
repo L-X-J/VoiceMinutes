@@ -33,6 +33,17 @@ final class RunnerTests: XCTestCase {
     }
   }
 
+  func testNewMeetingThroughContainerAlias() throws {
+    let meeting = try fresh()
+    let alias = try fresh()
+    try files.createSymbolicLink(at: alias, withDestinationURL: meeting.deletingLastPathComponent())
+    let path = alias.appendingPathComponent(meeting.lastPathComponent).path
+    XCTAssertEqual(try AudioVault.directory(path).path, meeting.path)
+    let pending = alias.appendingPathComponent(".importing").appendingPathComponent(meeting.lastPathComponent)
+    XCTAssertEqual(try AudioVault.directory(pending.path, importing: true).lastPathComponent, meeting.lastPathComponent)
+    XCTAssertThrowsError(try AudioVault.directory(alias.path))
+  }
+
   func testBlockSubstitutionAndPathTraversalAreRejected() throws {
     let dir = try fresh()
     let writer = try AudioVault.create(dir, encrypted: true)
