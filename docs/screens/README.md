@@ -34,3 +34,9 @@ flutter test --no-pub tool/preview_test.dart
 | ![启动页](android-launch.png) | ![恢复旧数据](android-upgrade.png) | ![录音页](android-record.png) |
 
 模拟器禁用主机音频，计时与音量指示仅可用于验证界面。覆盖升级与录音界面取自修正目录别名问题后的测试构建。
+
+## 最终通用安装包
+
+| 同签名升级 | 从桌面返回录音 | 保存后 |
+|---|---|---|
+| ![最终首页](Android-final-home.png) | ![继续计时](Android-background.png) | ![本机录音](Android-saved.png) |
