@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1188" width="840" height="1188" role="img" aria-labelledby="title desc">
+<title id="title">逐字稿如何变成有出处的纪要？</title>
+<desc id="desc">按块校对逐字稿，决议和待办并行提取，核查原句。多块分组汇总，最后写入本地并保留转写原文。</desc>
+<g font-family="'Noto Sans CJK SC','Source Han Sans SC','PingFang SC','Microsoft YaHei','WenQuanYi Micro Hei',Arial,sans-serif">
+<rect x="0" y="0" width="840" height="1188" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<g transform="translate(44 30) scale(.38)"><g transform="translate(54.6 54.8) rotate(-9) scale(1.78) translate(-54 -54)">
+    <path fill="#007E72" fill-rule="evenodd" d="M40 29 H68 A8 8 0 0 1 76 37 V55 Q76 58 73 58 H68 Q58.5 58 58.5 68 V76 Q58.5 79 55.5 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z M62 77 V69 Q62 61.5 69 61.5 H75 Z M37.75 51.5 a2.25 2.25 0 1 1 4.5 0 V55.5 a2.25 2.25 0 1 1 -4.5 0 Z M44.75 46.5 a2.25 2.25 0 1 1 4.5 0 V60.5 a2.25 2.25 0 1 1 -4.5 0 Z M51.75 40.5 a2.25 2.25 0 1 1 4.5 0 V66.5 a2.25 2.25 0 1 1 -4.5 0 Z M58.75 44.5 a2.25 2.25 0 1 1 4.5 0 V56.5 a2.25 2.25 0 1 1 -4.5 0 Z M65.75 49.5 a2.25 2.25 0 1 1 4.5 0 V53.5 a2.25 2.25 0 1 1 -4.5 0 Z"/>
+  </g></g>
+<text x="96" y="59" text-anchor="start" fill="#142E30" font-size="22" font-weight="700" letter-spacing="0">声笺</text>
+<text x="151" y="59" text-anchor="start" fill="#00776B" font-size="18" font-weight="700" letter-spacing="0">VoiceMinutes</text>
+<text x="792" y="58" text-anchor="end" fill="#00776B" font-size="17" font-weight="700" letter-spacing="0">时序图   /   纪要生成</text>
+<path d="M48 87 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4" fill="none"/>
+<text x="47" y="151" text-anchor="start" fill="#142E30" font-size="38" font-weight="700" letter-spacing="0">逐字稿如何变成有出处的纪要？</text>
+<text x="49" y="191" text-anchor="start" fill="#4F6669" font-size="19" font-weight="400" letter-spacing="0">语音转写结束后，后续请求只发送文字和结构化信息。录音留在手机上供回听。</text>
+<path d="M48 1125 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.3" fill="none"/>
+<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.2  ·  构建 4</text>
+<rect x="345" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="371" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="397" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="423" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="449" y="1148" width="20" height="6" rx="3" fill="#00776B" stroke="none" stroke-width="1.5"/>
+<rect x="475" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<text x="792" y="1160" text-anchor="end" fill="#142E30" font-size="17" font-weight="700" letter-spacing="0">05   /   06</text>
+<rect x="48" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="128" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">本机数据</text>
+<text x="128" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">逐字稿与断点</text>
+<path d="M128 298 V934" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="243" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="323" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">声笺</text>
+<text x="323" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">ADK Dart 编排</text>
+<path d="M323 298 V934" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="438" y="222" width="160" height="76" rx="11" fill="#EBF2FB" stroke="none" stroke-width="1.5"/>
+<text x="518" y="254" text-anchor="middle" fill="#275A96" font-size="20" font-weight="700" letter-spacing="0">千问文字模型</text>
+<text x="518" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">默认 qwen-plus</text>
+<path d="M518 298 V934" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="632" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="712" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">本机校验</text>
+<text x="712" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">证据与引用</text>
+<path d="M712 298 V934" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<path d="M128,344 L323,344" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M314.2,339.2 L323,344 L314.2,348.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="176.0" y="312" width="99" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="334" text-anchor="middle" fill="#00776B" font-size="17" font-weight="500" letter-spacing="0">提供逐字稿</text>
+<rect x="48" y="368" width="744" height="570" rx="10" fill="none" stroke="#CDDCD9" stroke-width="1.5"/>
+<rect x="48" y="368" width="86" height="32" rx="6" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="91" y="390" text-anchor="middle" fill="#00776B" font-size="15" font-weight="700" letter-spacing="0">逐块</text>
+<rect x="142" y="370" width="635" height="30" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="152" y="391" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">依次处理各块，每块最多 110 条，按约 7,000 字符切分</text>
+<path d="M323,451 L518,451" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M509.2,446.2 L518,451 L509.2,455.8" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="357.485" y="419" width="126.03" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="441" text-anchor="middle" fill="#275A96" font-size="17" font-weight="500" letter-spacing="0">① 校对逐字稿</text>
+<path d="M518,495 L323,495" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M331.8,499.8 L323,495 L331.8,490.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="362.5" y="463" width="116" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="485" text-anchor="middle" fill="#4F6669" font-size="17" font-weight="500" letter-spacing="0">返回校对建议</text>
+<path d="M323,536 L712,536" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M703.2,531.2 L712,536 L703.2,540.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="383.0" y="504" width="269" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="517.5" y="526" text-anchor="middle" fill="#00776B" font-size="17" font-weight="500" letter-spacing="0">检查数字和否定词，过滤过度改写</text>
+<rect x="149" y="557" width="543" height="113" rx="9" fill="#F3F7FC" stroke="none" stroke-width="1.5"/>
+<text x="169" y="587" text-anchor="start" fill="#275A96" font-size="17" font-weight="700" letter-spacing="0">并行</text>
+<path d="M323 557 V670 M518 557 V670" stroke="#AAC2D9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<path d="M323,605 L518,605" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M509.2,600.2 L518,605 L509.2,609.8" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="344.78" y="573" width="151.44" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="595" text-anchor="middle" fill="#275A96" font-size="16" font-weight="500" letter-spacing="0">② 提取决议和提案</text>
+<path d="M323,651 L518,651" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M509.2,646.2 L518,651 L509.2,655.8" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="352.78" y="619" width="135.44" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="641" text-anchor="middle" fill="#275A96" font-size="16" font-weight="500" letter-spacing="0">③ 提取待办事项</text>
+<path d="M518,713 L323,713" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M331.8,717.8 L323,713 L331.8,708.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="349.5" y="681" width="142" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="703" text-anchor="middle" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">分别返回候选条目</text>
+<path d="M323,754 L518,754" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M509.2,749.2 L518,754 L509.2,758.8" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="334.075" y="722" width="172.85" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="744" text-anchor="middle" fill="#275A96" font-size="15" font-weight="500" letter-spacing="0">④ 对照原文核查并起草</text>
+<path d="M518,795 L323,795" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M331.8,799.8 L323,795 L331.8,790.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="349.5" y="763" width="142" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="785" text-anchor="middle" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">返回本块纪要草稿</text>
+<path d="M323,836 L712,836" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M703.2,831.2 L712,836 L703.2,840.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="398.5" y="804" width="238" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="517.5" y="826" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">检查引用、金额、负责人和期限</text>
+<path d="M712,877 L323,877" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M331.8,881.8 L323,877 L331.8,872.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="391.5" y="845" width="252" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="517.5" y="867" text-anchor="middle" fill="#4F6669" font-size="17" font-weight="500" letter-spacing="0">保留有依据的条目，列出存疑项</text>
+<path d="M323,920 L128,920" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M136.8,924.8 L128,920 L136.8,915.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="170.5" y="888" width="110" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="910" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">保存本块结果</text>
+<rect x="48" y="950" width="744" height="148" rx="14" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<rect x="48" y="968" width="5" height="112" rx="2.5" fill="#00776B" stroke="none" stroke-width="1.5"/>
+<text x="72" y="986" text-anchor="start" fill="#00776B" font-size="21" font-weight="700" letter-spacing="0">多块纪要怎么合成一份？</text>
+<text x="72" y="1019" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">每轮按时间顺序将最多 4 份草稿和引用原句交给文字模型，逐轮合成一份。</text>
+<text x="72" y="1048" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">单块直接采用。最终保存纪要和通过校验的修订，保留原始转写，清除断点。</text>
+</g>
+</svg>

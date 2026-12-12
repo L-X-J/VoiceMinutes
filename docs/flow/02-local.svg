@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1188" width="840" height="1188" role="img" aria-labelledby="title desc">
+<title id="title">导入文件时，手机做了什么？</title>
+<desc id="desc">从系统选取音频，取得读取权限，解码或直接读取 PCM，转换并写入临时目录。成功后登记会议。</desc>
+<g font-family="'Noto Sans CJK SC','Source Han Sans SC','PingFang SC','Microsoft YaHei','WenQuanYi Micro Hei',Arial,sans-serif">
+<rect x="0" y="0" width="840" height="1188" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<g transform="translate(44 30) scale(.38)"><g transform="translate(54.6 54.8) rotate(-9) scale(1.78) translate(-54 -54)">
+    <path fill="#007E72" fill-rule="evenodd" d="M40 29 H68 A8 8 0 0 1 76 37 V55 Q76 58 73 58 H68 Q58.5 58 58.5 68 V76 Q58.5 79 55.5 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z M62 77 V69 Q62 61.5 69 61.5 H75 Z M37.75 51.5 a2.25 2.25 0 1 1 4.5 0 V55.5 a2.25 2.25 0 1 1 -4.5 0 Z M44.75 46.5 a2.25 2.25 0 1 1 4.5 0 V60.5 a2.25 2.25 0 1 1 -4.5 0 Z M51.75 40.5 a2.25 2.25 0 1 1 4.5 0 V66.5 a2.25 2.25 0 1 1 -4.5 0 Z M58.75 44.5 a2.25 2.25 0 1 1 4.5 0 V56.5 a2.25 2.25 0 1 1 -4.5 0 Z M65.75 49.5 a2.25 2.25 0 1 1 4.5 0 V53.5 a2.25 2.25 0 1 1 -4.5 0 Z"/>
+  </g></g>
+<text x="96" y="59" text-anchor="start" fill="#142E30" font-size="22" font-weight="700" letter-spacing="0">声笺</text>
+<text x="151" y="59" text-anchor="start" fill="#00776B" font-size="18" font-weight="700" letter-spacing="0">VoiceMinutes</text>
+<text x="792" y="58" text-anchor="end" fill="#00776B" font-size="17" font-weight="700" letter-spacing="0">时序图   /   本机导入</text>
+<path d="M48 87 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4" fill="none"/>
+<text x="47" y="151" text-anchor="start" fill="#142E30" font-size="38" font-weight="700" letter-spacing="0">导入文件时，手机做了什么？</text>
+<text x="49" y="191" text-anchor="start" fill="#4F6669" font-size="19" font-weight="400" letter-spacing="0">读图方向从上往下。实线表示发起操作，虚线表示返回或进度反馈。</text>
+<path d="M48 1125 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.3" fill="none"/>
+<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.2  ·  构建 4</text>
+<rect x="345" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="371" y="1148" width="20" height="6" rx="3" fill="#00776B" stroke="none" stroke-width="1.5"/>
+<rect x="397" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="423" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="449" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="475" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<text x="792" y="1160" text-anchor="end" fill="#142E30" font-size="17" font-weight="700" letter-spacing="0">02   /   06</text>
+<rect x="48" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="128" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">用户与文件</text>
+<text x="128" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">系统选择器 / 分享</text>
+<path d="M128 298 V897" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="243" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="323" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">声笺</text>
+<text x="323" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">Flutter 界面</text>
+<path d="M323 298 V897" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="438" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="518" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">音频处理</text>
+<text x="518" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">Android 解码器</text>
+<path d="M518 298 V897" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="632" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="712" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">本机存储</text>
+<text x="712" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">应用私有目录</text>
+<path d="M712 298 V897" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<path d="M128,350 L323,350" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M314.2,345.2 L323,350 L314.2,354.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="167.5" y="318" width="116" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="340" text-anchor="middle" fill="#00776B" font-size="17" font-weight="500" letter-spacing="0">选文件或分享</text>
+<path d="M323,403 L518,403" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M509.2,398.2 L518,403 L509.2,407.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="337.0" y="371" width="167" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="393" text-anchor="middle" fill="#00776B" font-size="17" font-weight="500" letter-spacing="0">启动导入并传入设置</text>
+<rect x="48" y="426" width="744" height="43" rx="8" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="420.0" y="454" text-anchor="middle" fill="#00776B" font-size="17" font-weight="700" letter-spacing="0">选取第一条音轨   ·   压缩音轨用系统解码器，原始 PCM 可直接读取</text>
+<rect x="48" y="493" width="744" height="206" rx="10" fill="none" stroke="#CDDCD9" stroke-width="1.5"/>
+<rect x="48" y="493" width="86" height="32" rx="6" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="91" y="515" text-anchor="middle" fill="#00776B" font-size="15" font-weight="700" letter-spacing="0">循环</text>
+<rect x="142" y="495" width="635" height="30" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="152" y="516" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">按缓冲区处理音频，直到读完最后一帧</text>
+<rect x="168" y="540" width="603" height="43" rx="8" fill="#F2F6F5" stroke="none" stroke-width="1.5"/>
+<text x="469.5" y="568" text-anchor="middle" fill="#00776B" font-size="17" font-weight="700" letter-spacing="0">按需混音、重采样，得到 16 kHz 单声道 PCM16</text>
+<path d="M518,630 L712,630" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M703.2,625.2 L712,630 L703.2,634.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="541.12" y="598" width="147.76" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="615.0" y="620" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">每 30 秒音频一块</text>
+<path d="M518,683 L323,683" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M331.8,687.8 L323,683 L331.8,678.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="371.0" y="651" width="99" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="673" text-anchor="middle" fill="#4F6669" font-size="17" font-weight="500" letter-spacing="0">已处理时长</text>
+<path d="M323,683 L128,683" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M136.8,687.8 L128,683 L136.8,678.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="184.5" y="651" width="82" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="673" text-anchor="middle" fill="#4F6669" font-size="17" font-weight="500" letter-spacing="0">更新进度</text>
+<path d="M518,752 L712,752" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M703.2,747.2 L712,752 L703.2,756.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="557.0" y="720" width="116" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="615.0" y="742" text-anchor="middle" fill="#00776B" font-size="17" font-weight="500" letter-spacing="0">写入最后一块</text>
+<path d="M518,800 L323,800" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M331.8,804.8 L323,800 L331.8,795.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="354.0" y="768" width="133" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="790" text-anchor="middle" fill="#4F6669" font-size="17" font-weight="500" letter-spacing="0">返回名称和时长</text>
+<path d="M323,848 L712,848" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M703.2,843.2 L712,848 L703.2,852.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="357.5" y="816" width="320" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="517.5" y="838" text-anchor="middle" fill="#00776B" font-size="17" font-weight="500" letter-spacing="0">暂存目录改名，登记会议并加密保存记录</text>
+<path d="M323,897 L128,897" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M136.8,901.8 L128,897 L136.8,892.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="184.5" y="865" width="82" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="887" text-anchor="middle" fill="#4F6669" font-size="17" font-weight="500" letter-spacing="0">可以回听</text>
+<rect x="48" y="932" width="744" height="164" rx="14" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<rect x="48" y="950" width="5" height="128" rx="2.5" fill="#00776B" stroke="none" stroke-width="1.5"/>
+<text x="72" y="968" text-anchor="start" fill="#00776B" font-size="21" font-weight="700" letter-spacing="0">为什么导入也需要等待？</text>
+<text x="72" y="1001" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">即使不开启云端处理，手机仍要读取整场音频、转换格式并写入存储。</text>
+<text x="72" y="1030" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">默认逐块加密。关闭后音频以明文保存在应用私有目录，会议文字仍加密。</text>
+<text x="72" y="1059" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">若改用「立即录音」，麦克风直接采集 PCM，每 2 秒保存一块。</text>
+</g>
+</svg>

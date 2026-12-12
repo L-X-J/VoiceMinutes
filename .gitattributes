@@ -4,3 +4,4 @@ android/gradlew text eol=lf
 *.onnx binary
 *.ttf binary
 *.wav binary
+docs/*.pdf binary

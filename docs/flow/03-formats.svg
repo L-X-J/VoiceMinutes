@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1188" width="840" height="1188" role="img" aria-labelledby="title desc">
+<title id="title">什么时候需要再压缩？</title>
+<desc id="desc">首次转写新会议，超过两小时留在本地。默认模型满五分钟使用 AAC，否则流式上传 WAV。两种同步模型使用内嵌 WAV。</desc>
+<g font-family="'Noto Sans CJK SC','Source Han Sans SC','PingFang SC','Microsoft YaHei','WenQuanYi Micro Hei',Arial,sans-serif">
+<rect x="0" y="0" width="840" height="1188" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<g transform="translate(44 30) scale(.38)"><g transform="translate(54.6 54.8) rotate(-9) scale(1.78) translate(-54 -54)">
+    <path fill="#007E72" fill-rule="evenodd" d="M40 29 H68 A8 8 0 0 1 76 37 V55 Q76 58 73 58 H68 Q58.5 58 58.5 68 V76 Q58.5 79 55.5 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z M62 77 V69 Q62 61.5 69 61.5 H75 Z M37.75 51.5 a2.25 2.25 0 1 1 4.5 0 V55.5 a2.25 2.25 0 1 1 -4.5 0 Z M44.75 46.5 a2.25 2.25 0 1 1 4.5 0 V60.5 a2.25 2.25 0 1 1 -4.5 0 Z M51.75 40.5 a2.25 2.25 0 1 1 4.5 0 V66.5 a2.25 2.25 0 1 1 -4.5 0 Z M58.75 44.5 a2.25 2.25 0 1 1 4.5 0 V56.5 a2.25 2.25 0 1 1 -4.5 0 Z M65.75 49.5 a2.25 2.25 0 1 1 4.5 0 V53.5 a2.25 2.25 0 1 1 -4.5 0 Z"/>
+  </g></g>
+<text x="96" y="59" text-anchor="start" fill="#142E30" font-size="22" font-weight="700" letter-spacing="0">声笺</text>
+<text x="151" y="59" text-anchor="start" fill="#00776B" font-size="18" font-weight="700" letter-spacing="0">VoiceMinutes</text>
+<text x="792" y="58" text-anchor="end" fill="#00776B" font-size="17" font-weight="700" letter-spacing="0">流程图   /   上传格式</text>
+<path d="M48 87 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4" fill="none"/>
+<text x="47" y="151" text-anchor="start" fill="#142E30" font-size="38" font-weight="700" letter-spacing="0">什么时候需要再压缩？</text>
+<text x="49" y="191" text-anchor="start" fill="#4F6669" font-size="19" font-weight="400" letter-spacing="0">看所选的语音模型和待转写时长。原文件扩展名和本机加密开关都不决定上传格式。</text>
+<path d="M48 1125 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.3" fill="none"/>
+<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.2  ·  构建 4</text>
+<rect x="345" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="371" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="397" y="1148" width="20" height="6" rx="3" fill="#00776B" stroke="none" stroke-width="1.5"/>
+<rect x="423" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="449" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="475" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<text x="792" y="1160" text-anchor="end" fill="#142E30" font-size="17" font-weight="700" letter-spacing="0">03   /   06</text>
+<rect x="48" y="225" width="456" height="78" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="276.0" y="260.0" text-anchor="middle" fill="#005A51" font-size="21" font-weight="700" letter-spacing="0">整场录音在 2 小时以内吗？</text>
+<text x="276.0" y="286.0" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">新会议首次转写，已确认云端处理</text>
+<path d="M504,264 L581,264" stroke="#9A4C10" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M572.2,259.2 L581,264 L572.2,268.8" stroke="#9A4C10" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<text x="542" y="252" text-anchor="middle" fill="#9A4C10" font-size="16" font-weight="700" letter-spacing="0">否</text>
+<rect x="584" y="225" width="208" height="78" rx="13" fill="#FFF0DF" stroke="none" stroke-width="1.5"/>
+<text x="688.0" y="260.0" text-anchor="middle" fill="#9A4C10" font-size="20" font-weight="700" letter-spacing="0">仅保留在本机</text>
+<text x="688.0" y="286.0" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">本次不上传</text>
+<path d="M276,303 L276,361" stroke="#718788" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M280.8,352.2 L276,361 L271.2,352.2" stroke="#718788" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<text x="290" y="339" text-anchor="start" fill="#00776B" font-size="16" font-weight="700" letter-spacing="0">是</text>
+<rect x="48" y="364" width="456" height="66" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="276.0" y="404.0" text-anchor="middle" fill="#005A51" font-size="21" font-weight="700" letter-spacing="0">本次使用哪一种语音模型？</text>
+<path d="M504,397 L659,397 L659,467" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M663.8,458.2 L659,467 L654.2,458.2" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M276,430 L276,467" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M280.8,458.2 L276,467 L271.2,458.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="48" y="469" width="456" height="78" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="276.0" y="504.0" text-anchor="middle" fill="#005A51" font-size="21" font-weight="700" letter-spacing="0">默认  ·  Filetrans</text>
+<text x="276.0" y="530.0" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">整场异步转写，最长 120 分钟</text>
+<rect x="526" y="469" width="266" height="121" rx="13" fill="#EBF2FB" stroke="none" stroke-width="1.5"/>
+<text x="659" y="504" text-anchor="middle" fill="#275A96" font-size="21" font-weight="700" letter-spacing="0">可选  ·  同步转写</text>
+<text x="659" y="539" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">Flash ≤ 5 分钟</text>
+<text x="659" y="568" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">Understanding ≤ 10 分钟</text>
+<path d="M276,547 L276,589" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M280.8,580.2 L276,589 L271.2,580.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="80" y="592" width="392" height="58" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="276.0" y="628.0" text-anchor="middle" fill="#005A51" font-size="20" font-weight="700" letter-spacing="0">时长是否达到 5 分钟？</text>
+<path d="M276,650 L276,674 L157,674 L157,718" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M161.8,709.2 L157,718 L152.2,709.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<text x="169" y="703" text-anchor="start" fill="#00776B" font-size="16" font-weight="700" letter-spacing="0">否</text>
+<path d="M276,650 L276,674 L395,674 L395,718" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M399.8,709.2 L395,718 L390.2,709.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<text x="407" y="703" text-anchor="start" fill="#00776B" font-size="16" font-weight="700" letter-spacing="0">是</text>
+<rect x="48" y="720" width="218" height="83" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="157.0" y="757.5" text-anchor="middle" fill="#005A51" font-size="19" font-weight="700" letter-spacing="0">流式上传 WAV</text>
+<text x="157.0" y="783.5" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">添加文件头，按块读取</text>
+<rect x="286" y="720" width="218" height="83" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="395.0" y="757.5" text-anchor="middle" fill="#005A51" font-size="19" font-weight="700" letter-spacing="0">先编码成 AAC</text>
+<text x="395.0" y="783.5" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">全部压好后再上传</text>
+<path d="M659,590 L659,718" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M663.8,709.2 L659,718 L654.2,709.2" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="550" y="631" width="219" height="34" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="659" y="654" text-anchor="middle" fill="#275A96" font-size="16" font-weight="500" letter-spacing="0">在模型时长上限内</text>
+<rect x="526" y="720" width="266" height="83" rx="13" fill="#EBF2FB" stroke="none" stroke-width="1.5"/>
+<text x="659.0" y="757.5" text-anchor="middle" fill="#275A96" font-size="19" font-weight="700" letter-spacing="0">整段 WAV 转 Base64</text>
+<text x="659.0" y="783.5" text-anchor="middle" fill="#142E30" font-size="17" font-weight="400" letter-spacing="0">放入同一个请求中</text>
+<path d="M157,803 L157,825 L276,825" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M395,803 L395,825 L276,825" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M276,825 L276,846" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M280.8,837.2 L276,846 L271.2,837.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M659,803 L659,846" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M663.8,837.2 L659,846 L654.2,837.2" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="48" y="849" width="456" height="66" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="276.0" y="889.0" text-anchor="middle" fill="#005A51" font-size="19" font-weight="700" letter-spacing="0">临时存储 → 一个异步转写任务</text>
+<rect x="526" y="849" width="266" height="66" rx="13" fill="#EBF2FB" stroke="none" stroke-width="1.5"/>
+<text x="659.0" y="889.0" text-anchor="middle" fill="#275A96" font-size="19" font-weight="700" letter-spacing="0">同步请求直接返回结果</text>
+<rect x="48" y="944" width="744" height="153" rx="14" fill="#FFF0DF" stroke="none" stroke-width="1.5"/>
+<rect x="48" y="962" width="5" height="117" rx="2.5" fill="#9A4C10" stroke="none" stroke-width="1.5"/>
+<text x="72" y="980" text-anchor="start" fill="#9A4C10" font-size="21" font-weight="700" letter-spacing="0">刚好 5 分钟，模型不同，处理方式也不同</text>
+<text x="72" y="1013" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">Filetrans 会使用 AAC，同步 Flash 仍可直接发送 WAV。</text>
+<text x="72" y="1042" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">若超过同步模型的时长上限，声笺会询问是否仅本次改用 Filetrans。</text>
+</g>
+</svg>
