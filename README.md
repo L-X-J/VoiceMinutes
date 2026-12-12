@@ -5,7 +5,7 @@
 
 录下讨论，回听证据，把决议和待办整理到一起。
 
-[iOS 构建与验收](docs/ios.md) · **[下载 Android 最新版](https://github.com/L-X-J/VoiceMinutes/releases/latest)** · [安装与使用](docs/guide.md) · [配置百炼](docs/key-guide.svg) · [模型与费用](docs/models-prices.md)
+**[网页版使用与部署](webapp/README.md)** · [iOS 构建与验收](docs/ios.md) · **[下载 Android 最新版](https://github.com/L-X-J/VoiceMinutes/releases/latest)** · [安装与使用](docs/guide.md) · [配置百炼](docs/key-guide.svg) · [模型与费用](docs/models-prices.md)
 
 [录音到纪要的流程图与时序图](docs/recording-flow.md) · [旧版流程图（1.0.2）](https://github.com/L-X-J/VoiceMinutes/blob/f7522a9fe87d6a1961f72e8c052512128236822f/docs/recording-flow.md) · [隐私说明](docs/privacy.md) · [云端转写与发言人](docs/models.md) · [版本记录](CHANGELOG.md) · [验证记录](docs/verification.md)
 </div>
@@ -15,6 +15,14 @@
 | ![会议库](docs/screens/home.png) | ![录音](docs/screens/recorder.png) | ![纪要](docs/screens/minutes.png) |
 
 [更多界面预览](docs/screens/README.md)使用虚构数据渲染。安装后会议库为空。
+
+## 在电脑上使用声笺
+
+网页版面向桌面浏览器，支持现场录音、拖入音频、搜索会议、编辑发言人和导出记录。逐字稿与纪要并排显示，拖动分隔条可调整宽度。点决议或待办旁的时间戳即可回听原话。首次打开可用五场合成语音示例体验。
+
+- **本机运行**。安装 Node.js 24，在仓库根目录运行 `cd webapp && npm ci --ignore-scripts && npm run dev`，然后打开 <http://127.0.0.1:4173>。
+- **网页发布**。生产域名为 [voiceminutes.icxl.net](https://voiceminutes.icxl.net)，首次部署及证书激活后可访问。[GitHub Actions](https://github.com/L-X-J/VoiceMinutes/actions/workflows/cloudflare-pages.yml) 在 Release 发布时构建对应提交，部署到 Cloudflare Pages 并验证站点。详见[配置与验证步骤](webapp/README.md#cloudflare-pages-与-github-release)。
+- **隐私与限制**。网页端录音和文本保存在当前浏览器，未额外加密，与手机 App 不同步。确认云端处理后，线上版经 Cloudflare Pages 函数向北京百炼转发密钥及必要内容，本机版由本地服务转发。锁屏或关闭网页可能中断录音，请及时导出重要记录。
 
 ## 1.0.5 新功能
 
@@ -28,7 +36,7 @@
 - 立即录音不足一分钟时，结束后可选保存、仅本机存档或放弃。没有检测到明显人声时不会自动上传，可以先回听。
 - 新增启动页、引导和切换动画。可在「设置 → 新手引导」重看。
 
-## 从一段录音开始
+## 在 Android 上从一段录音开始
 
 **不用注册。** Android 8.0 及以上可直接录音、导入、标记和回听。即使没有 API Key 也能在本地使用这些功能。开始前，请告知所有参会人并取得相应授权。需要锁屏录音时，从打开的应用开始录制并允许录音通知。部分手机的省电机制、来电、系统强制停止或存储耗尽可能中断录音。
 
@@ -65,6 +73,7 @@ Flutter 3.50.3 / Dart 3.14.3，Android 包名和 Apple Bundle ID 均为 `net.icx
 | 组件 | 实现 |
 |---|---|
 | 页面与状态 | Material UI、Riverpod，界面参考 Screenbench 0.2.7 Pure AI Native |
+| Web | React、Vite、IndexedDB、MediaRecorder、Web Audio，云端转发使用 Cloudflare Pages Functions |
 | Android 音频 | Kotlin、Android NDK、AudioRecord、AudioTrack、MediaExtractor、MediaCodec 与系统文件选择器 |
 | iOS 音频 | Swift、AVAudioEngine、AVAudioConverter、系统文件选择器与 Keychain |
 | 发言人区分 | 百炼整段转写并返回时间戳和匿名发言人标签，本机保存本场手动标注 |

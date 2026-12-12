@@ -1,0 +1,31 @@
+{
+  "name": "voiceminutes-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node pages-assets.mjs && node portable.mjs",
+    "start": "node server.mjs",
+    "test": "node --test",
+    "dev": "npm run build && npm start",
+    "build:pages": "vite build --mode pages && node pages-assets.mjs",
+    "preview:pages": "wrangler pages dev dist --ip 127.0.0.1",
+    "check:pages": "wrangler pages functions build --outdir .wrangler/check",
+    "deploy:pages": "node deploy.mjs"
+  },
+  "engines": {
+    "node": ">=22.19"
+  },
+  "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
+    "idb": "^8.0.4",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261208.1",
+    "prettier": "^3.10.2",
+    "vite": "^8.4.2",
+    "wrangler": "4.173.1"
+  }
+}
