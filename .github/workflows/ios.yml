@@ -31,3 +31,19 @@ jobs:
           app=build/ios/iphonesimulator/Runner.app
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = net.icxl.app.voiceminutes
           plutil -lint "$app/PrivacyInfo.xcprivacy"
+
+      - name: Test native audio and storage on iOS Simulator
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 17
+        run: |
+          set -eo pipefail
+          id=$(xcrun simctl list devices -j available | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print(next(device["udid"] for os in sorted(runtimes, reverse=True)
+              if "iOS" in os for device in runtimes[os] if device["name"].startswith("iPhone")))
+          ')
+          xcrun simctl boot "$id" || xcrun simctl bootstatus "$id" -b
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Debug -destination "platform=iOS Simulator,id=$id" \
+            -parallel-testing-enabled NO -only-testing:RunnerTests
