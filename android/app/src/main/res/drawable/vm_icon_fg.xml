@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:rotation="-9"
+        android:translateX="0.6" android:translateY="0.8" android:scaleX="1" android:scaleY="1">
+        <group android:translateY="1.8">
+            <path android:fillColor="#004B43" android:fillAlpha="0.24" android:pathData="M40 29 H68 A8 8 0 0 1 76 37 V59 Q76 62 74 64 L61 77 Q59 79 56 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z"/>
+        </group>
+        <path android:pathData="M40 29 H68 A8 8 0 0 1 76 37 V59 Q76 62 74 64 L61 77 Q59 79 56 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="64" android:startY="29" android:endX="48" android:endY="79">
+                    <item android:offset="0" android:color="#FFFFFF"/>
+                    <item android:offset="1" android:color="#EDFFF7"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M76 58 Q76 61 72 61 H67 Q58 61 58 70 V75 Q58 79 55 79 H56 Q59 79 61 77 L74 64 Q76 62 76 59 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="63" android:startY="61" android:endX="65" android:endY="79">
+                    <item android:offset="0" android:color="#26C6A9"/>
+                    <item android:offset="1" android:color="#82F8D3"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#007E72" android:pathData="M37.75 51.5 a2.25 2.25 0 1 1 4.5 0 V55.5 a2.25 2.25 0 1 1 -4.5 0 Z M44.75 46.5 a2.25 2.25 0 1 1 4.5 0 V60.5 a2.25 2.25 0 1 1 -4.5 0 Z M51.75 40.5 a2.25 2.25 0 1 1 4.5 0 V66.5 a2.25 2.25 0 1 1 -4.5 0 Z M58.75 44.5 a2.25 2.25 0 1 1 4.5 0 V56.5 a2.25 2.25 0 1 1 -4.5 0 Z M65.75 49.5 a2.25 2.25 0 1 1 4.5 0 V53.5 a2.25 2.25 0 1 1 -4.5 0 Z"/>
+    </group>
+</vector>

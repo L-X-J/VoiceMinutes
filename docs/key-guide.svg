@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 998" width="720" height="998" role="img" aria-labelledby="title desc">
+  <title id="title">声笺 · 配置阿里云百炼的步骤示意图</title>
+  <desc id="desc">选择华北 2 北京地域，授权语音转写和文字纪要两个模型。创建专用 API Key，复制到声笺，确认费用后测试。所有控件均为示意，不含真实账号或密钥。</desc>
+  <style>
+    text {font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#172221}
+    .title {font-size:32px;font-weight:700}
+    .sub {font-size:24px;font-weight:700}
+    .t {font-size:20px}
+    .muted {font-size:18px;fill:#4D605F}
+    .sm {font-size:16px}
+    .accent {fill:#007367;font-weight:700}
+    .light {fill:#fff;font-size:19px;font-weight:700}
+    .card {fill:#fff;stroke:#DCE6E4;stroke-width:1.5}
+    .field {fill:#F4F7F6;stroke:#DCE6E4}
+    .line {fill:none;stroke:#007E72;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+  <defs>
+    <g id="arrow" class="line"><path d="M0 -9 V7 M-5 2 L0 8 L5 2"/></g>
+    <g id="check"><circle r="12" fill="#007E72"/><path d="M-5 0 L-1 4 L6 -4" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </defs>
+  <rect width="720" height="998" rx="30" fill="#F5F6F4"/>
+  <g class="line" transform="translate(44 52)" style="stroke-width:5">
+    <path d="M0 -3 V3 M9 -10 V10 M18 -17 V17 M27 -11 V11 M36 -4 V4"/>
+  </g>
+  <text x="98" y="63" class="title">一把 Key，连接两个模型</text>
+  <rect x="551" y="33" width="134" height="39" rx="19.5" fill="#D6F3EB"/>
+  <text x="618" y="59" class="sm accent" text-anchor="middle">操作示意图</text>
+
+  <g transform="translate(28 95)">
+    <rect width="664" height="267" rx="23" class="card"/>
+    <circle cx="40" cy="41" r="20" fill="#172221"/>
+    <text x="40" y="48" text-anchor="middle" class="light">1</text>
+    <text x="78" y="49" class="sub">在百炼控制台选地域和业务空间</text>
+    <rect x="28" y="78" width="608" height="61" rx="12" class="field"/>
+    <g transform="translate(57 107)" class="line">
+      <path d="M0 13 C-4 9 -10 3 -10 -3 A10 10 0 1 1 10 -3 C10 3 4 9 0 13Z"/>
+      <circle cy="-3" r="3"/>
+    </g>
+    <text x="86" y="116" class="t accent">华北 2（北京）</text>
+    <path d="M257 105 l6 6 6 -6" class="line"/>
+    <path d="M298 94 V123" stroke="#C7D4D0" stroke-width="1.4"/>
+    <text x="328" y="116" class="t">选择获授权的业务空间</text>
+    <path d="M594 105 l6 6 6 -6" class="line"/>
+    <use href="#check" x="54" y="178"/>
+    <text x="82" y="185" class="t">qwen3-asr-flash</text>
+    <text x="608" y="185" class="muted" text-anchor="end">语音转文字</text>
+    <path d="M84 201 H609" stroke="#E9ECEB"/>
+    <use href="#check" x="54" y="226"/>
+    <text x="82" y="233" class="t">qwen-plus</text>
+    <text x="608" y="233" class="muted" text-anchor="end">校对与纪要</text>
+  </g>
+  <use href="#arrow" x="360" y="379"/>
+  <g transform="translate(28 395)">
+    <rect width="664" height="222" rx="23" class="card"/>
+    <circle cx="40" cy="41" r="20" fill="#172221"/>
+    <text x="40" y="48" text-anchor="middle" class="light">2</text>
+    <text x="78" y="49" class="sub">为声笺创建专用密钥</text>
+    <rect x="28" y="81" width="208" height="62" rx="14" fill="#172221"/>
+    <text x="132" y="119" class="light" text-anchor="middle">＋  创建 API Key</text>
+    <path d="M257 112 H290 M282 104 L290 112 282 120" class="line"/>
+    <rect x="312" y="81" width="324" height="62" rx="14" class="field"/>
+    <path d="M341 112 H496" stroke="#657B79" stroke-width="6.6" stroke-linecap="round" stroke-dasharray="0 14"/>
+    <g class="line" transform="translate(539 99)">
+      <rect x="7" y="7" width="15" height="19" rx="3"/>
+      <path d="M2 18 H0 V2 Q0 0 2 0 H14 V2"/>
+    </g>
+    <text x="576" y="119" class="t accent">复制</text>
+    <text x="33" y="185" class="muted">完整密钥仅显示一次。请直接粘贴到声笺，避免截图或转发。</text>
+  </g>
+  <use href="#arrow" x="360" y="634"/>
+  <g transform="translate(28 650)">
+    <rect width="664" height="278" rx="23" class="card"/>
+    <circle cx="40" cy="41" r="20" fill="#172221"/>
+    <text x="40" y="48" text-anchor="middle" class="light">3</text>
+    <text x="78" y="49" class="sub">回到声笺，粘贴并测试</text>
+    <rect x="28" y="78" width="608" height="58" rx="13" class="field"/>
+    <text x="50" y="114" class="t">API Key</text>
+    <path d="M188 107 H504" stroke="#657B79" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 14"/>
+    <g class="line" transform="translate(601 107)">
+      <rect x="-9" y="-3" width="18" height="16" rx="3"/>
+      <path d="M-6 -3 V-8 A6 6 0 0 1 6 -8 V-3 M0 4 V7"/>
+    </g>
+    <text x="34" y="170" class="muted">业务空间 ID 按需填写。连接测试会调用两个模型，可能计费。</text>
+    <rect x="28" y="196" width="608" height="56" rx="28" fill="#007E72"/>
+    <text x="332" y="232" class="light" text-anchor="middle">测试连接</text>
+  </g>
+  <text x="360" y="969" class="muted" text-anchor="middle">图中控件仅作说明，实际名称和位置以相应版本为准。</text>
+</svg>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="NormalTheme">
+        <item name="android:windowSplashScreenBackground">@color/vm_surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/vm_splash_mark</item>
+    </style>
+</resources>

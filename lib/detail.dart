@@ -1,0 +1,1721 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import 'exports.dart';
+import 'models.dart';
+import 'store.dart';
+
+String _stamp(int ms) => durationLabel(ms);
+
+Color _teal(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? const Color(0xff68dec8)
+    : const Color(0xff006d5d);
+
+/// Commands cross the native channel serially. Ignore a stale position reply
+/// after a seek, otherwise the scrubber briefly jumps to the previous time.
+class _Audio extends ChangeNotifier {
+  _Audio(this.dir, this.end, this.onError);
+  static const _channel = MethodChannel('vm/audio');
+  final String dir;
+  final int end;
+  final void Function(String) onError;
+  int ms = 0;
+  double speed = 1;
+  bool playing = false;
+  bool _closed = false;
+  bool _pending = false;
+  Timer? _timer;
+  int _generation = 0;
+
+  Future<void> _command(Future<void> Function() run) async {
+    if (_closed || _pending || end <= 0) return;
+    _pending = true;
+    _generation++;
+    _timer?.cancel();
+    try {
+      await run();
+      if (!_closed && playing) _poll(_generation);
+    } catch (e) {
+      playing = false;
+      if (!_closed) {
+        onError(
+          e is PlatformException && e.message != null
+              ? e.message!
+              : '暂时无法播放，请检查本机录音文件',
+        );
+      }
+    } finally {
+      _pending = false;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  void _poll(int generation) {
+    _timer = Timer(const Duration(milliseconds: 220), () async {
+      try {
+        final pos = await _channel.invokeMapMethod<String, dynamic>('position');
+        if (_closed || _generation != generation) return;
+        ms = ((pos?['ms'] as int?) ?? ms).clamp(0, end);
+        playing = pos?['playing'] == true;
+        if (pos?['error'] is String && (pos!['error'] as String).isNotEmpty) {
+          onError(pos['error'] as String);
+        }
+        if (playing) _poll(generation);
+      } catch (_) {
+        if (_closed || _generation != generation) return;
+        playing = false;
+        onError('播放中断，请重新播放');
+      }
+      notifyListeners();
+    });
+  }
+
+  Future<void> _play(int start) async {
+    ms = start.clamp(0, end - 1);
+    await _channel.invokeMethod<void>('play', {
+      'dir': dir,
+      'ms': ms,
+      'speed': speed,
+    });
+    playing = true;
+  }
+
+  Future<void> listenAt(int start) => _command(() => _play(start));
+  Future<void> seek(int start) => _command(() async {
+    ms = start.clamp(0, end);
+    if (playing) {
+      if (ms >= end) {
+        await _channel.invokeMethod<void>('stopPlayer');
+        playing = false;
+      } else {
+        await _play(ms);
+      }
+    }
+  });
+  Future<void> setSpeed(double value) => _command(() async {
+    speed = value;
+    if (playing) await _play(ms);
+  });
+  Future<void> pause() => _command(() async {
+    if (!playing) return;
+    await _channel.invokeMethod<void>('pausePlayer');
+    playing = false;
+  });
+  Future<void> toggle() => playing ? pause() : listenAt(ms >= end ? 0 : ms);
+  @override
+  void dispose() {
+    _closed = true;
+    _timer?.cancel();
+    unawaited(_channel.invokeMethod<void>('stopPlayer').catchError((_) {}));
+    super.dispose();
+  }
+}
+
+class _PlayerBar extends StatefulWidget {
+  const _PlayerBar(this.audio, this.marks, this.onMark, this.onShowMarks);
+  final _Audio audio;
+  final List<int> marks;
+  final VoidCallback onMark;
+  final VoidCallback onShowMarks;
+
+  @override
+  State<_PlayerBar> createState() => _PlayerBarState();
+}
+
+class _PlayerBarState extends State<_PlayerBar> {
+  double? _drag;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final audio = widget.audio;
+    return Material(
+      color: cs.surface,
+      child: SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: audio,
+          builder: (context, _) {
+            final ms = _drag?.round() ?? audio.ms;
+            final small = TextStyle(
+              fontSize: 12,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: cs.onSurfaceVariant,
+            );
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(_stamp(ms), style: small),
+                      Expanded(
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Slider(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              value: ms.toDouble(),
+                              max: audio.end > 0 ? audio.end.toDouble() : 1.0,
+                              activeColor: _teal(context),
+                              inactiveColor: cs.outlineVariant,
+                              onChanged: (v) => setState(() => _drag = v),
+                              onChangeEnd: (v) {
+                                unawaited(audio.seek(v.round()));
+                                setState(() => _drag = null);
+                              },
+                            ),
+                            if (widget.marks.isNotEmpty && audio.end > 0)
+                              Positioned.fill(
+                                left: 14,
+                                right: 14,
+                                child: IgnorePointer(
+                                  child: Stack(
+                                    children: [
+                                      for (final mark in widget.marks)
+                                        Align(
+                                          alignment: Alignment(
+                                            (mark / audio.end).clamp(0, 1) * 2 -
+                                                1,
+                                            0,
+                                          ),
+                                          child: Container(
+                                            width: 3,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xffe6a340),
+                                              borderRadius:
+                                                  BorderRadius.circular(2),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Text(_stamp(audio.end), style: small),
+                    ],
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      PopupMenuButton<double>(
+                        tooltip: '播放速度',
+                        initialValue: audio.speed,
+                        onSelected: audio.setSpeed,
+                        itemBuilder: (_) => [
+                          for (final speed in const [
+                            0.75,
+                            1.0,
+                            1.25,
+                            1.5,
+                            1.75,
+                            2.0,
+                          ])
+                            PopupMenuItem(
+                              value: speed,
+                              child: Text('$speed 倍速'),
+                            ),
+                        ],
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          child: Center(
+                            child: Text(
+                              '${audio.speed}×',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '后退 10 秒',
+                        onPressed: () => audio.seek(ms - 10000),
+                        icon: const Icon(Icons.replay_10_rounded),
+                      ),
+                      IconButton.filled(
+                        style: IconButton.styleFrom(
+                          backgroundColor: cs.onSurface,
+                          foregroundColor: cs.surface,
+                          minimumSize: const Size.square(50),
+                        ),
+                        tooltip: audio.playing ? '暂停' : '播放',
+                        onPressed: audio.toggle,
+                        icon: Icon(
+                          audio.playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 30,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '快进 10 秒',
+                        onPressed: () => audio.seek(ms + 10000),
+                        icon: const Icon(Icons.forward_10_rounded),
+                      ),
+                      IconButton(
+                        tooltip: '轻触添加标记，长按查看',
+                        onLongPress: widget.onShowMarks,
+                        onPressed: widget.onMark,
+                        icon: Badge.count(
+                          count: widget.marks.length,
+                          isLabelVisible: widget.marks.isNotEmpty,
+                          backgroundColor: _teal(context),
+                          textColor: cs.surface,
+                          child: const Icon(Icons.bookmark_add_outlined),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+const _sections = {
+  'decisions': ('已确认决议', Icons.task_alt_rounded),
+  'actions': ('待办事项', Icons.checklist_rounded),
+  'uncertainties': ('待确认', Icons.help_outline_rounded),
+  'proposals': ('讨论与提议', Icons.lightbulb_outline_rounded),
+  'speakerSummaries': ('个人发言', Icons.forum_outlined),
+};
+
+class DetailPage extends StatefulWidget {
+  const DetailPage(this.meeting, {super.key});
+  final Meeting meeting;
+
+  @override
+  State<DetailPage> createState() => _DetailState();
+}
+
+class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
+  Meeting get m => widget.meeting;
+  late final _Audio audio;
+  bool _sharing = false;
+  bool get _processing => m.status == 'processing';
+  bool get _editable => m.status == 'ready';
+  List<String> get _speakers => m.segments
+      .where((s) => !s.overlap)
+      .map((s) => s.speaker)
+      .toSet()
+      .toList();
+  List<Map> _entries(String section) =>
+      (m.minutes[section] as List? ?? []).whereType<Map>().toList();
+  String _from(String id) => m.display(id);
+
+  @override
+  void initState() {
+    super.initState();
+    audio = _Audio(m.dir, m.ms, _notify);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) unawaited(audio.pause());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    audio.dispose();
+    super.dispose();
+  }
+
+  void _notify(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _save() async {
+    if (!mounted) return;
+    setState(() {});
+    try {
+      await store.save();
+    } catch (_) {
+      _notify('保存失败，请检查可用空间并重试');
+    }
+  }
+
+  Future<bool> _confirm(
+    String title,
+    String note,
+    String action, {
+    bool destructive = false,
+  }) async {
+    return (await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(title),
+            content: Text(note),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                style: destructive
+                    ? FilledButton.styleFrom(
+                        backgroundColor: Theme.of(ctx).colorScheme.error,
+                      )
+                    : null,
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(action),
+              ),
+            ],
+          ),
+        )) ??
+        false;
+  }
+
+  Future<String?> _edit(
+    String title,
+    String value, {
+    String? helper,
+    bool allowEmpty = false,
+    bool multi = false,
+    String? label,
+    Widget Function(StateSetter update)? extra,
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          scrollable: true,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          title: Text(title),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (helper != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Text(
+                      helper,
+                      style: Theme.of(ctx).textTheme.bodyMedium,
+                    ),
+                  ),
+                TextFormField(
+                  autofocus: true,
+                  initialValue: value,
+                  minLines: multi ? 3 : 1,
+                  maxLines: multi ? 10 : 1,
+                  maxLength: multi ? null : 60,
+                  onChanged: (s) => update(() => value = s),
+                  decoration: InputDecoration(
+                    labelText: label,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onFieldSubmitted: (s) {
+                    if (!multi && (allowEmpty || s.trim().isNotEmpty)) {
+                      Navigator.pop(ctx, s.trim());
+                    }
+                  },
+                ),
+                if (extra != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: extra(update),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: allowEmpty || value.trim().isNotEmpty
+                  ? () => Navigator.pop(ctx, value.trim())
+                  : null,
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<T?> _sheet<T>(
+    String title,
+    List<Widget> Function(BuildContext ctx) children,
+  ) => showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 16),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
+            child: Text(
+              title,
+              style: Theme.of(ctx).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ),
+          ...children(ctx),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _rename() async {
+    final name = await _edit('会议名称', m.title);
+    if (name == null || !mounted) return;
+    m.title = name;
+    await _save();
+  }
+
+  Future<void> _more(String action) async {
+    switch (action) {
+      case 'rename':
+        return _rename();
+      case 'marks':
+        return _showMarks();
+      case 'tags':
+        final tags = await _edit(
+          '标签',
+          m.tags.join('，'),
+          helper: '多个标签用逗号分隔',
+          allowEmpty: true,
+        );
+        if (tags == null || !mounted) return;
+        m.tags = tags
+            .split(RegExp(r'[,，]'))
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toSet()
+            .toList();
+        await _save();
+      case 'regenerate':
+        await store.process(context, m, regenerate: true);
+      case 'delete':
+        if (await _confirm(
+              '删除这场会议？',
+              '录音、逐字稿和纪要会一起删除，删除后无法恢复。已单独登记的声纹可在声纹管理中删除。',
+              '删除',
+              destructive: true,
+            ) &&
+            mounted) {
+          await audio.pause();
+          try {
+            await store.delete(m);
+            if (mounted) Navigator.pop(context);
+          } catch (_) {
+            _notify('删除未成功，请稍后重试');
+          }
+        }
+    }
+  }
+
+  Future<void> _share() async {
+    final format = await _sheet<String>(
+      '导出与分享',
+      (ctx) => [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(22, 0, 22, 8),
+          child: Text('文件含会议内容与姓名，导出后不再加密。请确认分享对象。'),
+        ),
+        for (final (type, label, icon) in const [
+          ('PDF', 'PDF 文档', Icons.picture_as_pdf_outlined),
+          ('DOCX', 'Word 文档', Icons.article_outlined),
+          ('MD', 'Markdown 笔记', Icons.code_rounded),
+          ('TXT', '纯文本', Icons.notes_rounded),
+          ('SRT', '分段字幕', Icons.subtitles_outlined),
+        ])
+          ListTile(
+            leading: Icon(icon),
+            title: Text(label),
+            trailing: Text(type),
+            onTap: () => Navigator.pop(ctx, type),
+          ),
+      ],
+    );
+    if (format == null || !mounted) return;
+    setState(() => _sharing = true);
+    try {
+      await Exports.share(m, format);
+    } on FormatException catch (e) {
+      _notify(e.message);
+    } catch (_) {
+      _notify('导出失败，请检查可用空间后重试');
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  void _mark() {
+    final at = audio.ms;
+    if (m.marks.any((time) => (time - at).abs() < 1000)) {
+      unawaited(_showMarks());
+      return;
+    }
+    m.marks.add(at);
+    m.marks.sort();
+    unawaited(_save());
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已标记 ${_stamp(at)}'),
+          action: SnackBarAction(label: '查看标记', onPressed: _showMarks),
+        ),
+      );
+  }
+
+  Future<void> _showMarks() async {
+    await _sheet<void>(
+      '重点标记',
+      (ctx) => [
+        StatefulBuilder(
+          builder: (ctx, update) => Column(
+            children: [
+              if (m.marks.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('在播放器右侧轻触书签，标记录音重点。'),
+                ),
+              for (final time in m.marks)
+                ListTile(
+                  leading: Icon(Icons.bookmark_rounded, color: _teal(ctx)),
+                  title: Text(_stamp(time)),
+                  subtitle: Text(
+                    m.segments
+                            .where((s) => s.start <= time && s.end > time)
+                            .firstOrNull
+                            ?.text ??
+                        '点击回听',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: IconButton(
+                    tooltip: '移除标记',
+                    onPressed: () {
+                      update(() => m.marks.remove(time));
+                      unawaited(_save());
+                    },
+                    icon: const Icon(Icons.clear_rounded),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    audio.listenAt(time);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final cs = Theme.of(context).colorScheme;
+        final date = m.created.toLocal();
+        return DefaultTabController(
+          length: 3,
+          child: Scaffold(
+            appBar: AppBar(
+              titleSpacing: 0,
+              title: InkWell(
+                onTap: _rename,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      m.title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 17,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      '${date.month} 月 ${date.day} 日  ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                IconButton(
+                  tooltip: m.favorite ? '取消收藏' : '收藏',
+                  icon: Icon(
+                    m.favorite
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    color: m.favorite ? const Color(0xffe6a340) : null,
+                  ),
+                  onPressed: () {
+                    m.favorite = !m.favorite;
+                    _save();
+                  },
+                ),
+                if (_sharing)
+                  const SizedBox.square(
+                    dimension: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  IconButton(
+                    tooltip: '导出与分享',
+                    onPressed: m.segments.isNotEmpty && !_processing
+                        ? _share
+                        : null,
+                    icon: const Icon(Icons.ios_share_rounded, size: 21),
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: '更多操作',
+                  onSelected: _more,
+                  itemBuilder: (ctx) => [
+                    const PopupMenuItem(value: 'rename', child: Text('重命名')),
+                    const PopupMenuItem(value: 'tags', child: Text('编辑标签')),
+                    PopupMenuItem(
+                      value: 'marks',
+                      child: Text('重点标记（${m.marks.length}）'),
+                    ),
+                    if (_editable)
+                      const PopupMenuItem(
+                        value: 'regenerate',
+                        child: Text('重新生成纪要'),
+                      ),
+                    if (!_processing)
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text('删除会议', style: TextStyle(color: cs.error)),
+                      ),
+                  ],
+                ),
+              ],
+              bottom: TabBar(
+                labelStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+                indicatorColor: _teal(context),
+                labelColor: _teal(context),
+                unselectedLabelColor: cs.onSurfaceVariant,
+                dividerColor: cs.outlineVariant,
+                tabs: const [
+                  Tab(text: '纪要'),
+                  Tab(text: '逐字稿'),
+                  Tab(text: '发言人'),
+                ],
+              ),
+            ),
+            body: SafeArea(
+              bottom: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 780),
+                  child: TabBarView(
+                    children: [_minutes(), _Transcript(this), _participants()],
+                  ),
+                ),
+              ),
+            ),
+            bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+                ? null
+                : _PlayerBar(audio, m.marks, _mark, _showMarks),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _status() {
+    final cs = Theme.of(context).colorScheme;
+    final failed = m.status == 'failed';
+    return _block(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                _processing
+                    ? Icons.graphic_eq_rounded
+                    : failed
+                    ? Icons.info_outline_rounded
+                    : Icons.lock_outline_rounded,
+                size: 21,
+                color: _teal(context),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _processing
+                      ? (m.stage.isEmpty ? '处理中' : m.stage)
+                      : failed
+                      ? '未完成处理'
+                      : '录音已保存在本机',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (_processing) Text('${(m.progress * 100).round()}%'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_processing) ...[
+            LinearProgressIndicator(
+              value: m.progress.clamp(0, 1),
+              color: _teal(context),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            _processing
+                ? '可以先回听录音。请尽量保持应用在前台，以免系统暂停任务。'
+                : failed && m.error.isNotEmpty
+                ? m.error
+                : '使用阿里云百炼将录音转成文字，按发言人整理决议与待办。你也可以只在本机回听。',
+            style: TextStyle(color: cs.onSurfaceVariant, height: 1.55),
+          ),
+          const SizedBox(height: 16),
+          if (_processing)
+            OutlinedButton(onPressed: store.cancel, child: const Text('暂停处理'))
+          else
+            FilledButton.icon(
+              onPressed: () => store.process(context, m),
+              icon: Icon(
+                failed ? Icons.refresh : Icons.auto_awesome_outlined,
+                size: 19,
+              ),
+              label: Text(failed ? '继续处理' : '转写并生成纪要'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _block(Widget child) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface,
+      border: Border.all(
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .065),
+      ),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: child,
+  );
+
+  Widget _minutes() {
+    final cs = Theme.of(context).colorScheme;
+    final byId = {for (final s in m.segments) s.id: s};
+    final summary = m.minutes['summary']?.toString() ?? '';
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (!_editable) _status(),
+        if (_editable || summary.isNotEmpty)
+          _block(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_outlined,
+                      color: _teal(context),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        '会议摘要',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (_editable)
+                      IconButton(
+                        tooltip: '编辑摘要',
+                        onPressed: () async {
+                          final text = await _edit(
+                            '编辑摘要',
+                            summary,
+                            multi: true,
+                          );
+                          if (text == null || !mounted) return;
+                          m.minutes['summary'] = text;
+                          await _save();
+                        },
+                        icon: const Icon(Icons.edit_outlined, size: 19),
+                      ),
+                  ],
+                ),
+                SelectableText(
+                  summary.isEmpty ? '这场会议暂无摘要' : summary,
+                  style: const TextStyle(height: 1.65, fontSize: 16),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    Text(
+                      '${_speakers.length} 位发言人',
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      '${m.segments.length} 段发言',
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 13,
+                      ),
+                    ),
+                    if (m.marks.isNotEmpty)
+                      InkWell(
+                        onTap: _showMarks,
+                        child: Text(
+                          '${m.marks.length} 个标记',
+                          style: TextStyle(color: _teal(context), fontSize: 13),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        for (final section in _sections.entries)
+          if (_entries(section.key).isNotEmpty)
+            _block(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        section.value.$2,
+                        color: section.key == 'uncertainties'
+                            ? const Color(0xffbf760a)
+                            : _teal(context),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        section.value.$1,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${_entries(section.key).length}',
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                  for (final e in _entries(section.key))
+                    _entry(section.key, e, byId),
+                ],
+              ),
+            ),
+        if (_editable)
+          Text(
+            'AI 整理结果仅供参考。轻触时间戳回听原音，核对金额、日期和负责人。',
+            style: TextStyle(
+              color: cs.onSurfaceVariant,
+              fontSize: 12,
+              height: 1.5,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _entry(String section, Map row, Map<String, Segment> byId) {
+    final isAction = section == 'actions';
+    final isDone = row['done'] == true;
+    final hasOwner = isAction || section == 'speakerSummaries';
+    final owner = _from(row['ownerId']?.toString() ?? '');
+    final due = row['dueText']?.toString().trim() ?? '';
+    final refs = (row['evidenceSegmentIds'] as List? ?? [])
+        .map((key) => byId[key])
+        .whereType<Segment>();
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isAction)
+            Checkbox(
+              value: isDone,
+              activeColor: _teal(context),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              onChanged: _editable
+                  ? (v) {
+                      row['done'] = v == true;
+                      _save();
+                    }
+                  : null,
+            ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasOwner)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      isAction
+                          ? '$owner  ·  ${due.isEmpty ? '期限未定' : due}'
+                          : owner,
+                      style: TextStyle(
+                        color: _teal(context),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                SelectableText(
+                  row['text']?.toString() ?? '',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    height: 1.55,
+                    color: isDone ? cs.onSurfaceVariant : cs.onSurface,
+                    decoration: isDone ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+                if (refs.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final s in refs)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: _teal(context),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => audio.listenAt(s.start),
+                          icon: const Icon(
+                            Icons.play_circle_outline_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _stamp(s.start),
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          if (_editable)
+            IconButton(
+              icon: Icon(
+                Icons.edit_outlined,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              ),
+              tooltip: '编辑条目',
+              onPressed: () async {
+                final speakers = _speakers;
+                String speaker = row['ownerId']?.toString() ?? '';
+                if (speaker.isNotEmpty && !speakers.contains(speaker)) {
+                  speakers.add(speaker);
+                }
+                String newDue = due;
+                final text = await _edit(
+                  '编辑${_sections[section]!.$1}',
+                  row['text']?.toString() ?? '',
+                  multi: true,
+                  extra: !hasOwner
+                      ? null
+                      : (update) => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DropdownButtonFormField<String>(
+                              initialValue: speaker,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: isAction ? '负责人' : '发言人',
+                              ),
+                              items: [
+                                for (final id in {'', ...speakers})
+                                  DropdownMenuItem(
+                                    value: id,
+                                    child: Text(
+                                      _from(id),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (x) => update(() => speaker = x ?? ''),
+                            ),
+                            if (isAction)
+                              TextFormField(
+                                initialValue: due,
+                                decoration: const InputDecoration(
+                                  labelText: '截止时间',
+                                ),
+                                onChanged: (s) => newDue = s.trim(),
+                              ),
+                          ],
+                        ),
+                );
+                if (text == null || !mounted) return;
+                row['text'] = text;
+                if (hasOwner) row['ownerId'] = speaker.isEmpty ? null : speaker;
+                if (isAction) row['dueText'] = newDue;
+                await _save();
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _renameSpeaker(String id) async {
+    final name = await _edit(
+      '设置发言人姓名',
+      m.names[id] ?? '',
+      label: '姓名',
+      helper: '修改会同步到本场所有关联发言。留空可恢复匿名标注。',
+      allowEmpty: true,
+    );
+    if (name == null || !mounted) return;
+    if (name.isEmpty) {
+      m.names.remove(id);
+    } else {
+      m.names[id] = name;
+    }
+    await _save();
+  }
+
+  Future<void> _remember(String id) async {
+    final name = await _edit(
+      '记住这位发言人',
+      m.names[id] ?? '',
+      label: '姓名',
+      helper: '请先试听并确认这些发言来自同一人。在获得对方单独同意后，才能将声纹保存在本机，用于后续会议自动识别。',
+    );
+    if (name == null || !mounted) return;
+    if (!await _confirm(
+          '已获得 $name 的同意？',
+          store.profiles.containsKey(name)
+              ? '此姓名已有声纹，将补充本场样本。请确认是同一个人。以后可在声纹管理中删除。'
+              : '本机将提取声音特征并与姓名关联。以后可在声纹管理中删除。',
+          '已获同意，保存',
+        ) ||
+        !mounted) {
+      return;
+    }
+    try {
+      await store.remember(m, id, name);
+      if (!mounted) return;
+      _notify('已记住 $name 的声音');
+    } catch (e) {
+      _notify(e is StateError ? e.message : '未能登记，请确认有足够的清晰单人发言');
+    }
+  }
+
+  Future<void> _mergeSpeaker(String source) async {
+    final target = await _sheet<String>(
+      '合并到哪位发言人？',
+      (ctx) => [
+        for (final id in _speakers.where((id) => id != source))
+          ListTile(
+            title: Text(_from(id)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.pop(ctx, id),
+          ),
+      ],
+    );
+    if (target == null || !mounted) return;
+    if (!await _confirm(
+          '合并本场发言？',
+          '“${_from(source)}”的发言和关联事项将归入“${_from(target)}”。不会合并已登记的声纹。',
+          '确认合并',
+        ) ||
+        !mounted) {
+      return;
+    }
+    for (final s in m.segments) {
+      if (s.speaker == source) s.speaker = target;
+    }
+    for (final section in _sections.keys) {
+      for (final row in _entries(section)) {
+        if (row['ownerId'] == source) row['ownerId'] = target;
+      }
+    }
+    m.names.remove(source);
+    m.vectors.remove(source);
+    await _save();
+  }
+
+  Widget _participants() {
+    final grouped = <String, List<Segment>>{};
+    for (final s in m.segments.where((s) => !s.overlap)) {
+      (grouped[s.speaker] ??= []).add(s);
+    }
+    final cs = Theme.of(context).colorScheme;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (!_editable) _status(),
+        if (grouped.isEmpty && _editable) const Text('未识别到独立发言，可在逐字稿中手动更正。'),
+        if (grouped.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Text(
+              '先试听再修改姓名。仅在单独同意后记住声音，识别结果请以本人确认为准。',
+              style: TextStyle(color: cs.onSurfaceVariant, height: 1.5),
+            ),
+          ),
+        for (final group in grouped.entries) _person(group.key, group.value),
+      ],
+    );
+  }
+
+  Widget _person(String id, List<Segment> speech) {
+    final duration = speech.fold<int>(0, (sum, s) => sum + s.end - s.start);
+    final samples = speech
+        .where((s) => !s.overlap && s.end - s.start >= 1500)
+        .take(3)
+        .toList();
+    if (samples.isEmpty) samples.add(speech.first);
+    final cs = Theme.of(context).colorScheme;
+    return _block(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: _teal(context).withValues(alpha: .12),
+                foregroundColor: _teal(context),
+                child: const Icon(Icons.person_outline_rounded),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _from(id),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 17,
+                      ),
+                    ),
+                    Text(
+                      '${speech.length} 段  ·  ${_stamp(duration)}',
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_editable)
+                IconButton(
+                  tooltip: '设置姓名',
+                  onPressed: () => _renameSpeaker(id),
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final s in samples)
+            InkWell(
+              onTap: () => audio.listenAt(s.start),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.play_circle_outline_rounded,
+                      size: 19,
+                      color: _teal(context),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _stamp(s.start),
+                      style: TextStyle(fontSize: 13, color: _teal(context)),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        s.text.isEmpty ? s.raw : s.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (_editable)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (speech.any((s) => !s.overlap))
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.graphic_eq, size: 18),
+                    onPressed: () => _remember(id),
+                    label: const Text('记住声音'),
+                  ),
+                if (_speakers.length > 1)
+                  TextButton(
+                    onPressed: () => _mergeSpeaker(id),
+                    child: const Text('合并发言人'),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _freshSpeaker() {
+    final known = {..._speakers, ...m.names.keys};
+    var i = 1;
+    while (known.contains('S$i')) {
+      i++;
+    }
+    return 'S$i';
+  }
+
+  Future<void> _editSegment(Segment s) async {
+    String id = s.speaker;
+    final fresh = _freshSpeaker();
+    final result = await _edit(
+      '修改发言',
+      s.text.isEmpty ? s.raw : s.text,
+      multi: true,
+      label: '校订文本',
+      helper:
+          '${_stamp(s.start)} – ${_stamp(s.end)}  ·  保留原始转写。修改后可从右上角重新生成纪要。',
+      extra: (update) => DropdownButtonFormField<String>(
+        initialValue: id,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '发言人'),
+        items: [
+          for (final speaker in _speakers)
+            DropdownMenuItem(
+              value: speaker,
+              child: Text(_from(speaker), overflow: TextOverflow.ellipsis),
+            ),
+          const DropdownMenuItem(value: 'overlap', child: Text('多人重叠')),
+          DropdownMenuItem(value: fresh, child: Text('新建${_from(fresh)}')),
+        ],
+        onChanged: (v) => update(() => id = v ?? id),
+      ),
+    );
+    if (result == null || !mounted) return;
+    if (s.speaker != id) {
+      m.vectors.remove(s.speaker);
+      s.speaker = id;
+      s.overlap = id == 'overlap';
+    }
+    s.text = result;
+    await _save();
+  }
+
+  /// Keep recognized raw text intact on the original row. Only the editable
+  /// transcript is split, so the raw view can reconstruct the source segment.
+  Future<void> _split(Segment s) async {
+    final at = audio.ms;
+    if (at <= s.start || at >= s.end) {
+      _notify('请先将播放头移到这段发言中需要拆分的位置');
+      return;
+    }
+    await audio.pause();
+    if (!mounted) return;
+    final text = s.text.isEmpty ? s.raw : s.text;
+    final chars = text.characters;
+    if (chars.length < 2) {
+      _notify('这段文字过短，无法拆分');
+      return;
+    }
+    int cut = ((at - s.start) / (s.end - s.start) * chars.length).round().clamp(
+      1,
+      chars.length - 1,
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          scrollable: true,
+          title: const Text('按播放位置拆分'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('切分时间  ${_stamp(at)}。拖动滑块调整文字分界，原始转写保持完整。'),
+                const SizedBox(height: 16),
+                Text(chars.take(cut).toString()),
+                const Divider(),
+                Text(
+                  chars.skip(cut).toString(),
+                  style: TextStyle(color: _teal(ctx)),
+                ),
+                if (chars.length > 2)
+                  Slider(
+                    value: cut.toDouble(),
+                    min: 1,
+                    max: chars.length - 1.0,
+                    onChanged: (v) => update(() => cut = v.round()),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('拆分'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final first = chars.take(cut).toString().trim(),
+        last = chars.skip(cut).toString().trim();
+    if (first.isEmpty || last.isEmpty) {
+      _notify('请保留两段非空发言');
+      return;
+    }
+    final tail = Segment(
+      id: 't$at',
+      start: at,
+      end: s.end,
+      speaker: s.speaker,
+      text: last,
+      overlap: s.overlap,
+    );
+    s.text = first;
+    s.end = at;
+    m.segments.insert(m.segments.indexOf(s) + 1, tail);
+    for (final key in _sections.keys) {
+      for (final entry in _entries(key)) {
+        final refs = entry['evidenceSegmentIds'];
+        if (refs is List && refs.contains(s.id)) {
+          entry['evidenceSegmentIds'] = [
+            for (final ref in refs) ...[ref, if (ref == s.id) tail.id],
+          ];
+        }
+      }
+    }
+    await _save();
+  }
+}
+
+class _Transcript extends StatefulWidget {
+  const _Transcript(this.detail);
+  final _DetailState detail;
+
+  @override
+  State<_Transcript> createState() => _TranscriptState();
+}
+
+class _TranscriptState extends State<_Transcript> {
+  _DetailState get page => widget.detail;
+  final _search = TextEditingController();
+  final _anchorKey = GlobalKey();
+  final _controller = ScrollController(keepScrollOffset: false);
+  int _anchor = 0;
+  String? _person;
+  bool _raw = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _refresh({bool locate = false}) {
+    if (_controller.hasClients) _controller.jumpTo(0);
+    setState(() {
+      _anchor = 0;
+      if (locate) {
+        _search.clear();
+        _person = null;
+        _raw = false;
+        final current = page.audio.ms;
+        final index = page.m.segments.lastIndexWhere((s) => s.start <= current);
+        if (index > 0) _anchor = index;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final m = page.m;
+    if (m.segments.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (!page._editable) page._status() else const Text('暂无可用文字'),
+        ],
+      );
+    }
+    final query = _search.text.trim().toLowerCase();
+    if (_person != null && !page._speakers.contains(_person)) _person = null;
+    final rows = m.segments.where((s) {
+      if (_raw && s.raw.isEmpty) return false;
+      if (_person != null && s.speaker != _person) return false;
+      return query.isEmpty ||
+          _text(s).toLowerCase().contains(query) ||
+          page._from(s.speaker).toLowerCase().contains(query);
+    }).toList();
+    final anchor = rows.isEmpty ? 0 : _anchor.clamp(0, rows.length - 1);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 6, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _search,
+                  onChanged: (_) => _refresh(),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    hintText: '搜索逐字稿',
+                    isDense: true,
+                    suffixIcon: _search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            onPressed: () {
+                              _search.clear();
+                              _refresh();
+                            },
+                            tooltip: '清空',
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: BorderSide.none,
+                    ),
+                    filled: true,
+                    fillColor: cs.surface,
+                  ),
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: '按发言人筛选',
+                icon: Icon(
+                  Icons.filter_list_rounded,
+                  color: _person == null ? null : _teal(context),
+                ),
+                onSelected: (id) {
+                  _person = id.isEmpty ? null : id;
+                  _refresh();
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: '', child: Text('所有发言人')),
+                  for (final id in page._speakers)
+                    PopupMenuItem(value: id, child: Text(page._from(id))),
+                ],
+              ),
+              IconButton(
+                tooltip: '定位当前发言',
+                onPressed: () => _refresh(locate: true),
+                icon: const Icon(Icons.my_location_rounded),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${_person == null ? '全部' : page._from(_person!)}  ·  ${rows.length} 段',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  _raw = !_raw;
+                  _refresh();
+                },
+                icon: Icon(
+                  _raw ? Icons.fact_check_outlined : Icons.history_rounded,
+                  size: 17,
+                ),
+                label: Text(_raw ? '查看校订稿' : '查看原始转写'),
+              ),
+            ],
+          ),
+        ),
+        if (rows.isEmpty)
+          const Expanded(child: Center(child: Text('没有匹配的发言')))
+        else
+          Expanded(
+            child: CustomScrollView(
+              controller: _controller,
+              center: _anchorKey,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                if (anchor > 0)
+                  SliverList.builder(
+                    itemCount: anchor,
+                    itemBuilder: (_, i) => _row(rows[anchor - i - 1]),
+                  ),
+                SliverList.builder(
+                  key: _anchorKey,
+                  itemCount: rows.length - anchor,
+                  itemBuilder: (_, i) => _row(rows[anchor + i]),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _text(Segment s) => _raw || s.text.isEmpty ? s.raw : s.text;
+
+  Widget _row(Segment s) {
+    final cs = Theme.of(context).colorScheme;
+    final editable = page._editable && !_raw;
+    return ListenableBuilder(
+      listenable: page.audio,
+      builder: (ctx, child) {
+        final active = s.start <= page.audio.ms && s.end > page.audio.ms;
+        return Material(
+          color: active
+              ? _teal(context).withValues(alpha: .08)
+              : Colors.transparent,
+          child: InkWell(
+            onTap: () => page.audio.listenAt(s.start),
+            onLongPress: editable ? () => page._editSegment(s) : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 12, 14),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.play_circle_outline_rounded,
+                size: 17,
+                color: _teal(context),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _stamp(s.start),
+                style: TextStyle(color: _teal(context), fontSize: 13),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  s.overlap ? '多人重叠' : page._from(s.speaker),
+                  style: TextStyle(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (editable)
+                PopupMenuButton<String>(
+                  tooltip: '编辑发言',
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'edit', child: Text('修改文字或发言人')),
+                    if (!s.overlap)
+                      const PopupMenuItem(
+                        value: 'name',
+                        child: Text('设置这位发言人的姓名'),
+                      ),
+                    const PopupMenuItem(value: 'split', child: Text('在播放位置拆分')),
+                  ],
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'edit':
+                        page._editSegment(s);
+                      case 'name':
+                        page._renameSpeaker(s.speaker);
+                      case 'split':
+                        page._split(s);
+                    }
+                  },
+                  icon: const Icon(Icons.more_horiz_rounded, size: 21),
+                )
+              else
+                const SizedBox(height: 42),
+            ],
+          ),
+          Text(_text(s), style: const TextStyle(fontSize: 16, height: 1.58)),
+        ],
+      ),
+    );
+  }
+}

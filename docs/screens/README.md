@@ -1,0 +1,22 @@
+# 声笺界面预览
+
+以下截图由 Flutter 直接渲染应用页面，使用虚构会议、姓名、时间与模拟音量。截图仅用于展示界面，不代表真实录音、声纹识别结果或云端联调结果。未使用用户数据和真实 API Key。
+
+| 首页 | 录音 | 会议纪要 |
+| --- | --- | --- |
+| ![首页](home.png) | ![录音](recorder.png) | ![会议纪要](minutes.png) |
+| 逐字稿 | 发言人 | 设置 |
+| ![逐字稿](transcript.png) | ![发言人](speakers.png) | ![设置](settings.png) |
+
+[查看百炼接入引导](key.png)
+
+## 重新生成
+
+在项目根目录运行以下命令。测试会更新本目录下的 PNG 图片。
+
+```sh
+flutter pub get
+flutter test --no-pub tool/preview_test.dart
+```
+
+预览画布为 390 × 844 逻辑像素，按 2 倍像素比导出，不含手机系统栏。渲染时使用项目内的 Noto Sans SC 和 Flutter 的 Material Icons。不同设备的系统字体与留白可能略有差异。

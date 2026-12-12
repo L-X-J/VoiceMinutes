@@ -1,0 +1,774 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'detail.dart';
+import 'models.dart';
+import 'recorder.dart';
+import 'settings.dart';
+import 'store.dart';
+
+final _state = ChangeNotifierProvider<Store>((ref) => store);
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await store.init();
+    runApp(const ProviderScope(child: VoiceMinutes()));
+  } catch (_) {
+    runApp(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(36),
+                child: Text(
+                  '无法打开本地资料库\n\n请先解锁设备，检查剩余空间后重新启动声笺。请勿卸载或清除数据，以免录音丢失。',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+ThemeData appTheme(Brightness b) {
+  final dark = b == Brightness.dark;
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: const Color(0xff007e72),
+        brightness: b,
+      ).copyWith(
+        primary: dark ? const Color(0xff72ddc9) : const Color(0xff006e64),
+        onPrimary: dark ? const Color(0xff003831) : Colors.white,
+        surface: dark ? const Color(0xff202322) : Colors.white,
+        onSurface: dark ? const Color(0xfff3f4f3) : const Color(0xff171716),
+        surfaceContainerLow: dark
+            ? const Color(0xff252927)
+            : const Color(0xfff3f4f3),
+        onSurfaceVariant: dark
+            ? const Color(0xffbac1bd)
+            : const Color(0xff616764),
+        outlineVariant: dark ? Colors.white12 : const Color(0xffe6e8e6),
+      );
+  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+  final bg = dark ? const Color(0xff141615) : const Color(0xfff6f6f5);
+  return base.copyWith(
+    scaffoldBackgroundColor: bg,
+    appBarTheme: AppBarThemeData(
+      backgroundColor: bg,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        fontSize: 21,
+        fontWeight: FontWeight.w700,
+        color: scheme.onSurface,
+      ),
+    ),
+    dividerTheme: DividerThemeData(
+      color: scheme.outlineVariant,
+      space: 1,
+      thickness: 0.7,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      filled: true,
+      fillColor: scheme.surfaceContainerLow,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(minimumSize: const Size(56, 48)),
+    ),
+    cardTheme: CardThemeData(
+      margin: EdgeInsets.zero,
+      color: scheme.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+      ),
+    ),
+  );
+}
+
+class VoiceMinutes extends ConsumerWidget {
+  const VoiceMinutes({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => MaterialApp(
+    title: '声笺',
+    debugShowCheckedModeBanner: false,
+    themeMode: ref.watch(_state.select((s) => s.theme)),
+    theme: appTheme(Brightness.light),
+    darkTheme: appTheme(Brightness.dark),
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    supportedLocales: const [Locale('zh', 'CN')],
+    locale: const Locale('zh', 'CN'),
+    routes: {
+      '/key': (_) => const KeyPage(),
+      '/settings': (_) => const SettingsPage(),
+    },
+    home: const LibraryPage(),
+  );
+}
+
+class LibraryPage extends StatefulWidget {
+  const LibraryPage({super.key});
+  @override
+  State<LibraryPage> createState() => _LibraryState();
+}
+
+class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
+  bool library = false, sharedBusy = false, recorderOpen = false;
+  final query = TextEditingController();
+  String filter = '全部';
+  DateTime? date;
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        if (store.recording != null) {
+          record();
+        } else {
+          incoming();
+        }
+      }
+    });
+    timer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (!mounted ||
+          recorderOpen ||
+          store.recording == null ||
+          store.busy ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      try {
+        final m = await store.syncMic();
+        if (m != null && mounted && ModalRoute.of(context)?.isCurrent == true) {
+          open(m, fresh: true);
+        }
+      } catch (_) {}
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    query.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(incoming());
+  }
+
+  Future<void> incoming() async {
+    if (!Platform.isAndroid ||
+        sharedBusy ||
+        store.busy ||
+        store.recording != null) {
+      return;
+    }
+    sharedBusy = true;
+    try {
+      if ((await audio.invokeMethod<bool>('hasShare')) == true && mounted) {
+        if (await confirm(
+          context,
+          '导入分享的录音？',
+          '文件将复制到声笺并加密保存。请确认已获得录音及处理授权。',
+          '导入',
+        )) {
+          await pick(shared: true);
+        } else {
+          await audio.invokeMethod('discardShare');
+        }
+      }
+    } catch (e) {
+      if (mounted) toast(context, issue(e));
+    } finally {
+      sharedBusy = false;
+    }
+  }
+
+  void open(Meeting m, {bool fresh = false}) {
+    if (m.status == 'recording') {
+      record();
+      return;
+    }
+    if (fresh && store.auto && store.key.isNotEmpty && !store.running) {
+      unawaited(store.process(context, m, automatic: true));
+    }
+    Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(m)));
+  }
+
+  Future<void> pick({bool shared = false}) async {
+    if (!Platform.isAndroid) {
+      toast(context, '当前版本仅支持 Android 导入');
+      return;
+    }
+    try {
+      final m = await store.import(shared: shared);
+      if (m != null && mounted) open(m, fresh: true);
+    } catch (e) {
+      if (mounted) toast(context, issue(e));
+    }
+  }
+
+  Future<void> record() async {
+    if (!Platform.isAndroid) {
+      toast(context, '当前版本仅支持 Android 录音');
+      return;
+    }
+    if (recorderOpen || store.busy) return;
+    recorderOpen = true;
+    try {
+      if (store.recording == null) {
+        if (!store.notice) {
+          if (!await confirm(
+            context,
+            '开始前请告知参会人',
+            '请确认已获同意。录音会加密保存在本机，锁屏或切换应用后仍会继续。允许通知可在锁屏时控制录音。',
+            '已获同意，开始录音',
+          )) {
+            return;
+          }
+          store.notice = true;
+        }
+        await store.start();
+      }
+      if (!mounted || store.recording == null) return;
+      final m = await Navigator.push<Meeting>(
+        context,
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => const RecorderPage(),
+        ),
+      );
+      if (mounted && m != null) open(m, fresh: true);
+    } catch (e) {
+      if (mounted) toast(context, issue(e));
+    } finally {
+      recorderOpen = false;
+    }
+  }
+
+  List<Meeting> visible() {
+    final q = query.text.toLowerCase().trim();
+    return store.meetings.where((m) {
+      if (m.status == 'recording') return false;
+      if (!library) return true;
+      if (filter == '收藏' && !m.favorite ||
+          filter == '已有纪要' && m.minutes.isEmpty ||
+          filter == '待处理' && m.minutes.isNotEmpty) {
+        return false;
+      }
+      if (date != null && !DateUtils.isSameDay(date, m.created)) return false;
+      return q.isEmpty ||
+          [
+            m.title,
+            ...m.tags,
+            ...m.names.values,
+            m.minutes.toString(),
+          ].join(' ').toLowerCase().contains(q) ||
+          m.segments.any(
+            (s) =>
+                s.text.toLowerCase().contains(q) ||
+                s.raw.toLowerCase().contains(q),
+          );
+    }).toList();
+  }
+
+  void reset() {
+    date = null;
+    filter = '全部';
+    query.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (context, _) {
+      final scheme = Theme.of(context).colorScheme;
+      final data = visible();
+      final n = library ? data.length : data.length.clamp(0, 5);
+      return PopScope(
+        canPop: !library,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            setState(() {
+              library = false;
+              reset();
+            });
+          }
+        },
+        child: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: CustomScrollView(
+                  key: ValueKey(library),
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                      sliver: SliverList.list(
+                        children: [
+                          Row(
+                            children: [
+                              if (library)
+                                IconButton(
+                                  onPressed: () => setState(() {
+                                    library = false;
+                                    reset();
+                                  }),
+                                  icon: const Icon(Icons.arrow_back_rounded),
+                                  tooltip: '首页',
+                                )
+                              else ...[
+                                Image.asset(
+                                  'assets/branding/icon-rounded.png',
+                                  width: 36,
+                                  height: 36,
+                                  cacheWidth: 144,
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  library ? '会议库' : '声笺',
+                                  style: const TextStyle(
+                                    fontSize: 25,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1,
+                                  ),
+                                ),
+                              ),
+                              if (!library)
+                                IconButton(
+                                  tooltip: '搜索',
+                                  icon: const Icon(
+                                    Icons.search_rounded,
+                                    size: 26,
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => library = true),
+                                ),
+                              IconButton(
+                                tooltip: '设置',
+                                onPressed: () =>
+                                    Navigator.pushNamed(context, '/settings'),
+                                icon: const Icon(Icons.tune_rounded),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          if (!library) ...[
+                            _CapturePanel(onRecord: record, onImport: pick),
+                            if (store.key.isEmpty) ...[
+                              const SizedBox(height: 12),
+                              Card(
+                                child: ListTile(
+                                  onTap: () =>
+                                      Navigator.pushNamed(context, '/key'),
+                                  leading: Icon(
+                                    Icons.auto_awesome_outlined,
+                                    color: scheme.primary,
+                                  ),
+                                  title: const Text(
+                                    '启用智能纪要',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: const Text(
+                                    '连接阿里云百炼，自动转写并整理发言',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                  trailing: const Icon(
+                                    Icons.chevron_right_rounded,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 20),
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    '最近会议',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () =>
+                                      setState(() => library = true),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text('全部会议'),
+                                      Icon(Icons.chevron_right, size: 18),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ] else ...[
+                            TextField(
+                              controller: query,
+                              onChanged: (_) => setState(() {}),
+                              decoration: InputDecoration(
+                                hintText: '搜索标题、发言、标签或参会人',
+                                fillColor: scheme.surface,
+                                prefixIcon: const Icon(Icons.search_rounded),
+                                suffixIcon: query.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        onPressed: () => setState(query.clear),
+                                        icon: const Icon(Icons.close),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  for (final f in ['全部', '收藏', '已有纪要', '待处理'])
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ChoiceChip(
+                                        label: Text(f),
+                                        selected: filter == f,
+                                        showCheckmark: false,
+                                        selectedColor: scheme.onSurface,
+                                        labelStyle: TextStyle(
+                                          color: f == filter
+                                              ? scheme.surface
+                                              : scheme.onSurface,
+                                        ),
+                                        shape: const StadiumBorder(),
+                                        onSelected: (_) =>
+                                            setState(() => filter = f),
+                                      ),
+                                    ),
+                                  ActionChip(
+                                    avatar: const Icon(
+                                      Icons.calendar_today_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      date == null
+                                          ? '按日期'
+                                          : '${DateFormat('MM/dd').format(date!)} ×',
+                                    ),
+                                    onPressed: () async {
+                                      final result = date != null
+                                          ? null
+                                          : await showDatePicker(
+                                              context: context,
+                                              initialDate: DateTime.now(),
+                                              firstDate: DateTime(2000),
+                                              lastDate: DateTime.now(),
+                                            );
+                                      if (mounted) {
+                                        setState(() => date = result);
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (store.recording != null)
+                              FilledButton.icon(
+                                onPressed: record,
+                                icon: const Icon(Icons.graphic_eq),
+                                label: const Text('返回录音'),
+                              ),
+                          ],
+                          if (store.busy)
+                            const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: LinearProgressIndicator(),
+                            ),
+                          const SizedBox(height: 8),
+                          if (n == 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 38,
+                                horizontal: 16,
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    library
+                                        ? Icons.search_off_rounded
+                                        : Icons.library_music_outlined,
+                                    size: 38,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    library ? '没有符合条件的会议' : '还没有录音',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    library
+                                        ? '换个关键词或筛选条件试试'
+                                        : '录制或上传后，可以在这里回听和整理',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: scheme.onSurfaceVariant,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  if (library)
+                                    TextButton(
+                                      onPressed: () => setState(reset),
+                                      child: const Text('重置筛选'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 32),
+                      sliver: SliverList.builder(
+                        itemCount: n,
+                        itemBuilder: (_, i) =>
+                            _MeetingTile(data[i], () => open(data[i])),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _CapturePanel extends StatelessWidget {
+  const _CapturePanel({required this.onRecord, required this.onImport});
+  final VoidCallback onRecord, onImport;
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final dark = c.brightness == Brightness.dark;
+    final active = store.recording;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? [const Color(0xff1b3735), const Color(0xff202b29)]
+              : [const Color(0xffdef4eb), const Color(0xffedf6f3)],
+        ),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 21),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                active == null ? Icons.lock_outline_rounded : Icons.circle,
+                size: 14,
+                color: active == null ? c.primary : const Color(0xffdb524c),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                active == null
+                    ? '录音在本机加密保存'
+                    : '${store.micState == 'paused' ? '已暂停' : '录音中'}  ${durationLabel(active.ms, full: true)}',
+                style: TextStyle(
+                  color: c.primary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+          Image.asset(
+            'assets/branding/wave.png',
+            height: 108,
+            width: double.infinity,
+            fit: BoxFit.fill,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: dark ? c.primary : const Color(0xff102d28),
+                    minimumSize: const Size(0, 56),
+                  ),
+                  onPressed: store.busy ? null : onRecord,
+                  icon: const Icon(Icons.mic_rounded, size: 24),
+                  label: Text(
+                    active == null ? '立即录音' : '返回录音',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                if (active == null) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: store.busy ? null : onImport,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.surface,
+                      foregroundColor: c.onSurface,
+                      minimumSize: const Size(0, 50),
+                    ),
+                    icon: const Icon(Icons.file_upload_outlined),
+                    label: const Text(
+                      '上传录音',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MeetingTile extends StatelessWidget {
+  const _MeetingTile(this.m, this.open);
+  final Meeting m;
+  final VoidCallback open;
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final status = switch (m.status) {
+      'failed' => '待继续',
+      'ready' => '已整理',
+      'processing' => m.stage,
+      _ => '仅本地',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 15, 6, 15),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: c.primary.withValues(alpha: .09),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: Icon(
+                        m.status == 'ready'
+                            ? Icons.article_outlined
+                            : Icons.graphic_eq_rounded,
+                        color: c.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            m.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            '${DateFormat('MM/dd HH:mm').format(m.created)}  ·  ${durationLabel(m.ms)}  ·  $status',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: c.onSurfaceVariant,
+                            ),
+                          ),
+                          if (m.tags.isNotEmpty)
+                            Text(
+                              m.tags.map((s) => '#$s').join('  '),
+                              style: TextStyle(color: c.primary, fontSize: 12),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: m.favorite ? '取消收藏' : '收藏',
+                      onPressed: () {
+                        m.favorite = !m.favorite;
+                        store.save();
+                      },
+                      icon: Icon(
+                        m.favorite
+                            ? Icons.star_rounded
+                            : Icons.star_border_rounded,
+                        color: m.favorite
+                            ? const Color(0xffd99729)
+                            : c.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                if (m.status == 'processing')
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 14, 12, 0),
+                    child: LinearProgressIndicator(value: m.progress),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

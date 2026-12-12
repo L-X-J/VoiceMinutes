@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vm_surface">#141615</color>
+    <color name="vm_accent">#61DACA</color>
+</resources>
