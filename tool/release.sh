@@ -16,8 +16,8 @@ flutter build apk --release --no-pub
 cp build/app/outputs/flutter-apk/app-release.apk "$out/$base.apk"
 flutter build appbundle --release --no-pub
 cp build/app/outputs/bundle/release/app-release.aab "$out/$base.aab"
-flutter build apk --release --target-platform android-arm64 --no-pub
-cp build/app/outputs/flutter-apk/app-release.apk "$out/$base-arm64.apk"
+flutter build apk --release --split-per-abi --target-platform android-arm64 --no-pub
+cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$out/$base-arm64.apk"
 for apk in "$out/$base.apk" "$out/$base-arm64.apk"; do
   python3 tool/check_apk.py "$apk"
   "$tools/apksigner" verify --verbose --print-certs "$apk"

@@ -20,3 +20,17 @@ flutter test --no-pub tool/preview_test.dart
 ```
 
 预览画布为 390 × 844 逻辑像素，按 2 倍像素比导出，不含手机系统栏。渲染时使用项目内的 Noto Sans SC 和 Flutter 的 Material Icons。不同设备的系统字体与留白可能略有差异。
+
+## Android 安装实测
+
+以下截图来自正式签名通用 APK 在 Android 10 x86_64 模拟器上的实际显示。分享测试使用应用随附的合成短句。
+
+| 空白首页 | 确认导入分享 | 本机回听页 |
+|---|---|---|
+| ![首页实测](android-home.png) | ![分享确认实测](android-share.png) | ![导入完成](android-import.png) |
+
+| 启动图标 | 覆盖升级后 | 录音控制页 |
+|---|---|---|
+| ![启动页](android-launch.png) | ![恢复旧数据](android-upgrade.png) | ![录音页](android-record.png) |
+
+模拟器禁用主机音频，计时与音量指示仅可用于验证界面。覆盖升级与录音界面取自修正目录别名问题后的测试构建。

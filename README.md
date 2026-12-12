@@ -5,7 +5,7 @@
 
 录下讨论，回听证据，把决议和待办整理到一起。
 
-[安装与使用](docs/guide.md) · [配置百炼](docs/key-guide.svg) · [隐私说明](docs/privacy.md) · [模型许可](docs/models.md) · [版本记录](CHANGELOG.md)
+[安装与使用](docs/guide.md) · [配置百炼](docs/key-guide.svg) · [隐私说明](docs/privacy.md) · [模型许可](docs/models.md) · [版本记录](CHANGELOG.md) · [验证记录](docs/verification.md)
 </div>
 
 | 会议库 | 现场录音 | AI 纪要 |
