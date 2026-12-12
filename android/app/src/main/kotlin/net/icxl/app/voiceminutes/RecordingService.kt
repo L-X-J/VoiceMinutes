@@ -58,7 +58,7 @@ internal object Mic {
         return mapOf("state" to state, "dir" to dir, "ms" to ms, "level" to level, "error" to error)
     }
 
-    fun begin(context: Context, folder: File) {
+    fun begin(context: Context, folder: File, encrypted: Boolean = true) {
         synchronized(this) {
             initialize(context)
             if (state != "idle" || finished.count != 0L || dir.isNotBlank()) {
@@ -73,7 +73,8 @@ internal object Mic {
             state = "recording"
             try {
                 if (!prefs(context).edit().putString("current", dir).commit()) throw AudioProblem("无法保存录音状态")
-                context.startForegroundService(Intent(context, RecordingService::class.java).setAction(BEGIN))
+                context.startForegroundService(Intent(context, RecordingService::class.java).setAction(BEGIN)
+                    .putExtra("encrypted", encrypted))
             } catch (e: Exception) {
                 done("无法启动录音，请在应用前台重试")
                 acknowledge(context)
@@ -139,7 +140,8 @@ class RecordingService : Service() {
                     } else {
                         startForeground(NOTE, notification())
                     }
-                    worker = Thread({ capture() }, "VM.microphone").also { it.start() }
+                    val encrypted = intent.getBooleanExtra("encrypted", true)
+                    worker = Thread({ capture(encrypted) }, "VM.microphone").also { it.start() }
                 } catch (e: Exception) {
                     Mic.done("无法开启后台录音，请检查麦克风权限")
                     stopSelf()
@@ -203,13 +205,13 @@ class RecordingService : Service() {
     }
 
     @android.annotation.SuppressLint("WakelockTimeout")
-    private fun capture() {
+    private fun capture(encrypted: Boolean) {
         var mic: AudioRecord? = null
         var vault: AudioVault? = null
         var wake: PowerManager.WakeLock? = null
         var issue: String? = null
         try {
-            val file = AudioVault.create(AudioVault.dir(this, Mic.dir))
+            val file = AudioVault.create(AudioVault.dir(this, Mic.dir), encrypted = encrypted)
             vault = file
             val sink = MonoSink(file)
             val recorder = microphone()

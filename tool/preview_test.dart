@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:voiceminutes/audio_storage.dart';
 import 'package:voiceminutes/import_progress.dart';
 import 'package:voiceminutes/main.dart' show LibraryPage, appTheme;
 import 'package:voiceminutes/models.dart';
@@ -216,7 +217,23 @@ void main() {
       ]).timeout(const Duration(seconds: 5));
     });
     await tester.pumpAndSettle();
+    expect(find.text('本机录音加密'), findsOneWidget);
     await snap('home');
+    // Show an explicit one-off opt-out, without changing the default.
+    final shared = chooseSharedAudio(
+      tester.element(find.byType(LibraryPage)),
+      encrypted: store.encryptAudio,
+      autoProcess: false,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本次导入加密'));
+    await tester.pumpAndSettle();
+    expect(find.text('不加密导入'), findsOneWidget);
+    await snap('share');
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(await shared, isNull);
+    expect(store.encryptAudio, isTrue);
 
     // Simulate the native decoder's progress without touching a local file.
     store.busy = true;
@@ -230,6 +247,7 @@ void main() {
     tester.element(find.byType(LibraryPage)).markNeedsBuild();
     await tester.pumpAndSettle();
     expect(find.text('63%'), findsOneWidget);
+    expect(find.text('本机加密保存'), findsOneWidget);
     await snap('import');
     store.importing = null;
     store.busy = false;
@@ -248,11 +266,12 @@ void main() {
     await tester.pumpAndSettle();
     store.autoUpdateCheck = true;
     // Give the update controls and price assumptions room on a taller display.
-    tester.view.physicalSize = const Size(780, 1840);
+    tester.view.physicalSize = const Size(780, 2000);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     await snap('settings');
+    tester.view.physicalSize = const Size(780, 1840);
     // The model picker uses the bundled catalog without an account.
     store.key = '';
     await tester.tap(find.text('模型与费用'));
@@ -288,6 +307,7 @@ void main() {
     for (var i = 0; i < 70; i++) {
       await tester.pump(const Duration(milliseconds: 140));
     }
+    expect(find.text('本机加密保存'), findsOneWidget);
     await snap('recorder');
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -10,7 +10,7 @@ import 'updates.dart';
 import 'pipeline.dart';
 import 'store.dart';
 
-const _version = '1.0.1';
+const _version = '1.0.2';
 const _docs = 'https://help.aliyun.com/zh/model-studio/';
 const _console = 'https://bailian.console.aliyun.com/cn-beijing/';
 const _themeNames = {
@@ -300,6 +300,27 @@ class _SettingsPageState extends State<SettingsPage> {
               _section(context, '本机数据'),
               _panel(context, [
                 _row(
+                  store.encryptAudio
+                      ? Icons.lock_outline_rounded
+                      : Icons.lock_open_rounded,
+                  '本机录音加密',
+                  store.changingEncryption
+                      ? null
+                      : () =>
+                            chooseAudioEncryption(context, !store.encryptAudio),
+                  note: store.encryptAudio
+                      ? '保护新录音和导入的音频。已有会议不变'
+                      : '新音频将明文保存在应用私有目录。已有会议不变',
+                  end: Switch(
+                    value: store.encryptAudio,
+                    onChanged: store.changingEncryption
+                        ? null
+                        : (value) => chooseAudioEncryption(context, value),
+                    activeTrackColor: _accent(context),
+                  ),
+                ),
+                _divider(),
+                _row(
                   Icons.lock_outline_rounded,
                   '创建加密备份',
                   _backingUp ? null : () => _backup(false),
@@ -310,7 +331,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.restore_rounded,
                   '从备份恢复',
                   _backingUp ? null : () => _backup(true),
-                  note: '保留本机数据，跳过重复会议',
+                  note: '恢复的录音一律加密，跳过重复会议',
                 ),
                 if (_backingUp) ...[
                   Padding(
@@ -837,7 +858,7 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '本机数据保护',
-      '声笺无需注册。录音、会议内容和任务进度以加密形式存储在本机。API Key 单独保存在系统安全存储中。受控、越狱或已获取 root 权限的设备仍有泄露风险。',
+      '录音默认加密。关闭「本机录音加密」后，新录音和导入的音频以明文保存在应用私有目录，能访问该目录的人可读取音频。已有录音的保护方式不会变。会议文字与进度仍加密，API Key 单独保存在系统安全存储中。备份始终用密码加密，恢复的录音也会加密。',
     ),
     (
       '云端处理及费用',
@@ -860,6 +881,14 @@ class _InfoPage extends StatelessWidget {
       '在应用前台开始录音并允许麦克风和通知权限后，可以锁屏或切换应用。来电、麦克风被占用、系统省电或强制停止可能中断录音。长会前请检查电量和空间。',
     ),
     ('如何上传已有录音？', '选择上传录音，或从其他应用分享音频到声笺。应用会将音频导入本机。未开启自动处理时，确认转写后才会上传录音。'),
+    (
+      '为什么导入录音需要时间？',
+      '手机要解码音频、转换采样率和声道，再分块保存。长录音和高采样率的立体声文件处理量更大。关闭加密仅省去音频加密步骤。可切到后台，在通知栏查看进度。',
+    ),
+    (
+      '导入成功后为什么还要上传？',
+      '导入只在本机处理。确认云端转写后，文件转写模型才需要临时上传，5 分钟及以上的录音会先压缩。存储服务拒绝时请查看提示中的状态码。上传未成功时不会提交转写任务。',
+    ),
     (
       '如何连接模型？',
       '使用北京地域的百炼 API Key。在「模型与费用」分别选择转写和纪要模型。认证失败请核对密钥、地域、业务空间、模型权限和账户余额。',

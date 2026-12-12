@@ -737,6 +737,33 @@ void main() {
     },
   );
 
+  test('Android Filetrans switches to AAC at five minutes and still sends one file', () async {
+    final bridge =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('vm/audio');
+    int encodes = 0;
+    bridge.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'closeAac') return null;
+      expect(call.method, 'encodeAac');
+      encodes++;
+      return Uint8List(180000);
+    });
+    addTearDown(() => bridge.setMockMethodCallHandler(channel, null));
+    for (final ms in [299999, 300000, 1200000]) {
+      encodes = 0;
+      final m = _meeting()..ms = ms;
+      final service = _FileTransService();
+      await Pipeline(
+        key: 'mock',
+        asrModel: Bailian.fileModel,
+        client: service.client(),
+      ).run(m, read: _read, save: () async {}, compressLongAudio: true);
+      expect(service.steps, ['policy', 'upload', 'submit', 'poll', 'result']);
+      expect(encodes, ms < 300000 ? 0 : ms ~/ 30000);
+      expect(service.extension, ms < 300000 ? 'wav' : 'aac');
+    }
+  });
+
   test(
     'Android compresses one hour in one session and sends one AAC task',
     () async {

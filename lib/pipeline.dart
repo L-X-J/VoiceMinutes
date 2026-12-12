@@ -168,7 +168,7 @@ class Pipeline {
       if (_cloud.selectedAsr == Bailian.fileModel) {
         // Compression changes only the transport format. The model sees one
         // continuous stream, regardless of the number of local reads.
-        final compress = compressLongAudio && length >= 1800000;
+        final compress = compressLongAudio && length >= 300000;
         final prefix = compress ? .14 : 0.0;
         final blocks = compress && cp['taskId'] == null
             ? await encodeMeeting(

@@ -57,3 +57,17 @@ app.*.map.json
 *.log
 *.key
 /android/.kotlin/
+
+# Imported recordings and diagnostic audio are private. Only the synthetic
+# built-in probe is shipped. Never stage local voice recordings or archives.
+*.[mM]4[aA]
+*.[wW][aA][vV]
+*.[aA][aA][cC]
+*.[mM][pP]3
+*.[fF][lL][aA][cC]
+*.pcm
+*.pcmg
+*.pcm2
+*.pcm30
+*.vmb
+!assets/probe.wav

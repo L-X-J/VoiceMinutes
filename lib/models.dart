@@ -37,11 +37,13 @@ class Meeting {
     required this.title,
     required this.dir,
     this.ms = 0,
+    this.audioEncrypted = true,
     DateTime? created,
   }) : created = created ?? DateTime.now();
   String id, title, dir, status = 'local', stage = '', error = '';
   DateTime created;
   int ms;
+  final bool audioEncrypted;
   bool favorite = false;
   double progress = 0;
   List<String> tags = [];
@@ -65,6 +67,7 @@ class Meeting {
     'title': title,
     'created': created.toIso8601String(),
     'ms': ms,
+    'audioEncrypted': audioEncrypted,
     'status': status,
     'stage': stage,
     'error': error,
@@ -87,6 +90,7 @@ class Meeting {
         title: j['title'],
         dir: '$root/$id',
         ms: j['ms'],
+        audioEncrypted: j['audioEncrypted'] != false,
         created: DateTime.parse(j['created']),
       )
       ..status = j['status']

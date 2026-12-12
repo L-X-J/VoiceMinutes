@@ -54,6 +54,122 @@ String _field(Map policy, String name) {
   return value;
 }
 
+String _nonce(Random random) => List.generate(
+  16,
+  (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+).join();
+
+/// OSS PostObject examples put Content-Disposition first, using this exact
+/// casing. Keep a known length and one last file field without buffering audio.
+final class _OssRequest extends http.BaseRequest with http.Abortable {
+  _OssRequest(
+    Uri uri, {
+    required String boundary,
+    required Map<String, String> fields,
+    required String filename,
+    required String codec,
+    required int fileSize,
+    required this.audio,
+    required this.abortTrigger,
+  }) : super('POST', uri) {
+    headers['Content-Type'] = 'multipart/form-data; boundary=$boundary';
+    final start = StringBuffer();
+    for (final field in fields.entries) {
+      start.write(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="${field.key}"\r\n\r\n'
+        '${field.value}\r\n',
+      );
+    }
+    start.write(
+      '--$boundary\r\n'
+      'Content-Disposition: form-data; name="file"; filename="$filename"\r\n'
+      'Content-Type: audio/$codec\r\n\r\n',
+    );
+    _head = ascii.encode(start.toString());
+    _tail = ascii.encode('\r\n--$boundary--\r\n');
+    contentLength = _head.length + fileSize + _tail.length;
+  }
+
+  @override
+  final Future<void> abortTrigger;
+  final Stream<List<int>> audio;
+  late final Uint8List _head;
+  late final Uint8List _tail;
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(_parts());
+  }
+
+  Stream<List<int>> _parts() async* {
+    yield _head;
+    yield* audio;
+    yield _tail;
+  }
+}
+
+// Only fixed local descriptions and known OSS codes may reach logs or UI.
+// Never surface a server message, bucket, signature, object key or policy.
+void _checkUpload(int status, Uint8List body) {
+  final xml = utf8.decode(body, allowMalformed: true);
+  final error = RegExp(r'<Error(?:\s|>)', caseSensitive: false).hasMatch(xml);
+  if (!error && const {200, 201, 204}.contains(status)) return;
+
+  final code = RegExp(r'<Code>\s*([A-Za-z]{1,64})\s*</Code>')
+      .firstMatch(xml)
+      ?.group(1);
+  const expired = '临时上传凭证已过期，请重新发起转写以获取新凭证';
+  const tooLarge = '录音超过临时存储允许的大小，请检查文件大小和上传额度';
+  const credentials = '临时存储授权失败，请重新获取上传凭证并检查百炼业务空间权限';
+  const form = '临时存储未接受上传表单，请更新应用或联系开发者';
+  const limited = '临时存储请求过于频繁，请稍后重试';
+  const server = '临时存储服务暂时不可用，请稍后重试';
+  const conflict = '临时文件名冲突，请重新发起转写';
+  final known = switch (code) {
+    'ExpiredToken' ||
+    'RequestTimeTooSkewed' ||
+    'RequestExpired' ||
+    'SecurityTokenExpired' => expired,
+    'EntityTooLarge' || 'MaxPostPreDataLengthExceededError' => tooLarge,
+    'EntityTooSmall' => '录音文件过小，请检查录音是否完整',
+    'AccessDenied' ||
+    'InvalidAccessKeyId' ||
+    'InvalidSecurityToken' ||
+    'SignatureDoesNotMatch' ||
+    'InvalidPolicyDocument' => credentials,
+    'MalformedPOSTRequest' ||
+    'IncorrectNumberOfFilesInPOSTRequest' ||
+    'InvalidArgument' ||
+    'InvalidDigest' ||
+    'FieldItemTooLong' => form,
+    'FileAlreadyExists' || 'ObjectAlreadyExists' => conflict,
+    'Throttling' || 'SlowDown' || 'TooManyRequests' => limited,
+    'InternalError' || 'ServiceUnavailable' => server,
+    _ => null,
+  };
+  final reason = switch (status) {
+    >= 300 && < 400 => '已阻止临时上传重定向，请核对北京地域配置',
+    _
+        when code == 'AccessDenied' &&
+            xml.toLowerCase().contains('policy expired') =>
+      expired,
+    _ when known != null => known,
+    400 => form,
+    401 || 403 => credentials,
+    404 || 405 => '临时存储地址不可用，请重新获取上传凭证',
+    408 => '临时上传超时，请重试',
+    409 => conflict,
+    413 => tooLarge,
+    429 => limited,
+    >= 500 => server,
+    _ => '临时存储未确认上传成功，请稍后重试',
+  };
+  final diagnostic = known == null ? 'HTTP $status' : 'HTTP $status · $code';
+  throw ProcessingFailure('$reason（$diagnostic），未提交转写任务');
+}
+
 /// Upload a mono PCM16LE stream, or pre-encoded ADTS [aac] chunks. [read] takes millisecond
 /// positions in the original recording, exclusive end, without WAV headers.
 /// The caller owns the direct IOClient and closes it on workflow cancellation.
@@ -150,7 +266,7 @@ Future<String> uploadTemporaryAudio({
     }
 
     final random = Random.secure();
-    final id = base64UrlEncode(List.generate(18, (_) => random.nextInt(256)));
+    final id = _nonce(random);
     final filename = '$id.$codec';
     final object = '$dir/$filename';
     Stream<List<int>> audio() async* {
@@ -176,7 +292,7 @@ Future<String> uploadTemporaryAudio({
         return;
       }
       yield _header(fileSize - 44);
-      // Backpressure comes from MultipartFile's lazy stream. Never prefetch
+      // Backpressure comes from the lazy request stream. Never prefetch
       // another decrypted slice before the transport consumes this one.
       const slice = 30000;
       for (var start = 0; start < durationMs; start += slice) {
@@ -194,32 +310,24 @@ Future<String> uploadTemporaryAudio({
       }
     }
 
-    final upload =
-        http.AbortableMultipartRequest(
-            'POST',
-            Uri.parse(hostUrl),
-            abortTrigger: abort.future,
-          )
-          ..headers['Accept'] = 'application/json'
-          ..fields.addAll({
-            'OSSAccessKeyId': _field(data, 'oss_access_key_id'),
-            'Signature': _field(data, 'signature'),
-            'policy': _field(data, 'policy'),
-            'key': object,
-            'x-oss-object-acl': 'private',
-            'x-oss-forbid-overwrite': 'true',
-            'success_action_status': '200',
-            'x-oss-content-type': 'audio/$codec',
-          })
-          ..files.add(
-            http.MultipartFile(
-              'file',
-              audio(),
-              fileSize,
-              filename: filename,
-              contentType: http.MediaType('audio', codec),
-            ),
-          );
+    final upload = _OssRequest(
+      Uri.parse(hostUrl),
+      boundary: _nonce(random),
+      fields: {
+        'OSSAccessKeyId': _field(data, 'oss_access_key_id'),
+        'Signature': _field(data, 'signature'),
+        'policy': _field(data, 'policy'),
+        'x-oss-object-acl': 'private',
+        'x-oss-forbid-overwrite': 'true',
+        'key': object,
+        'success_action_status': '200',
+      },
+      filename: filename,
+      codec: codec,
+      fileSize: fileSize,
+      audio: audio(),
+      abortTrigger: abort.future,
+    );
     await report('上传录音至百炼临时存储', 0);
     check();
     final result = await _request(
@@ -227,9 +335,7 @@ Future<String> uploadTemporaryAudio({
       upload,
     ).timeout(const Duration(hours: 1));
     check();
-    if (result.status != 200) {
-      throw const ProcessingFailure('录音上传失败，请检查网络后重试，未提交转写任务');
-    }
+    _checkUpload(result.status, result.body);
     await report('录音上传完成', 1);
     check();
     return 'oss://$object';

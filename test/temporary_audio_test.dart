@@ -26,6 +26,8 @@ http.StreamedResponse _response(String body, [int status = 200]) =>
 class _Fixture {
   String host = _host;
   int duration = 30101;
+  List<int> firstBytes = [], lastBytes = [];
+  String uploadBody = '';
   int policyStatus = 200, uploadStatus = 200;
   Map<String, dynamic> fields = {..._policy};
   int cursor = 0, reads = 0, consumed = 0;
@@ -46,6 +48,8 @@ class _Fixture {
       }
       contentLength = request.contentLength!;
       await for (final part in body) {
+        if (requestSize == 0) firstBytes = part;
+        lastBytes = part;
         requestSize += part.length;
         if (biggestPart < part.length) biggestPart = part.length;
         if (part.length == 44 && part.first == 82) headers.add(part);
@@ -55,11 +59,11 @@ class _Fixture {
           if (cancelMidway) cancelled = true;
         }
       }
-      return _response('$_key provider-private-data', uploadStatus);
+      return _response(uploadBody, uploadStatus);
     }),
     host: host,
     key: _key,
-    model: 'qwen-audio-3.1-asr-filetrans',
+    model: 'qwen-audio-3.1-asr-flash-filetrans',
     durationMs: duration,
     aac: aac,
     check: () {
@@ -76,7 +80,117 @@ class _Fixture {
   );
 }
 
+void _verifyWire(_Fixture f, String reference, String codec, int size) {
+  final upload = f.requests.last;
+  expect(upload, isA<http.Abortable>());
+  expect(upload.followRedirects, isFalse);
+  expect(upload.maxRedirects, 0);
+  expect(upload.headers.containsKey('Authorization'), isFalse);
+  final contentType = upload.headers['Content-Type']!;
+  final boundary = contentType.split('boundary=').last;
+  expect(contentType, 'multipart/form-data; boundary=$boundary');
+  expect(boundary, matches(RegExp(r'^[a-zA-Z0-9]{24,70}$')));
+  final file = reference.split('/').last;
+  expect(file, matches(RegExp(r'^[a-zA-Z0-9]{24,48}\.(aac|wav)$')));
+  expect(file, endsWith('.$codec'));
+  final object = '${f.fields['upload_dir']}/$file';
+  expect(reference, 'oss://$object');
+  final expected = StringBuffer();
+  final fields = {
+    'OSSAccessKeyId': 'ossid',
+    'Signature': 'sig',
+    'policy': 'encodedPolicy==',
+    'x-oss-object-acl': 'private',
+    'x-oss-forbid-overwrite': 'true',
+    'key': object,
+    'success_action_status': '200',
+  };
+  fields.forEach((k, v) {
+    expected.write(
+      '--$boundary\r\nContent-Disposition: form-data; name="$k"\r\n\r\n$v\r\n',
+    );
+  });
+  expected.write(
+    '--$boundary\r\n'
+    'Content-Disposition: form-data; name="file"; filename="$file"\r\n'
+    'Content-Type: audio/$codec\r\n\r\n',
+  );
+  expect(ascii.decode(f.firstBytes), expected.toString());
+  expect(ascii.decode(f.lastBytes), '\r\n--$boundary--\r\n');
+  expect(upload.contentLength, f.firstBytes.length + size + f.lastBytes.length);
+  expect(upload.contentLength, f.requestSize);
+  expect(ascii.decode(f.firstBytes), isNot(contains(_key)));
+  expect(ascii.decode(f.firstBytes), isNot(contains('x-oss-content-type')));
+}
+
 void main() {
+  test(
+    'accepts only documented OSS success statuses and changes object keys',
+    () async {
+      final references = <String>{};
+      for (final status in [200, 201, 204]) {
+        final f = _Fixture()
+          ..uploadStatus = status
+          ..uploadBody = status == 201
+              ? '<PostResponse><Key>object</Key></PostResponse>'
+              : '';
+        final url = await f.run();
+        expect(references.add(url), isTrue);
+        _verifyWire(f, url, 'wav', 44 + f.duration * 32);
+        expect(f.progress.last, 1);
+      }
+    },
+  );
+
+  test('shows safe actionable OSS diagnostics including XML failures on HTTP 200', () async {
+    for (final (status, code, reason) in [
+      (200, 'AccessDenied', '授权失败'),
+      (200, 'ExpiredToken', '已过期'),
+      (200, 'MalformedPOSTRequest', '上传表单'),
+      (302, 'AccessDenied', '重定向'),
+      (400, 'IncorrectNumberOfFilesInPOSTRequest', '上传表单'),
+      (400, 'EntityTooLarge', '大小'),
+      (403, 'AccessDenied', '已过期'),
+      (403, 'SignatureDoesNotMatch', '授权失败'),
+      (409, 'FileAlreadyExists', '冲突'),
+      (413, 'ConfidentialInfo', '大小'),
+      (429, 'Throttling', '频繁'),
+      (500, 'ConfidentialInfo', '暂时不可用'),
+      (503, 'SlowDown', '频繁'),
+    ]) {
+      final detail = status == 403 ? 'Policy expired.' : '';
+      final f = _Fixture()
+        ..uploadStatus = status
+        ..uploadBody =
+            '<?xml version="1.0"?>\n<Error><Code>$code</Code><Message>$detail $_key provider-private-data</Message><RequestId>requestSecret</RequestId></Error>';
+      await expectLater(
+        f.run(),
+        throwsA(
+          isA<ProcessingFailure>().having(
+            (e) => e.message,
+            'diagnostic',
+            allOf([
+              contains('HTTP $status'),
+              contains(reason),
+              contains('未提交转写任务'),
+              if (code != 'ConfidentialInfo') contains(code),
+              isNot(
+                anyOf(
+                  contains('ConfidentialInfo'),
+                  contains('provider-private-data'),
+                  contains(_key),
+                  contains('requestSecret'),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
+      expect(f.requests, hasLength(2));
+      expect(f.progress, isNot(contains(1)));
+    }
+  });
+
   test(
     'streams complete ADTS bytes without WAV wrapping or PCM reads',
     () async {
@@ -95,11 +209,7 @@ void main() {
       expect(f.headers, isEmpty);
       expect(f.receivedAac, orderedEquals(f.aac!.expand((b) => b)));
       expect(f.progress, [0, 0, 0.25, 1]);
-      final upload = f.requests.last as http.MultipartRequest;
-      expect(upload.files.single.length, 16000);
-      expect(upload.fields['x-oss-content-type'], 'audio/aac');
-      expect(upload.files.single.contentType.toString(), 'audio/aac');
-      expect(f.requestSize, f.contentLength);
+      _verifyWire(f, reference, 'aac', 16000);
     },
   );
 
@@ -114,24 +224,12 @@ void main() {
     expect(policy.url.path, '/api/v1/uploads');
     expect(policy.url.queryParameters, {
       'action': 'getPolicy',
-      'model': 'qwen-audio-3.1-asr-filetrans',
+      'model': 'qwen-audio-3.1-asr-flash-filetrans',
     });
     expect(policy.headers['Authorization'], 'Bearer $_key');
     expect(policy.followRedirects, isFalse);
-    final upload = f.requests.last as http.MultipartRequest;
-    expect(upload.url.toString(), _storage);
-    expect(upload.followRedirects, isFalse);
-    expect(upload.headers.containsKey('Authorization'), isFalse);
-    expect(upload.fields.toString(), isNot(contains(_key)));
-    expect(upload.fields['OSSAccessKeyId'], 'ossid');
-    expect(upload.fields['Signature'], 'sig');
-    expect(upload.fields['x-oss-object-acl'], 'private');
-    expect(upload.fields['x-oss-forbid-overwrite'], 'true');
-    expect(upload.fields['success_action_status'], '200');
-    expect(upload.files.single.field, 'file');
-    expect(upload.files.single.length, f.duration * 32 + 44);
-    expect(reference, 'oss://${upload.fields['key']}');
-    expect(reference, endsWith('.wav'));
+    expect(f.requests.last.url.toString(), _storage);
+    _verifyWire(f, reference, 'wav', f.duration * 32 + 44);
     expect(f.cursor, f.duration);
     expect(f.reads, 240);
     expect(f.pcmReadsBeforeConsumption, everyElement(1));

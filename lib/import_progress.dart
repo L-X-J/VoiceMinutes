@@ -14,11 +14,12 @@ class ImportProgress {
     this.cancelling = false,
     this.saving = false,
     this.shared = false,
+    this.encrypted = true,
   });
 
   final String stage;
   final int processedMs, totalMs, elapsedMs;
-  final bool background, cancelling, saving, shared;
+  final bool background, cancelling, saving, shared, encrypted;
   bool get started => stage.isNotEmpty;
   bool get canCancel => started && !cancelling && !saving;
   double? get fraction => saving
@@ -34,7 +35,7 @@ class ImportProgress {
   }
 
   String get detail {
-    if (saving) return '音频已加密，正在保存会议记录';
+    if (saving) return encrypted ? '音频已加密，正在保存会议记录' : '音频未加密，正在保存会议记录';
     if (cancelling) return '正在清理临时文件，原录音不会删除';
     if (!started) return shared ? '正在获取文件访问权限' : '请从系统文件选择器中选择音频';
     final duration = totalMs > 0
@@ -56,6 +57,7 @@ class ImportProgress {
       elapsedMs: elapsed,
       background: map['background'] == true,
       shared: shared,
+      encrypted: encrypted,
     );
   }
 }

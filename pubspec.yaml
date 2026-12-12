@@ -1,7 +1,7 @@
 name: voiceminutes
 description: 声笺 · 私人会议录音与智能纪要
 publish_to: none
-version: 1.0.1+3
+version: 1.0.2+4
 environment:
   sdk: ^3.14.0
 dependencies:

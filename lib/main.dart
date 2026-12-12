@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'audio_storage.dart';
 import 'detail.dart';
 import 'import_progress.dart';
 import 'updates.dart';
@@ -200,13 +201,14 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     sharedBusy = true;
     try {
       if ((await audio.invokeMethod<bool>('hasShare')) == true && mounted) {
-        if (await confirm(
+        final encrypted = await chooseSharedAudio(
           context,
-          '导入分享的录音？',
-          '文件将复制到声笺并加密保存。请确认已获得录音及处理授权。',
-          '导入',
-        )) {
-          await pick(shared: true);
+          encrypted: store.encryptAudio,
+          autoProcess: store.auto && store.key.isNotEmpty,
+        );
+        if (!mounted) return;
+        if (encrypted != null) {
+          await pick(shared: true, encrypted: encrypted);
         } else {
           await audio.invokeMethod('discardShare');
         }
@@ -229,13 +231,16 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(m)));
   }
 
-  Future<void> pick({bool shared = false}) async {
+  Future<void> pick({bool shared = false, bool? encrypted}) async {
     if (!Platform.isAndroid) {
       toast(context, '当前版本仅支持 Android 导入');
       return;
     }
     try {
-      final m = await store.import(shared: shared);
+      final m = await store.import(
+        shared: shared,
+        encrypted: encrypted ?? store.encryptAudio,
+      );
       if (m != null && mounted) {
         if (ModalRoute.of(context)?.isCurrent == true) {
           open(m, fresh: true);
@@ -259,18 +264,20 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     recorderOpen = true;
     try {
       if (store.recording == null) {
+        final encrypted = store.encryptAudio;
         if (!store.notice) {
           if (!await confirm(
             context,
             '开始前请告知参会人',
-            '请确认已获同意。录音会加密保存在本机，锁屏或切换应用后仍会继续。允许通知可在锁屏时控制录音。',
+            '请确认已获同意。${encrypted ? '录音会加密保存在本机。' : '录音将以明文保存在本机应用私有目录。'}'
+                '锁屏或切换应用后仍会继续录音。允许通知可在锁屏时控制录音。',
             '已获同意，开始录音',
           )) {
             return;
           }
           store.notice = true;
         }
-        await store.start();
+        await store.start(encrypted: encrypted);
       }
       if (!mounted || store.recording == null) return;
       final m = await Navigator.push<Meeting>(
@@ -617,6 +624,7 @@ class _CapturePanel extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final dark = c.brightness == Brightness.dark;
     final active = store.recording;
+    final disabled = store.busy || store.changingEncryption;
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
@@ -630,27 +638,31 @@ class _CapturePanel extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const SizedBox(height: 21),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                active == null ? Icons.lock_outline_rounded : Icons.circle,
-                size: 14,
-                color: active == null ? c.primary : const Color(0xffdb524c),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                active == null
-                    ? '录音在本机加密保存'
-                    : '${store.micState == 'paused' ? '已暂停' : '录音中'}  ${durationLabel(active.ms, full: true)}',
-                style: TextStyle(
-                  color: c.primary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 16, 0),
+            child: active == null
+                ? AudioEncryptionToggle(
+                    encrypted: store.encryptAudio,
+                    onChanged: disabled
+                        ? null
+                        : (value) => chooseAudioEncryption(context, value),
+                  )
+                : Wrap(
+                    spacing: 14,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '${store.micState == 'paused' ? '已暂停' : '录音中'}  ${durationLabel(active.ms, full: true)}',
+                        style: TextStyle(
+                          color: c.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      AudioStorageLabel(encrypted: active.audioEncrypted),
+                    ],
+                  ),
           ),
           Image.asset(
             'assets/branding/wave.png',
@@ -668,7 +680,7 @@ class _CapturePanel extends StatelessWidget {
                     backgroundColor: dark ? c.primary : const Color(0xff102d28),
                     minimumSize: const Size(0, 56),
                   ),
-                  onPressed: store.busy ? null : onRecord,
+                  onPressed: disabled ? null : onRecord,
                   icon: const Icon(Icons.mic_rounded, size: 24),
                   label: Text(
                     active == null ? '立即录音' : '返回录音',
@@ -681,7 +693,7 @@ class _CapturePanel extends StatelessWidget {
                 if (active == null) ...[
                   const SizedBox(height: 10),
                   FilledButton.icon(
-                    onPressed: store.busy
+                    onPressed: disabled
                         ? null
                         : store.running
                         ? () => toast(context, '请等待当前会议处理完成，或在会议详情暂停处理')
@@ -877,9 +889,14 @@ class ImportPanel extends StatelessWidget {
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
-            if (progress.canCancel) ...[
+            if (!progress.cancelling && !progress.saving) ...[
               const SizedBox(height: 12),
+              AudioStorageLabel(encrypted: progress.encrypted),
+            ],
+            if (progress.canCancel) ...[
+              const SizedBox(height: 6),
               Text(
+                '${progress.encrypted ? '导入需解码、转换格式并加密，长录音耗时更久。' : '关闭加密后仍需解码和转换格式，长录音耗时更久。'}\n'
                 '$status\n${store.auto && store.key.isNotEmpty ? '导入完成后将自动发送到百炼处理。' : '此步骤不会向百炼上传音频。'}',
                 style: TextStyle(
                   fontSize: 13,

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'audio_storage.dart';
 import 'models.dart';
 import 'store.dart';
 
@@ -174,6 +175,8 @@ class _RecorderState extends State<RecorderPage> {
                               fontSize: 13,
                             ),
                           ),
+                          const SizedBox(height: 8),
+                          AudioStorageLabel(encrypted: meeting.audioEncrypted),
                         ],
                       ),
                       const SizedBox(height: 16),

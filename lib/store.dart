@@ -56,12 +56,51 @@ String issue(Object e) => e is PlatformException
 String newId() =>
     base64UrlEncode(List.generate(18, (_) => Random.secure().nextInt(256)));
 
+Future<void> chooseAudioEncryption(BuildContext context, bool enabled) async {
+  if (store.changingEncryption || store.encryptAudio == enabled) return;
+  if (!enabled &&
+      !await confirm(
+        context,
+        '关闭本机录音加密？',
+        '今后录音和导入的音频将以明文保存在应用私有目录。能访问该目录的人可以读取音频。已有会议、文字、API Key 和加密备份不受影响。\n\n'
+            '关闭可省去加密耗时。长录音仍需解码、转为单声道并写入本机。你可以随时重新开启。',
+        '确认关闭',
+      )) {
+    return;
+  }
+  if (!context.mounted) return;
+  try {
+    await store.setAudioEncryption(enabled);
+  } catch (_) {
+    if (context.mounted) toast(context, '无法保存录音加密设置，已保留原设置');
+  }
+}
+
 class Store extends ChangeNotifier {
   late Vault db;
   late String root;
   String key = '', workspace = '';
   bool auto = false, notice = false, busy = false;
   bool autoUpdateCheck = true;
+  bool _encryptAudio = true;
+  bool get encryptAudio => _encryptAudio;
+  bool changingEncryption = false;
+  Future<void> setAudioEncryption(bool enabled) async {
+    if (changingEncryption || enabled == _encryptAudio) return;
+    final previous = _encryptAudio;
+    changingEncryption = true;
+    _encryptAudio = enabled;
+    try {
+      await save();
+    } catch (_) {
+      _encryptAudio = previous;
+      rethrow;
+    } finally {
+      changingEncryption = false;
+      notifyListeners();
+    }
+  }
+
   bool migratedAutomatic = false;
   String skippedRelease = '';
   String asrModel = ModelCatalog.defaultAsr,
@@ -101,6 +140,16 @@ class Store extends ChangeNotifier {
     final app = await getApplicationSupportDirectory();
     root = '${app.path}/audio';
     await Directory(root).create(recursive: true);
+    // No meeting ever points here. Clean unfinished imports (including
+    // unencrypted chunks) if Android killed the app during decoding.
+    final pendingImports = Directory('$root/.importing');
+    if (await pendingImports.exists()) {
+      try {
+        await pendingImports.delete(recursive: true);
+      } on FileSystemException {
+        // A transient cleanup error must not block access to the library.
+      }
+    }
     db = await Vault.open(app.path);
     final rows = await db.readAll();
     final options = rows.remove('_settings') ?? {};
@@ -108,6 +157,7 @@ class Store extends ChangeNotifier {
     workspace = options['workspace'] ?? '';
     auto = options['auto'] == true;
     autoUpdateCheck = options['autoUpdateCheck'] != false;
+    _encryptAudio = options['encryptAudio'] != false;
     skippedRelease = options['skippedRelease'] ?? '';
     final asr = options['asrModel'] as String?;
     final text = options['textModel'] as String?;
@@ -173,6 +223,7 @@ class Store extends ChangeNotifier {
         'theme': theme.name,
         'auto': auto,
         'autoUpdateCheck': autoUpdateCheck,
+        'encryptAudio': encryptAudio,
         'skippedRelease': skippedRelease,
         'asrModel': asrModel,
         'textModel': textModel,
@@ -212,19 +263,23 @@ class Store extends ChangeNotifier {
         'start': start,
         'end': end,
       }))!;
-  Meeting _fresh() {
+  Meeting _fresh(bool? encrypted) {
     final id = newId();
     return Meeting(
       id: id,
       title: '${DateFormat('M月d日 HH:mm').format(DateTime.now())} 会议',
       dir: '$root/$id',
+      audioEncrypted: encrypted ?? encryptAudio,
     );
   }
 
   Future<void> cancelImport() async {
     final current = importing;
     if (current == null || !current.canCancel) return;
-    const stopping = ImportProgress(cancelling: true);
+    final stopping = ImportProgress(
+      cancelling: true,
+      encrypted: current.encrypted,
+    );
     importing = stopping;
     notifyListeners();
     try {
@@ -238,12 +293,13 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<Meeting?> import({bool shared = false}) async {
-    if (busy || running || recording != null) return null;
+  Future<Meeting?> import({bool shared = false, bool? encrypted}) async {
+    if (busy || running || recording != null || changingEncryption) return null;
+    final m = _fresh(encrypted);
+    final pending = Directory('$root/.importing/${m.id}');
     busy = true;
-    importing = ImportProgress(shared: shared);
+    importing = ImportProgress(shared: shared, encrypted: m.audioEncrypted);
     notifyListeners();
-    final m = _fresh();
     final elapsed = Stopwatch();
     bool polling = false, finished = false;
     Future<void> poll() async {
@@ -276,17 +332,22 @@ class Store extends ChangeNotifier {
     try {
       final result = await audio.invokeMapMethod<String, dynamic>(
         shared ? 'importShare' : 'pick',
-        {'dir': m.dir, 'autoProcess': auto && key.isNotEmpty},
+        {
+          'dir': pending.path,
+          'autoProcess': auto && key.isNotEmpty,
+          'encrypted': m.audioEncrypted,
+        },
       );
       finished = true;
       if (result == null) return null;
-      importing = const ImportProgress(saving: true);
+      importing = ImportProgress(saving: true, encrypted: m.audioEncrypted);
       m.ms = result['ms'];
       m.title = (result['name'] as String).replaceFirst(
         RegExp(r'\.[^.]+$'),
         '',
       );
       if (m.title.trim().isEmpty) m.title = '导入的录音';
+      await pending.rename(m.dir);
       meetings.insert(0, m);
       try {
         await save();
@@ -301,6 +362,11 @@ class Store extends ChangeNotifier {
       finished = true;
       ticker.cancel();
       elapsed.stop();
+      try {
+        if (pending.existsSync()) await pending.delete(recursive: true);
+      } on FileSystemException {
+        // Also retried at initialization after a force stop.
+      }
       importing = null;
       busy = false;
       busyLabel = '';
@@ -345,15 +411,18 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> start() async {
-    if (busy || recording != null) return;
+  Future<void> start({bool? encrypted}) async {
+    if (busy || recording != null || changingEncryption) return;
     busy = true;
     busyLabel = '正在启动麦克风';
-    final m = _fresh()..status = 'recording';
+    final m = _fresh(encrypted)..status = 'recording';
     meetings.insert(0, m);
     try {
       await save();
-      await audio.invokeMethod('start', {'dir': m.dir});
+      await audio.invokeMethod('start', {
+        'dir': m.dir,
+        'encrypted': m.audioEncrypted,
+      });
       await syncMic();
     } catch (_) {
       if (recording == null) {
@@ -371,7 +440,7 @@ class Store extends ChangeNotifier {
   Future<Meeting?> stop() async {
     if (busy) return null;
     busy = true;
-    busyLabel = '正在加密保存录音';
+    busyLabel = recording!.audioEncrypted ? '正在加密保存录音' : '正在保存本机录音';
     notifyListeners();
     try {
       final state = await audio.invokeMapMethod<String, dynamic>('stop');
@@ -607,7 +676,12 @@ class Store extends ChangeNotifier {
         if (data['version'] != 1) throw const FormatException('不支持此备份');
         final imported = <Meeting>[];
         for (final j in data['meetings']) {
-          final m = Meeting.fromJson(j, root);
+          // Native backup restore always creates an encrypted vault, even
+          // when the original audio was stored without app-level encryption.
+          final m = Meeting.fromJson({
+            ...j as Map<String, dynamic>,
+            'audioEncrypted': true,
+          }, root);
           if (meetings.any((e) => e.id == m.id) ||
               imported.any((e) => e.id == m.id)) {
             continue;

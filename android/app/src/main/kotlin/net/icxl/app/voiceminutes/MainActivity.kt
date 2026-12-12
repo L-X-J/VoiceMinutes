@@ -242,7 +242,7 @@ class MainActivity : FlutterActivity() {
                 var completed = false
                 try {
                     val dir = AudioVault.dir(applicationContext, call.argument("dir"))
-                    val data = AudioImport.decode(applicationContext, uri, dir, job)
+                    val data = AudioImport.decode(applicationContext, uri, dir, job, call.argument<Boolean>("encrypted") != false)
                     completed = true
                     data
                 } catch (e: Exception) {
@@ -257,7 +257,8 @@ class MainActivity : FlutterActivity() {
     private fun startMic(call: MethodCall, result: MethodChannel.Result) {
         execute(result) {
             player.stop()
-            Mic.begin(applicationContext, AudioVault.dir(applicationContext, call.argument("dir")))
+            Mic.begin(applicationContext, AudioVault.dir(applicationContext, call.argument("dir")),
+                call.argument<Boolean>("encrypted") != false)
             null
         }
     }

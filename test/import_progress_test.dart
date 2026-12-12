@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -99,10 +100,15 @@ void main() {
     },
   );
   test('shared import commits encrypted-store metadata and requests background handover for auto mode', () async {
+    final testRoot = await Directory.systemTemp.createTemp('vm_import_test');
+    addTearDown(() => testRoot.delete(recursive: true));
+    local.root = testRoot.path;
     local.auto = true;
     local.key = 'unit-test-only';
     mock.setMockMethodCallHandler(audio, (call) async {
       expect(call.method, 'importShare');
+      expect(call.arguments['encrypted'], true);
+      await Directory(call.arguments['dir']).create(recursive: true);
       expect(call.arguments['autoProcess'], isTrue);
       return {'name': '周会.M4A', 'ms': 10000};
     });

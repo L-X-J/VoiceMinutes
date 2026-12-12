@@ -114,7 +114,8 @@ internal object Backups {
                     val dir = File(root, id)
                     if (!dir.mkdir()) throw AudioProblem("目标目录已有同名会议，请在空白目录恢复")
                     created.add(dir)
-                    val vault = AudioVault.create(dir)
+                    // A restored meeting always starts protected on the new device.
+                    val vault = AudioVault.create(dir, encrypted = true, importing = true)
                     var offset = 0L
                     while (offset < ms) {
                         val len = minOf(ms - offset, 2000)

@@ -664,12 +664,40 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Text(
-                      '${date.month} 月 ${date.day} 日  ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurfaceVariant,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${date.month}月${date.day}日 ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          m.audioEncrypted
+                              ? Icons.lock_outline_rounded
+                              : Icons.lock_open_rounded,
+                          size: 12,
+                          color: m.audioEncrypted
+                              ? cs.primary
+                              : cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          m.audioEncrypted ? '已加密' : '未加密',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: m.audioEncrypted
+                                ? cs.primary
+                                : cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -774,7 +802,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     ? Icons.graphic_eq_rounded
                     : failed
                     ? Icons.info_outline_rounded
-                    : Icons.lock_outline_rounded,
+                    : m.audioEncrypted
+                    ? Icons.lock_outline_rounded
+                    : Icons.lock_open_rounded,
                 size: 21,
                 color: _teal(context),
               ),

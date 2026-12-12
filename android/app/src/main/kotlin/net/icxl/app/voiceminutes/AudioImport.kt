@@ -10,10 +10,11 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 internal object AudioImport {
-    fun decode(context: Context, uri: Uri, dir: File, job: ProcessingJob): Map<String, Any> {
+    fun decode(
+        context: Context, uri: Uri, dir: File, job: ProcessingJob, encrypted: Boolean = true
+    ): Map<String, Any> {
         job.checkActive()
         job.stage = "正在读取音频"
         val name = runCatching {
@@ -38,12 +39,13 @@ internal object AudioImport {
             val format = ex.getTrackFormat(id)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: throw AudioProblem("无法读取录音格式")
             job.totalMs = runCatching { format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L) / 1000 }.getOrDefault(0L)
-            job.stage = "解码并加密保存"
+            val action = if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) "转换" else "解码"
+            job.stage = if (encrypted) "${action}并加密保存" else "${action}并保存到本机"
             ex.selectTrack(id)
-            val vault = AudioVault.create(dir)
+            val vault = AudioVault.create(dir, encrypted = encrypted, importing = true)
             owned = true
-            val sink = MonoSink(vault)
             if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
+                val pcm = converter(format, vault, job)
                 val buf = ByteBuffer.allocateDirect(1024 * 1024)
                 while (true) {
                     job.checkActive()
@@ -52,23 +54,23 @@ internal object AudioImport {
                     if (n < 0) break
                     buf.position(0)
                     buf.limit(n)
-                    convert(buf, format, sink)
+                    pcm.consume(buf)
                     job.processedMs = vault.ms
                     if (!ex.advance()) break
                 }
+                pcm.finish()
             } else {
                 val codec = MediaCodec.createDecoderByType(mime)
                 try {
                     codec.configure(format, null, null, 0)
                     codec.start()
-                    transcode(ex, codec, sink, vault, job)
+                    transcode(ex, codec, vault, job)
                 } finally {
                     codec.release()
                 }
             }
             job.checkActive()
             job.stage = "正在完成导入"
-            sink.drain()
             val ms = vault.ms
             if (ms == 0L) throw AudioProblem("录音为空，无法导入")
             job.processedMs = ms
@@ -88,75 +90,91 @@ internal object AudioImport {
         }
     }
 
-    private fun transcode(ex: MediaExtractor, codec: MediaCodec, sink: MonoSink, vault: AudioVault, job: ProcessingJob) {
+    private fun transcode(ex: MediaExtractor, codec: MediaCodec, vault: AudioVault, job: ProcessingJob) {
         val info = MediaCodec.BufferInfo()
+        var exhausted = false
         var eos = false
-        var decodedFormat: MediaFormat? = null
+        var pcm: ImportPcm? = null
         var last = SystemClock.elapsedRealtime()
         while (true) {
             job.checkActive()
-            if (SystemClock.elapsedRealtime() - last > 20000) throw AudioProblem("读取音频超时，请检查文件内容")
-            if (!eos) {
-                val i = codec.dequeueInputBuffer(1000)
-                if (i >= 0) {
-                    val input = codec.getInputBuffer(i)!!
+            if (SystemClock.elapsedRealtime() - last > 20_000L) {
+                throw AudioProblem("读取音频超时，请检查文件内容")
+            }
+
+            // Fill a bounded batch without waiting on a full input queue.
+            // Output must be released before a backpressured decoder can proceed.
+            var fed = 0
+            while (!eos && fed < 8) {
+                val index = codec.dequeueInputBuffer(0)
+                if (index < 0) break
+                job.checkActive()
+                val count = if (exhausted) -1 else {
+                    val input = checkNotNull(codec.getInputBuffer(index))
                     input.clear()
-                    val count = ex.readSampleData(input, 0)
-                    if (count < 0) {
-                        codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        eos = true
-                    } else {
-                        codec.queueInputBuffer(i, 0, count, ex.sampleTime, 0)
-                        ex.advance()
+                    ex.readSampleData(input, 0)
+                }
+                if (count < 0) {
+                    codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    eos = true
+                } else {
+                    codec.queueInputBuffer(index, 0, count, ex.sampleTime, 0)
+                    exhausted = !ex.advance()
+                }
+                fed++
+            }
+
+            // Drain every ready frame. Block on the first output only if no
+            // more input can be fed, including while waiting for decoder EOS.
+            var waitUs = when {
+                eos -> 5_000L
+                fed == 0 -> 1_000L
+                else -> 0L
+            }
+            for (attempt in 0 until 16) {
+                job.checkActive()
+                val index = codec.dequeueOutputBuffer(info, waitUs)
+                waitUs = 0L
+                if (index == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    pcm = converter(codec.outputFormat, vault, job, pcm)
+                    continue
+                }
+                if (index < 0) continue
+                try {
+                    if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                        val output = checkNotNull(codec.getOutputBuffer(index))
+                        output.limit(info.offset + info.size)
+                        output.position(info.offset)
+                        val converter = pcm ?: converter(codec.outputFormat, vault, job).also { pcm = it }
+                        converter.consume(output)
+                        job.processedMs = vault.ms
                     }
+                } finally {
+                    codec.releaseOutputBuffer(index, false)
+                }
+                last = SystemClock.elapsedRealtime()
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                    pcm?.finish()
+                    return
                 }
             }
-            val o = codec.dequeueOutputBuffer(info, if (eos) 5000 else 1000)
-            if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) decodedFormat = codec.outputFormat
-            if (o < 0) continue
-            last = SystemClock.elapsedRealtime()
-            try {
-                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                    val output = codec.getOutputBuffer(o)!!
-                    output.position(info.offset)
-                    output.limit(info.offset + info.size)
-                    convert(output, decodedFormat ?: codec.outputFormat, sink)
-                    job.processedMs = vault.ms
-                }
-            } finally {
-                codec.releaseOutputBuffer(o, false)
-            }
-            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
     }
 
-    private fun convert(input: ByteBuffer, format: MediaFormat, sink: MonoSink) {
+    private fun converter(
+        format: MediaFormat,
+        vault: AudioVault,
+        job: ProcessingJob,
+        previous: ImportPcm? = null,
+    ): ImportPcm {
         val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        if (rate !in 4000..384000 || channels !in 1..32) throw AudioProblem("录音采样率或声道数不受支持")
         val encoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING))
             format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
-        val size = when (encoding) {
-            AudioFormat.ENCODING_PCM_16BIT -> 2
-            AudioFormat.ENCODING_PCM_8BIT -> 1
-            AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
-            AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 4
-            else -> throw AudioProblem("不支持这种音频编码")
-        }
-        input.order(ByteOrder.LITTLE_ENDIAN)
-        val bytesPerFrame = channels * size
-        while (input.remaining() >= bytesPerFrame) {
-            var sum = 0
-            repeat(channels) {
-                sum += when (encoding) {
-                    AudioFormat.ENCODING_PCM_FLOAT -> (32767 * input.float.coerceIn(-1f, 1f)).toInt()
-                    AudioFormat.ENCODING_PCM_8BIT -> ((input.get().toInt() and 255) - 128) shl 8
-                    AudioFormat.ENCODING_PCM_24BIT_PACKED -> { input.get(); input.short.toInt() }
-                    AudioFormat.ENCODING_PCM_32BIT -> input.int shr 16
-                    else -> input.short.toInt()
-                }
-            }
-            sink.sample(sum / channels, rate)
-        }
+        if (previous != null && previous.rate == rate && previous.channels == channels &&
+            previous.encoding == encoding) return previous
+        previous?.finish()
+        return ImportPcm(vault, rate, channels, encoding, job::checkActive)
     }
 }
