@@ -1,6 +1,7 @@
 // Run explicitly with: flutter test --no-pub tool/preview_test.dart
 // These previews render the production widgets. They do not exercise the
 // microphone, secure storage or a cloud service.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
@@ -12,10 +13,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:voiceminutes/audio_storage.dart';
 import 'package:voiceminutes/import_progress.dart';
 import 'package:voiceminutes/main.dart' show LibraryPage, appTheme;
+import 'package:voiceminutes/minute_editor.dart';
 import 'package:voiceminutes/models.dart';
+import 'package:voiceminutes/onboarding.dart';
 import 'package:voiceminutes/recorder.dart';
+import 'package:voiceminutes/revision.dart';
 import 'package:voiceminutes/settings.dart';
 import 'package:voiceminutes/store.dart';
+
+// The review dialog gets synthetic silent PCM. Nothing is read or saved to disk.
+class _SilentClip extends Store {
+  @override
+  Future<Uint8List> read(Meeting m, int start, int end) async =>
+      Uint8List((end - start) * 32);
+
+  @override
+  Future<void> save() async {}
+}
 
 Meeting _example() {
   final m =
@@ -165,6 +179,33 @@ void main() {
       });
     }
 
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> back() async {
+      navigation.currentState!.pop();
+      await tester.pumpAndSettle();
+    }
+
+    // Let the entire form fit in a single tall portrait capture, including
+    // the price assumptions, automatic processing warnings and footer.
+    Future<void> fitPage(Finder anchor) async {
+      final position = Scrollable.of(tester.element(anchor)).position;
+      // A lazy ListView refines its height estimate as rows become visible.
+      for (var pass = 0; pass < 4 && position.maxScrollExtent >= 1; pass++) {
+        final size = tester.view.physicalSize;
+        final extra = (position.maxScrollExtent * tester.view.devicePixelRatio)
+            .ceil();
+        tester.view.physicalSize = Size(size.width, size.height + extra);
+        await tester.pumpAndSettle();
+      }
+      expect(position.maxScrollExtent, lessThan(1));
+    }
+
     // Standalone AppBar text styles have no family set on Android, where
     // the OS normally supplies the fallback. Use Noto in the headless test.
     final base = appTheme(Brightness.light);
@@ -200,18 +241,16 @@ void main() {
           const AssetImage('assets/branding/wave.png'),
           navigation.currentContext!,
         ),
-        precacheImage(
-          const ResizeImage(
-            AssetImage('assets/branding/icon-rounded.png'),
-            width: 144,
+        for (final width in [136, 144, 152])
+          precacheImage(
+            ResizeImage(
+              const AssetImage('assets/branding/icon-rounded.png'),
+              width: width,
+            ),
+            navigation.currentContext!,
           ),
-          navigation.currentContext!,
-        ),
         precacheImage(
-          const ResizeImage(
-            AssetImage('assets/branding/icon-rounded.png'),
-            width: 152,
-          ),
+          const ResizeImage(AssetImage('assets/branding/wave.png'), width: 600),
           navigation.currentContext!,
         ),
       ]).timeout(const Duration(seconds: 5));
@@ -219,6 +258,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('本机录音加密'), findsOneWidget);
     await snap('home');
+    navigation.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (context) =>
+            OnboardingPage(onFinish: () => Navigator.pop(context)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('下一步'), findsOneWidget);
+    await snap('onboarding');
+    await tap(find.text('跳过'));
+
     // Show an explicit one-off opt-out, without changing the default.
     final shared = chooseSharedAudio(
       tester.element(find.byType(LibraryPage)),
@@ -234,6 +284,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(await shared, isNull);
     expect(store.encryptAudio, isTrue);
+
+    final clip = Meeting(
+      id: 'quiet',
+      dir: 'synthetic',
+      title: '9月16日 14:00 会议',
+      ms: 32000,
+    )..pendingReview = true;
+    final library = _SilentClip()..meetings.add(clip);
+    addTearDown(library.dispose);
+    final decision = reviewRecording(
+      tester.element(find.byType(LibraryPage)),
+      clip,
+      library: library,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('未检测到明显人声'), findsOneWidget);
+    await snap('review');
+    await tap(find.text('保存到会议库'));
+    expect(await decision, isTrue);
 
     // Simulate the native decoder's progress without touching a local file.
     store.busy = true;
@@ -255,23 +324,96 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(m.title));
     await tester.pumpAndSettle();
+    await fitPage(find.text('会议摘要'));
     await snap('minutes');
+    tester.view.physicalSize = const Size(780, 1688);
+    await tester.pumpAndSettle();
+    final detail = tester.element(find.byTooltip('导出与分享'));
+    showMinuteEditor(detail, m, 'actions', entry: m.minutes['actions'].first);
+    await tester.pumpAndSettle();
+    expect(find.text('编辑待办事项'), findsOneWidget);
+    await snap('edit');
+    await back();
+
+    // The response is a fixed fixture. It is previewed, never applied.
+    navigation.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => RevisionPage(
+          meeting: m,
+          respond: (_) async => jsonEncode({
+            'answer': '已在草稿中补上拍摄地点和雨天方案，两个待办的负责人和期限保持不变。',
+            'changes': [
+              {
+                'op': 'edit',
+                'section': 'summary',
+                'index': 0,
+                'text': '新品发布会的开场演示定在滨江公园拍摄，雨天改到室内。团队将分别跟进分镜和场地预约。',
+                'ownerId': '',
+                'dueText': '',
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '请在摘要里写清具体拍摄地点，保留雨天备选方案。');
+    await tap(find.byTooltip('发送'));
+    await tap(find.text('同意并发送'));
+    expect(find.byTooltip('撤销上轮'), findsOneWidget);
+    await snap('revision');
+    await back();
+
+    await tap(find.byTooltip('导出与分享'));
+    await tap(find.text('全部取消'));
+    for (final option in [
+      '会议摘要',
+      '会议决议',
+      '待办事项',
+      '会议名称',
+      '时间与时长',
+      '发言人姓名',
+      '原音时间点',
+    ]) {
+      await tap(find.text(option));
+    }
+    await snap('export-options');
+    await tap(find.text('预览文件'));
+    expect(find.text('${m.title}.pdf'), findsOneWidget);
+    expect(find.text('逐字稿'), findsNothing);
+    await snap('export-preview');
+    await back();
+    await back();
+
     await tester.tap(find.text('逐字稿'));
     await tester.pumpAndSettle();
+    await fitPage(find.byTooltip('编辑发言').first);
     await snap('transcript');
+    tester.view.physicalSize = const Size(780, 1688);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('发言人'));
     await tester.pumpAndSettle();
+    await fitPage(find.byTooltip('设置姓名').first);
     await snap('speakers');
+    tester.view.physicalSize = const Size(780, 1688);
+    await tester.pumpAndSettle();
     navigation.currentState!.pop();
     await tester.pumpAndSettle();
     store.autoUpdateCheck = true;
-    // Give the update controls and price assumptions room on a taller display.
-    tester.view.physicalSize = const Size(780, 2000);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('设置'));
-    await tester.pumpAndSettle();
+    await tap(find.byTooltip('设置'));
+    final version = File('pubspec.yaml')
+        .readAsLinesSync()
+        .firstWhere((line) => line.startsWith('version:'))
+        .split(':')
+        .last
+        .trim()
+        .split('+')
+        .first;
+    expect(find.text('VoiceMinutes   ·   v$version'), findsOneWidget);
+    await fitPage(find.text('模型与费用'));
     await snap('settings');
-    tester.view.physicalSize = const Size(780, 1840);
+    tester.view.physicalSize = const Size(780, 1688);
+    await tester.pumpAndSettle();
     // The model picker uses the bundled catalog without an account.
     store.key = '';
     await tester.tap(find.text('模型与费用'));
@@ -279,13 +421,28 @@ void main() {
     expect(find.text('推荐 · 原生区分发言人'), findsOneWidget);
     expect(find.textContaining('文件转写 · 整段最长 2 小时'), findsOneWidget);
     expect(find.textContaining('录音整段提交一次，不会切分'), findsOneWidget);
+    await fitPage(find.text('语音转写（ASR）'));
+    expect(find.text('纪要服务与思考强度').hitTestable(), findsOneWidget);
     await snap('models');
+    await tap(find.text('纪要服务与思考强度'));
     tester.view.physicalSize = const Size(780, 1688);
-    navigation.currentState!.pop();
+    await tester.pumpAndSettle();
+    await tap(find.text('DeepSeek 官方'));
+    await fitPage(find.text('文字服务'));
+    await snap('text-service');
+    await tap(find.text('自定义 OpenAI 兼容接口'));
+    await fitPage(find.text('文字服务'));
+    await snap('custom-service');
+    await back();
+    await back();
+    tester.view.physicalSize = const Size(780, 1688);
     await tester.pumpAndSettle();
     navigation.currentState!.pushNamed('/key');
     await tester.pumpAndSettle();
+    await fitPage(find.text('连接你的百炼账号'));
     await snap('key');
+    tester.view.physicalSize = const Size(780, 1688);
+    await tester.pumpAndSettle();
     final rec =
         Meeting(
             id: 'record',

@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1188" width="840" height="1188" role="img" aria-labelledby="title desc">
+<title id="title">修订时发出什么，何时保存？</title>
+<desc id="desc">可手动修改或通过对话修订纪要，先看改动再确认保存。导出只包含选中内容，本机会议不变。</desc>
+<g font-family="'Noto Sans CJK SC','Source Han Sans SC','PingFang SC','Microsoft YaHei','WenQuanYi Micro Hei',Arial,sans-serif">
+<rect x="0" y="0" width="840" height="1188" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<g transform="translate(44 30) scale(.38)"><g transform="translate(54.6 54.8) rotate(-9) scale(1.78) translate(-54 -54)">
+    <path fill="#007E72" fill-rule="evenodd" d="M40 29 H68 A8 8 0 0 1 76 37 V55 Q76 58 73 58 H68 Q58.5 58 58.5 68 V76 Q58.5 79 55.5 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z M62 77 V69 Q62 61.5 69 61.5 H75 Z M37.75 51.5 a2.25 2.25 0 1 1 4.5 0 V55.5 a2.25 2.25 0 1 1 -4.5 0 Z M44.75 46.5 a2.25 2.25 0 1 1 4.5 0 V60.5 a2.25 2.25 0 1 1 -4.5 0 Z M51.75 40.5 a2.25 2.25 0 1 1 4.5 0 V66.5 a2.25 2.25 0 1 1 -4.5 0 Z M58.75 44.5 a2.25 2.25 0 1 1 4.5 0 V56.5 a2.25 2.25 0 1 1 -4.5 0 Z M65.75 49.5 a2.25 2.25 0 1 1 4.5 0 V53.5 a2.25 2.25 0 1 1 -4.5 0 Z"/>
+  </g></g>
+<text x="96" y="59" text-anchor="start" fill="#142E30" font-size="22" font-weight="700" letter-spacing="0">声笺</text>
+<text x="151" y="59" text-anchor="start" fill="#00776B" font-size="18" font-weight="700" letter-spacing="0">VoiceMinutes</text>
+<text x="792" y="58" text-anchor="end" fill="#00776B" font-size="17" font-weight="700" letter-spacing="0">时序图   /   修订和导出</text>
+<path d="M48 87 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4" fill="none"/>
+<text x="47" y="151" text-anchor="start" fill="#142E30" font-size="38" font-weight="700" letter-spacing="0">修订时发出什么，何时保存？</text>
+<text x="49" y="191" text-anchor="start" fill="#4F6669" font-size="19" font-weight="400" letter-spacing="0">手动编辑可以离线完成。只有对话修订会调用所选的文字服务。</text>
+<path d="M48 1125 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.3" fill="none"/>
+<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.5  ·  构建 7</text>
+<rect x="332" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="358" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="384" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="410" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="436" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="462" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
+<rect x="488" y="1148" width="20" height="6" rx="3" fill="#00776B" stroke="none" stroke-width="1.5"/>
+<text x="792" y="1160" text-anchor="end" fill="#142E30" font-size="17" font-weight="700" letter-spacing="0">07   /   07</text>
+<rect x="48" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="128" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">用户</text>
+<text x="128" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">选择操作</text>
+<path d="M128 298 V940" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="243" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="323" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">声笺</text>
+<text x="323" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">本机会议库</text>
+<path d="M323 298 V940" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="438" y="222" width="160" height="76" rx="11" fill="#EBF2FB" stroke="none" stroke-width="1.5"/>
+<text x="518" y="254" text-anchor="middle" fill="#275A96" font-size="20" font-weight="700" letter-spacing="0">文字服务</text>
+<text x="518" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">所选纪要模型</text>
+<path d="M518 298 V940" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="632" y="222" width="160" height="76" rx="11" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="712" y="254" text-anchor="middle" fill="#00776B" font-size="20" font-weight="700" letter-spacing="0">系统分享</text>
+<text x="712" y="280" text-anchor="middle" fill="#4F6669" font-size="15" font-weight="500" letter-spacing="0">选择去向</text>
+<path d="M712 298 V940" stroke="#ADC6C7" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" fill="none" stroke-dasharray="6 6"/>
+<rect x="48" y="319" width="744" height="139" rx="10" fill="none" stroke="#CDDCD9" stroke-width="1.5"/>
+<rect x="48" y="319" width="86" height="32" rx="6" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="91" y="341" text-anchor="middle" fill="#00776B" font-size="15" font-weight="700" letter-spacing="0">手动</text>
+<rect x="142" y="321" width="635" height="30" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="152" y="342" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">点铅笔编辑或删除，也可以直接增加条目。</text>
+<path d="M128,391 L323,391" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M314.2,386.2 L323,391 L314.2,395.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="162.5" y="359" width="126" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="381" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">编辑后确认保存</text>
+<path d="M323,436 L128,436" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M136.8,440.8 L128,436 L136.8,431.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="170.5" y="404" width="110" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="426" text-anchor="middle" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">更新本机纪要</text>
+<rect x="48" y="475" width="744" height="277" rx="10" fill="none" stroke="#CDDCD9" stroke-width="1.5"/>
+<rect x="48" y="475" width="86" height="32" rx="6" fill="#EBF2FB" stroke="none" stroke-width="1.5"/>
+<text x="91" y="497" text-anchor="middle" fill="#275A96" font-size="15" font-weight="700" letter-spacing="0">对话</text>
+<rect x="142" y="477" width="635" height="30" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="152" y="498" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">可继续补充要求或撤销上一轮。历史对话不写入会议。</text>
+<path d="M128,546 L323,546" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M314.2,541.2 L323,546 L314.2,550.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="162.5" y="514" width="126" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="536" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">输入要求并授权</text>
+<path d="M323,591 L518,591" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M509.2,586.2 L518,591 L509.2,595.8" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="357.5" y="559" width="126" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="581" text-anchor="middle" fill="#275A96" font-size="16" font-weight="500" letter-spacing="0">纪要和近期对话</text>
+<path d="M518,635 L323,635" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M331.8,639.8 L323,635 L331.8,630.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="357.5" y="603" width="126" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="420.5" y="625" text-anchor="middle" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">答复及改动清单</text>
+<path d="M323,680 L128,680" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M136.8,684.8 L128,680 L136.8,675.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="162.5" y="648" width="126" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="670" text-anchor="middle" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">校验并预览差异</text>
+<path d="M128,725 L323,725" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M314.2,720.2 L323,725 L314.2,729.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="162.5" y="693" width="126" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="715" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">确认后应用修订</text>
+<rect x="48" y="770" width="744" height="180" rx="10" fill="none" stroke="#CDDCD9" stroke-width="1.5"/>
+<rect x="48" y="770" width="86" height="32" rx="6" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
+<text x="91" y="792" text-anchor="middle" fill="#00776B" font-size="15" font-weight="700" letter-spacing="0">导出</text>
+<rect x="142" y="772" width="635" height="30" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="152" y="793" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">未勾选的内容留在本机会议中。</text>
+<path d="M128,841 L323,841" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M314.2,836.2 L323,841 L314.2,845.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="162.5" y="809" width="126" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="831" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">选择格式和内容</text>
+<path d="M323,883 L128,883" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke-dasharray="6 6"/>
+<path d="M136.8,887.8 L128,883 L136.8,878.2" stroke="#4F6669" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="170.5" y="851" width="110" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="225.5" y="873" text-anchor="middle" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">展示导出预览</text>
+<path d="M323,925 L712,925" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M703.2,920.2 L712,925 L703.2,929.8" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<rect x="406.5" y="893" width="222" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="517.5" y="915" text-anchor="middle" fill="#00776B" font-size="16" font-weight="500" letter-spacing="0">点「导出并分享」后交给系统</text>
+<rect x="48" y="971" width="744" height="128" rx="14" fill="#FFF0DF" stroke="none" stroke-width="1.5"/>
+<rect x="48" y="989" width="5" height="92" rx="2.5" fill="#9A4C10" stroke="none" stroke-width="1.5"/>
+<text x="72" y="1007" text-anchor="start" fill="#9A4C10" font-size="21" font-weight="700" letter-spacing="0">分享之前请核对正文和接收人</text>
+<text x="72" y="1040" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">对话修订不发送录音和逐字稿。正文仍可能含有姓名。</text>
+<text x="72" y="1069" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">导出文件是明文。隐藏姓名标签不会自动改写发言或纪要中的姓名。</text>
+</g>
+</svg>

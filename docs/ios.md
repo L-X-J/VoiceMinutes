@@ -1,0 +1,39 @@
+# 声笺 iOS 构建与验收
+
+工程支持 iOS 15 及以上的 iPhone 和 iPad。Runner 的 Bundle ID 为 `net.icxl.app.voiceminutes`。版本号和构建号取自 `pubspec.yaml`，Debug、Profile、Release 均使用自动签名。仓库不保存开发者团队编号、证书或描述文件。
+
+## 在 macOS 上编译
+
+使用 Flutter 3.50.3 stable、Xcode 26 和随附的 iOS SDK。首次使用 Xcode 时完成许可确认和 iOS Simulator 运行时安装。以下命令从仓库根目录执行。
+
+```sh
+flutter doctor -v
+flutter pub get --enforce-lockfile
+flutter build ios --debug --simulator --no-codesign --no-pub
+open ios/Runner.xcworkspace
+```
+
+Flutter 通过 Swift Package Manager 生成 iOS 插件依赖。使用 Runner 方案，避免手动编辑 `Flutter/ephemeral` 或 `GeneratedPluginRegistrant`。GitHub Actions 的 iOS 工作流检查模拟器编译、应用标识和隐私清单。模拟器产物无法安装到 iPhone。
+
+在 Xcode 中选择模拟器，执行 **Product → Test**。RunnerTests 包含跨分块读取、异常退出后可恢复的时长、篡改检测、立体声重采样、JVM 备份样本、错误口令和恢复后强制加密测试。若只需检查真机架构编译，可运行 `flutter build ios --release --no-codesign`。
+
+## 真机与发布
+
+1. 在 Xcode 的 **Runner → Signing & Capabilities** 中选择有权签名此 Bundle ID 的 Apple Developer 团队。保留自动签名、应用专用钥匙串访问组和 Background Modes 中的 Audio 选项。
+2. 在设备上启用开发者模式，选择已连接的设备并运行。要发布时，确认构建号递增，使用 **Product → Archive** 或 `flutter build ipa --release`，在 Organizer 中验证签名、描述文件与隐私报告。
+3. 按实际启用的云端服务核对 App Store Connect 隐私说明。只有用户确认或开启自动处理后，音频或文字才会发送至相应服务。自定义局域网 HTTPS 纪要服务可能请求本地网络权限。工程保留系统默认的网络传输安全要求。
+4. 应用使用 AES-GCM、PBKDF2 和 Dart 加密库。由发行者按发行地区核对加密出口合规信息，工程未预填豁免结论。
+
+## 端上验收
+
+| 操作 | 预期 |
+| --- | --- |
+| 首次录音分别拒绝、允许麦克风权限 | 拒绝后返回提示，允许后出现计时和波形。 |
+| 锁屏、切换应用、接听电话、断开耳机 | 录音可在锁屏和切换应用后继续。系统中断或原设备断开时暂停，回到应用确认后再继续。 |
+| 录音数秒后强制退出并重开 | 找回已落盘的两秒分块。最后尚未写入的不足两秒内容可能丢失。 |
+| 选择本地或 iCloud 音频，通过“打开方式”传入录音，取消一次导入 | 打开外部文件先确认授权。原文件保持不变，取消后会议库无残留条目。 |
+| 切换新录音加密，导入 WAV、M4A 和 MP3，拖动进度并切换倍速 | 加密标记与实际存储一致。导入由系统解码器支持，回听按原始时间轴定位。 |
+| 在两台设备间交换 `.vmb` 备份，另试错误密码和截断文件 | 恢复的音频重新加密，损坏文件不覆盖原会议。应用会请求系统将会议库排除在自动备份之外，换机前应主动创建密码备份。 |
+| 发起较长的导入、转写或纪要任务 | 保持应用在前台。iOS 未使用 Android 的后台处理服务或 AAC 压缩上传，云端转写使用 WAV。 |
+
+钥匙串项目可能在卸载应用后保留。转让设备前，请在应用内移除已保存的 API Key，并按 Apple 的设备移交流程抹除数据。签名、硬件录音、长时间锁屏和实际云服务调用需分别验收。
