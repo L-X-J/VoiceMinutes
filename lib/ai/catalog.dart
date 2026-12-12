@@ -47,6 +47,8 @@ class ModelCatalog {
     'qwen3.7-max': _Rate(12, 36),
     'qwen3.8-max': _Rate(12, 36),
     'qwen4-max': _Rate(10, 30),
+    'deepseek-v4.1-flash': _Rate(2, 8),
+    'deepseek-v4-pro': _Rate(12, 24),
   };
   // No credentials or model descriptions are cached. Replace the whole
   // price set only when every page has been read and checked.

@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'ai/catalog.dart';
+import 'ai/text_endpoint.dart';
 import 'import_progress.dart';
 import 'models.dart';
 import 'pipeline.dart';
@@ -147,6 +148,29 @@ class Store extends ChangeNotifier {
   String key = '', workspace = '';
   bool auto = false, notice = false, busy = false;
   bool autoUpdateCheck = true;
+  bool onboarded = true;
+  TextEndpoint? _configuredText;
+  String textKey = '';
+  TextEndpoint get textEndpoint =>
+      _configuredText ?? TextEndpoint(model: textModel);
+  bool get externalText => textEndpoint.provider != TextProvider.bailian;
+  bool get canWriteMinutes => (externalText ? textKey : key).isNotEmpty;
+  bool get automaticReady => auto && key.isNotEmpty && canWriteMinutes;
+  String get textDestination => externalText
+      ? '${textEndpoint.provider.label}（${textEndpoint.uri!.authority}）'
+      : '阿里云百炼';
+  Future<void> finishWelcome() async {
+    if (onboarded) return;
+    onboarded = true;
+    try {
+      await save();
+    } catch (_) {
+      onboarded = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   bool _compressLongAudio = true;
   bool get compressLongAudio => _compressLongAudio;
   bool changingUpload = false;
@@ -194,19 +218,79 @@ class Store extends ChangeNotifier {
   bool backgroundProcessing = false;
   bool _endingCloud = false;
 
-  Future<void> setModels(String asr, String text) async {
-    if (running || busy) throw Exception('请等待当前任务结束再更换模型');
-    if (!ModelCatalog.isAsr(asr) || !ModelCatalog.isText(text)) {
-      throw Exception('所选模型不支持当前转写或纪要流程');
+  /// Only keep a credential for the selected external service. It is bound
+  /// to the exact URL, in a separate secure slot outside meeting backups.
+  static const _externalSlot = 'minutes_endpoint_v1';
+  String _binding(TextEndpoint endpoint) =>
+      '${endpoint.provider.name}:${endpoint.uri}';
+
+  Future<void> _writeSecret(TextEndpoint endpoint, String secret) async {
+    if (endpoint.provider == TextProvider.bailian || secret.isEmpty) {
+      await Vault.secure.delete(key: _externalSlot);
+    } else {
+      await Vault.secure.write(
+        key: _externalSlot,
+        value: jsonEncode({'binding': _binding(endpoint), 'key': secret}),
+      );
     }
-    final previous = (asrModel, textModel);
+  }
+
+  Future<void> setModels(
+    String asr,
+    String text, {
+    TextEndpoint? endpoint,
+    String secret = '',
+  }) async {
+    if (running || busy) throw Exception('请等待当前任务结束再更换模型');
+    final next = endpoint ?? TextEndpoint(model: text);
+    next.validate();
+    final external = next.provider != TextProvider.bailian;
+    if (!ModelCatalog.isAsr(asr) ||
+        !ModelCatalog.isText(text) ||
+        (!external && next.model != text) ||
+        (external && (secret.trim().isEmpty || secret.trim() == key))) {
+      throw Exception('请核对模型和凭据');
+    }
+    final previous = (asrModel, textModel, _configuredText, textKey, auto);
+    final prevEndpoint = textEndpoint;
+    final nextSecret = external ? secret.trim() : '';
+    final changeSecret =
+        (external || externalText) &&
+        (_binding(next) != _binding(prevEndpoint) || nextSecret != textKey);
+    if (changeSecret) await _writeSecret(next, nextSecret);
+    if (next.identity != prevEndpoint.identity ||
+        asr != asrModel ||
+        changeSecret) {
+      auto = false;
+    }
     asrModel = asr;
     textModel = text;
+    _configuredText = next;
+    textKey = nextSecret;
     try {
       await save();
     } catch (_) {
       asrModel = previous.$1;
       textModel = previous.$2;
+      _configuredText = previous.$3;
+      textKey = previous.$4;
+      auto = previous.$5;
+      notifyListeners();
+      if (changeSecret) await _writeSecret(prevEndpoint, textKey);
+      rethrow;
+    }
+  }
+
+  Future<void> replaceMinutes(Meeting m, Map<String, dynamic> next) async {
+    if (m.status == 'processing' || m.status == 'recording') {
+      throw StateError('会议正在处理');
+    }
+    final before = m.minutes;
+    m.minutes = next;
+    try {
+      await save();
+    } catch (_) {
+      m.minutes = before;
       notifyListeners();
       rethrow;
     }
@@ -219,7 +303,7 @@ class Store extends ChangeNotifier {
   Meeting? recording;
   String micState = 'idle', micError = '';
   double level = 0;
-  Future<void> _queue = Future.value();
+  Future<void>? _queue;
   Future<void> init() async {
     final app = await getApplicationSupportDirectory();
     root = '${app.path}/audio';
@@ -237,6 +321,10 @@ class Store extends ChangeNotifier {
     db = await Vault.open(app.path);
     final rows = await db.readAll();
     final options = rows.remove('_settings') ?? {};
+    onboarded =
+        options['onboarded'] == true ||
+        (options['onboarded'] == null &&
+            (rows.isNotEmpty || options.isNotEmpty));
     theme = ThemeMode.values.byName(options['theme'] ?? 'system');
     workspace = options['workspace'] ?? '';
     auto = options['auto'] == true;
@@ -260,6 +348,29 @@ class Store extends ChangeNotifier {
       if (auto) migratedAutomatic = true;
       auto = false;
     }
+    if (options['textEndpoint'] case final Map config) {
+      try {
+        final next = TextEndpoint.fromJson(config);
+        next.validate();
+        if (next.provider == TextProvider.bailian && next.model != textModel) {
+          throw const FormatException();
+        }
+        _configuredText = next;
+        if (externalText) {
+          final raw = await Vault.secure.read(key: _externalSlot);
+          if (raw != null) {
+            final data = jsonDecode(raw);
+            if (data['binding'] == _binding(next)) {
+              textKey = data['key'] as String;
+            }
+          }
+          if (textKey.isEmpty) auto = false;
+        }
+      } catch (_) {
+        if (auto) migratedAutomatic = true;
+        auto = false;
+      }
+    }
     notice = options['notice'] == true;
     key = await Vault.secure.read(key: 'bailian') ?? '';
     // Excluding this legacy row from the next replacement deletes it from
@@ -282,7 +393,7 @@ class Store extends ChangeNotifier {
       meetings.add(m);
     }
     meetings.sort((a, b) => b.created.compareTo(a.created));
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       await syncMic();
       for (final m in meetings.toList()) {
         if (m.status == 'recording' && m != recording) {
@@ -295,6 +406,7 @@ class Store extends ChangeNotifier {
             meetings.remove(m);
           } else {
             m.status = 'local';
+            m.pendingReview = true;
           }
         }
       }
@@ -307,6 +419,8 @@ class Store extends ChangeNotifier {
     final records = <String, String>{
       '_settings': jsonEncode({
         'theme': theme.name,
+        'onboarded': onboarded,
+        'textEndpoint': textEndpoint.toJson(),
         'auto': auto,
         'autoUpdateCheck': autoUpdateCheck,
         'compressLongAudio': compressLongAudio,
@@ -319,12 +433,20 @@ class Store extends ChangeNotifier {
       }),
       for (final m in meetings) m.id: jsonEncode(m.toJson()),
     };
-    final f = _queue.then((_) => db.replace(records));
-    _queue = f.catchError((_) {});
-    return f;
+    final write = (_queue ?? Future<void>.value()).then(
+      (_) => db.replace(records),
+    );
+    final tail = write.catchError((_) {});
+    _queue = tail;
+    return write.whenComplete(() {
+      if (identical(_queue, tail)) _queue = null;
+    });
   }
 
   Future<void> setKey(String next, String id) async {
+    if (next.isNotEmpty && next == textKey) {
+      throw const ProcessingFailure('百炼与外部纪要服务需要分别设置密钥');
+    }
     if (next.isEmpty) {
       await Vault.secure.delete(key: 'bailian');
       auto = false;
@@ -421,7 +543,7 @@ class Store extends ChangeNotifier {
         shared ? 'importShare' : 'pick',
         {
           'dir': pending.path,
-          'autoProcess': auto && key.isNotEmpty,
+          'autoProcess': automaticReady,
           'encrypted': m.audioEncrypted,
         },
       );
@@ -462,12 +584,15 @@ class Store extends ChangeNotifier {
   }
 
   bool _syncing = false;
+  int _micEpoch = 0;
   Future<Meeting?> syncMic([Map<String, dynamic>? snapshot]) async {
     if (_syncing && snapshot == null) return null;
+    final epoch = ++_micEpoch;
     _syncing = true;
     try {
       final data =
           snapshot ?? (await audio.invokeMapMethod<String, dynamic>('status'))!;
+      if (epoch != _micEpoch) return null;
       final dir = data['dir'] as String? ?? '';
       if (dir.isEmpty) return null;
       // Android canonicalizes /data/user/0 to /data/data on some devices.
@@ -485,7 +610,11 @@ class Store extends ChangeNotifier {
       if (micState == 'idle') {
         recording = null;
         m.status = 'local';
-        if (m.ms <= 0) meetings.remove(m);
+        if (m.ms <= 0) {
+          meetings.remove(m);
+        } else {
+          m.pendingReview = true;
+        }
         await save();
         await audio.invokeMethod('ack');
         return m.ms > 0 ? m : null;
@@ -494,7 +623,7 @@ class Store extends ChangeNotifier {
       notifyListeners();
       return null;
     } finally {
-      _syncing = false;
+      if (epoch == _micEpoch) _syncing = false;
     }
   }
 
@@ -525,7 +654,9 @@ class Store extends ChangeNotifier {
   }
 
   Future<Meeting?> stop() async {
-    if (busy) return null;
+    if (busy || recording == null) return null;
+    ++_micEpoch;
+    _syncing = false;
     busy = true;
     busyLabel = recording!.audioEncrypted ? '正在加密保存录音' : '正在保存本机录音';
     notifyListeners();
@@ -540,6 +671,13 @@ class Store extends ChangeNotifier {
   }
 
   String estimate(Meeting m, {bool textOnly = false, String? asr}) {
+    if (externalText) {
+      final price = ModelCatalog.perMinute(asr ?? asrModel);
+      final speech = !textOnly && price != null
+          ? '转写约 ¥${(price * m.ms / 60000).toStringAsFixed(4)}。'
+          : '';
+      return '$speech文字推理由$textDestination 按实际用量结算，未计入估价';
+    }
     final rate = textOnly
         ? ModelCatalog.perMinute(textModel)
         : ModelCatalog.combinedPerMinute(asr ?? asrModel, textModel);
@@ -562,7 +700,19 @@ class Store extends ChangeNotifier {
       toast(context, '已有任务在执行，请稍后重试');
       return;
     }
-    if (key.isEmpty) {
+    if (m.pendingReview ||
+        (automatic && (m.quiet || m.archived || !automaticReady))) {
+      return;
+    }
+    if (regenerate && m.segments.isEmpty) {
+      toast(context, '请先转写录音');
+      return;
+    }
+    final textOnly =
+        regenerate ||
+        m.checkpoint['asrDone'] == true ||
+        (m.segments.isNotEmpty && !m.checkpoint.containsKey('cursor'));
+    if (key.isEmpty && (!textOnly || !externalText)) {
       if (await confirm(
             context,
             '连接阿里云百炼',
@@ -574,10 +724,12 @@ class Store extends ChangeNotifier {
       }
       if (key.isEmpty || !context.mounted) return;
     }
-    final textOnly =
-        regenerate ||
-        m.checkpoint['asrDone'] == true ||
-        (m.segments.isNotEmpty && !m.checkpoint.containsKey('cursor'));
+    if (!canWriteMinutes) {
+      toast(context, '请在设置的「模型与费用」中重新验证纪要服务密钥');
+      return;
+    }
+    final endpoint = textEndpoint;
+    final target = textDestination;
     final offset = Pipeline.speechOffset(m);
     final remaining = m.ms - offset;
     final hasTask = !textOnly && m.checkpoint['taskId'] != null;
@@ -597,34 +749,39 @@ class Store extends ChangeNotifier {
         remaining >= 300000;
     var compress = chooseUpload && compressLongAudio;
     final changed =
-        !regenerate && Pipeline.modelsChanged(m, selection, textModel);
-    if (!automatic || changed || tooLong || resubmit) {
+        !regenerate && Pipeline.modelsChanged(m, selection, endpoint.identity);
+    if (!automatic || changed || tooLong || resubmit || m.minutes.isNotEmpty) {
+      final modelInfo = '${endpoint.model} · ${endpoint.effortLabel}';
       final models = textOnly
-          ? '纪要 · $textModel'
-          : '转写 · $selection\n纪要 · $textModel';
+          ? '纪要 · $modelInfo'
+          : '转写 · $selection\n纪要 · $modelInfo';
       final fee = estimate(m, textOnly: textOnly || resume, asr: selection);
       final summary = [
         if (resubmit) '将放弃原任务编号并重新上传，可能重复计费。请先核对原任务状态。',
-        '$fee。费用随实际用量和重试变化，以百炼账单为准。',
+        '$fee。费用随实际用量和重试变化，以服务方账单为准。',
       ].join('\n\n');
       final body = [
         if (tooLong && !hasTask)
           '当前模型最多支持 ${ModelCatalog.maxAudioMinutes(asrModel)} 分钟。本次可改用整场转写，保留原设置。',
         models,
+        if (m.quiet && !textOnly && !resume)
+          '本机未检测到明显人声，转写可能没有结果且仍会计费。建议先回听录音。',
+        if (m.minutes.isNotEmpty) '生成成功后将覆盖现有纪要，包括手动编辑、对话修订和待办完成状态。',
+        if (externalText) '逐字稿与纪要内容将发送至$target。请确认信任该服务且已获授权。',
         if (!chooseUpload) summary,
         if (changed) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
         if (regenerate)
           '将根据当前逐字稿重新生成并替换原纪要。'
         else if (textOnly)
-          '仅发送文字至阿里云百炼。'
+          '仅发送文字至$target。'
         else if (resume)
           '沿用已提交的云端任务，不会重新上传。以上仅估算纪要费用，已提交的转写另行结算。结果链接有效期 24 小时。'
         else ...[
           if (offset > 0) '仅转写旧任务中未完成的录音，新增发言人编号与此前分开。',
           if (selection == ModelCatalog.filetransAsr)
-            '将录音作为一个文件上传至百炼临时存储，链接有效期 48 小时。语音与文字由百炼处理，请确保已获参会人授权。'
+            '将录音作为一个文件上传至百炼临时存储，链接有效期 48 小时。请确保已获参会人授权。'
           else
-            '将整段录音与文字发送至百炼，请确保已获参会人授权。',
+            '将整段录音发送至百炼，请确保已获参会人授权。',
           if (m.status == 'failed' && !resubmit) '超时未确认的请求可能重复计费。',
         ],
       ].join('\n\n');
@@ -656,6 +813,8 @@ class Store extends ChangeNotifier {
       }
     }
     if (running || busy || !meetings.contains(m) || !context.mounted) return;
+    if (textEndpoint.identity != endpoint.identity) return;
+    m.archived = false;
     if (regenerate) m.checkpoint.clear();
     if (resubmit) m.checkpoint.remove('taskId');
     m.status = 'processing';
@@ -670,6 +829,8 @@ class Store extends ChangeNotifier {
         workspace: workspace,
         asrModel: selection,
         textModel: textModel,
+        textEndpoint: endpoint,
+        textKey: textKey,
       );
       _active = p;
       notifyListeners();

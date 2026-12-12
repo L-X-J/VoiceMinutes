@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import 'exports.dart';
+import 'export_preview.dart';
+import 'minute_editor.dart';
 import 'models.dart';
+import 'revision.dart';
 import 'store.dart';
 
 String _stamp(int ms) => durationLabel(ms);
@@ -290,16 +292,9 @@ class _PlayerBarState extends State<_PlayerBar> {
   }
 }
 
-const _sections = {
-  'decisions': ('已确认决议', Icons.task_alt_rounded),
-  'actions': ('待办事项', Icons.checklist_rounded),
-  'uncertainties': ('待确认', Icons.help_outline_rounded),
-  'proposals': ('讨论与提议', Icons.lightbulb_outline_rounded),
-  'speakerSummaries': ('个人发言', Icons.forum_outlined),
-};
-
 class DetailPage extends StatefulWidget {
-  const DetailPage(this.meeting, {super.key});
+  const DetailPage(this.meeting, {super.key, this.processOnOpen = false});
+  final bool processOnOpen;
   final Meeting meeting;
 
   @override
@@ -309,9 +304,11 @@ class DetailPage extends StatefulWidget {
 class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   Meeting get m => widget.meeting;
   late final _Audio audio;
-  bool _sharing = false;
+  bool _savingAction = false;
   bool get _processing => m.status == 'processing';
   bool get _editable => m.status == 'ready';
+  bool get _canEditMinutes =>
+      !_processing && m.status != 'recording' && !m.pendingReview;
   bool _hasLabel(Segment s) =>
       s.speaker.isNotEmpty && s.speaker != 'unknown' && s.speaker != 'overlap';
   List<String> get _speakers =>
@@ -325,6 +322,15 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     super.initState();
     audio = _Audio(m.dir, m.ms, _notify);
     WidgetsBinding.instance.addObserver(this);
+    // A model change or a duration limit can still require consent. Show the
+    // dialog above this page rather than behind the newly pushed route.
+    if (widget.processOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          unawaited(store.process(context, m, automatic: true));
+        }
+      });
+    }
   }
 
   @override
@@ -538,39 +544,51 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _share() async {
-    final format = await _sheet<String>(
-      '导出与分享',
+  Future<void> _editMinute(String section, {Map? entry}) async {
+    if (audio.playing) await audio.pause();
+    if (!mounted || !_canEditMinutes) return;
+    await showMinuteEditor(context, m, section, entry: entry);
+  }
+
+  Future<void> _reviseMinutes() async {
+    if (audio.playing) await audio.pause();
+    if (!mounted || !_canEditMinutes) return;
+    await showRevisionChat(context, m);
+  }
+
+  Future<void> _addEntry() async {
+    final section = await _sheet<String>(
+      '添加条目',
       (ctx) => [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(22, 0, 22, 8),
-          child: Text('文件含会议内容与姓名，导出后不再加密。请确认分享对象。'),
-        ),
-        for (final (type, label, icon) in const [
-          ('PDF', 'PDF 文档', Icons.picture_as_pdf_outlined),
-          ('DOCX', 'Word 文档', Icons.article_outlined),
-          ('MD', 'Markdown 笔记', Icons.code_rounded),
-          ('TXT', '纯文本', Icons.notes_rounded),
-          ('SRT', '分段字幕', Icons.subtitles_outlined),
-        ])
+        if (m.minutes['summary']?.toString().isNotEmpty != true)
           ListTile(
-            leading: Icon(icon),
-            title: Text(label),
-            trailing: Text(type),
-            onTap: () => Navigator.pop(ctx, type),
+            leading: const Icon(Icons.notes_rounded),
+            title: const Text('会议摘要'),
+            onTap: () => Navigator.pop(ctx, 'summary'),
+          ),
+        for (final entry in minuteSections.entries)
+          ListTile(
+            leading: Icon(entry.value.$2),
+            title: Text(entry.value.$1),
+            onTap: () => Navigator.pop(ctx, entry.key),
           ),
       ],
     );
-    if (format == null || !mounted) return;
-    setState(() => _sharing = true);
+    if (section != null && mounted) await _editMinute(section);
+  }
+
+  Future<void> _toggleAction(Map row, bool checked) async {
+    if (_savingAction || !_canEditMinutes) return;
+    setState(() => _savingAction = true);
     try {
-      await Exports.share(m, format);
-    } on FormatException catch (e) {
-      _notify(e.message);
+      await saveMinuteEntry(m, 'actions', row, {
+        ...row.cast<String, dynamic>(),
+        'done': checked,
+      });
     } catch (_) {
-      _notify('导出失败，请检查可用空间后重试');
+      _notify('保存失败，请检查可用空间后重试');
     } finally {
-      if (mounted) setState(() => _sharing = false);
+      if (mounted) setState(() => _savingAction = false);
     }
   }
 
@@ -716,19 +734,15 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     _save();
                   },
                 ),
-                if (_sharing)
-                  const SizedBox.square(
-                    dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  IconButton(
-                    tooltip: '导出与分享',
-                    onPressed: m.segments.isNotEmpty && !_processing
-                        ? _share
-                        : null,
-                    icon: const Icon(Icons.ios_share_rounded, size: 21),
-                  ),
+                IconButton(
+                  tooltip: '导出与分享',
+                  onPressed:
+                      !_processing &&
+                          (m.segments.isNotEmpty || m.minutes.isNotEmpty)
+                      ? () => showExportPreview(context, m)
+                      : null,
+                  icon: const Icon(Icons.ios_share_rounded, size: 21),
+                ),
                 PopupMenuButton<String>(
                   tooltip: '更多操作',
                   onSelected: _more,
@@ -739,7 +753,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       value: 'marks',
                       child: Text('重点标记（${m.marks.length}）'),
                     ),
-                    if (_editable)
+                    if (_editable && m.segments.isNotEmpty)
                       const PopupMenuItem(
                         value: 'regenerate',
                         child: Text('重新生成纪要'),
@@ -841,7 +855,13 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       : '后台服务尚未启用，请保持应用在前台。')
                 : failed && m.error.isNotEmpty
                 ? m.error
-                : '使用阿里云百炼将录音转成文字，按发言人整理决议与待办。你也可以只在本机回听。\n${store.estimate(m)}，以实际用量结算。',
+                : [
+                    if (m.quiet) '本机未确认有明显人声，建议先回听，再决定是否手动转写。',
+                    store.externalText
+                        ? '可在本机添加纪要。云端处理时，录音由阿里云百炼转写，逐字稿发送至${store.textDestination} 生成纪要。'
+                        : '可在本机回听和添加纪要，也可以用阿里云百炼转写录音并生成纪要。',
+                    '${store.estimate(m)}，以实际用量结算。',
+                  ].join('\n'),
             style: TextStyle(color: cs.onSurfaceVariant, height: 1.55),
           ),
           const SizedBox(height: 16),
@@ -896,10 +916,45 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     final cs = Theme.of(context).colorScheme;
     final byId = {for (final s in m.segments) s.id: s};
     final summary = m.minutes['summary']?.toString() ?? '';
+    final localNotes = m.status == 'local' && m.minutes.isNotEmpty;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (!_editable) _status(),
+        if (!_editable && !localNotes) _status(),
+        if (_canEditMinutes)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _addEntry,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 20),
+                    label: const Text('添加条目'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: _reviseMinutes,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 18,
+                    ),
+                    label: const Text('对话修订'),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (_editable || summary.isNotEmpty)
           _block(
             Column(
@@ -908,7 +963,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 Row(
                   children: [
                     Icon(
-                      Icons.auto_awesome_outlined,
+                      localNotes
+                          ? Icons.notes_rounded
+                          : Icons.auto_awesome_outlined,
                       color: _teal(context),
                       size: 20,
                     ),
@@ -922,19 +979,10 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                    if (_editable)
+                    if (_canEditMinutes)
                       IconButton(
                         tooltip: '编辑摘要',
-                        onPressed: () async {
-                          final text = await _edit(
-                            '编辑摘要',
-                            summary,
-                            multi: true,
-                          );
-                          if (text == null || !mounted) return;
-                          m.minutes['summary'] = text;
-                          await _save();
-                        },
+                        onPressed: () => _editMinute('summary'),
                         icon: const Icon(Icons.edit_outlined, size: 19),
                       ),
                   ],
@@ -975,7 +1023,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
               ],
             ),
           ),
-        for (final section in _sections.entries)
+        for (final section in minuteSections.entries)
           if (_entries(section.key).isNotEmpty)
             _block(
               Column(
@@ -991,11 +1039,13 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                         size: 20,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        section.value.$1,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
+                      Flexible(
+                        child: Text(
+                          section.value.$1,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1010,6 +1060,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 ],
               ),
             ),
+        if (localNotes) _status(),
         if (_editable)
           Text(
             'AI 整理结果仅供参考。轻触时间戳回听原音，核对金额、日期和负责人。',
@@ -1027,7 +1078,11 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     final isAction = section == 'actions';
     final isDone = row['done'] == true;
     final hasOwner = isAction || section == 'speakerSummaries';
-    final owner = _from(row['ownerId']?.toString() ?? '');
+    final ownerId = row['ownerId']?.toString() ?? '';
+    final ownerName = row['ownerName']?.toString().trim() ?? '';
+    final owner = ownerId.isEmpty && ownerName.isNotEmpty
+        ? ownerName
+        : _from(ownerId);
     final due = row['dueText']?.toString().trim() ?? '';
     final refs = (row['evidenceSegmentIds'] as List? ?? [])
         .map((key) => byId[key])
@@ -1044,11 +1099,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
               activeColor: _teal(context),
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               visualDensity: VisualDensity.compact,
-              onChanged: _editable
-                  ? (v) {
-                      row['done'] = v == true;
-                      _save();
-                    }
+              onChanged: _canEditMinutes && !_savingAction
+                  ? (v) => _toggleAction(row, v == true)
                   : null,
             ),
           Expanded(
@@ -1078,7 +1130,18 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     decoration: isDone ? TextDecoration.lineThrough : null,
                   ),
                 ),
-                if (refs.isNotEmpty)
+                if (refs.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '无原文引用',
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                  )
+                else
                   Wrap(
                     spacing: 8,
                     children: [
@@ -1104,7 +1167,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
               ],
             ),
           ),
-          if (_editable)
+          if (_canEditMinutes)
             IconButton(
               icon: Icon(
                 Icons.edit_outlined,
@@ -1112,57 +1175,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 color: cs.onSurfaceVariant,
               ),
               tooltip: '编辑条目',
-              onPressed: () async {
-                final speakers = _speakers;
-                String speaker = row['ownerId']?.toString() ?? '';
-                if (speaker.isNotEmpty && !speakers.contains(speaker)) {
-                  speakers.add(speaker);
-                }
-                String newDue = due;
-                final text = await _edit(
-                  '编辑${_sections[section]!.$1}',
-                  row['text']?.toString() ?? '',
-                  multi: true,
-                  extra: !hasOwner
-                      ? null
-                      : (update) => Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            DropdownButtonFormField<String>(
-                              initialValue: speaker,
-                              isExpanded: true,
-                              decoration: InputDecoration(
-                                labelText: isAction ? '负责人' : '发言人',
-                              ),
-                              items: [
-                                for (final id in {'', ...speakers})
-                                  DropdownMenuItem(
-                                    value: id,
-                                    child: Text(
-                                      _from(id),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (x) => update(() => speaker = x ?? ''),
-                            ),
-                            if (isAction)
-                              TextFormField(
-                                initialValue: due,
-                                decoration: const InputDecoration(
-                                  labelText: '截止时间',
-                                ),
-                                onChanged: (s) => newDue = s.trim(),
-                              ),
-                          ],
-                        ),
-                );
-                if (text == null || !mounted) return;
-                row['text'] = text;
-                if (hasOwner) row['ownerId'] = speaker.isEmpty ? null : speaker;
-                if (isAction) row['dueText'] = newDue;
-                await _save();
-              },
+              onPressed: () => _editMinute(section, entry: row),
             ),
         ],
       ),
@@ -1210,7 +1223,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     for (final s in m.segments) {
       if (s.speaker == source) s.speaker = target;
     }
-    for (final section in _sections.keys) {
+    for (final section in minuteSections.keys) {
       for (final row in _entries(section)) {
         if (row['ownerId'] == source) row['ownerId'] = target;
       }
@@ -1471,7 +1484,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     s.text = first;
     s.end = at;
     m.segments.insert(m.segments.indexOf(s) + 1, tail);
-    for (final key in _sections.keys) {
+    for (final key in minuteSections.keys) {
       for (final entry in _entries(key)) {
         final refs = entry['evidenceSegmentIds'];
         if (refs is List && refs.contains(s.id)) {

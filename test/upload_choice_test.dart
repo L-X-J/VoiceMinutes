@@ -30,6 +30,7 @@ void main() {
   void prepare() {
     local = Store()
       ..db = db
+      ..auto = true
       ..key = 'sk-offline';
     meeting = Meeting(
       id: 'example',

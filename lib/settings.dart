@@ -6,11 +6,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'ai/bailian.dart';
 import 'model_settings.dart';
+import 'onboarding.dart';
 import 'updates.dart';
 import 'pipeline.dart';
 import 'store.dart';
 
-const _version = '1.0.2';
 const _docs = 'https://help.aliyun.com/zh/model-studio/';
 const _console = 'https://bailian.console.aliyun.com/cn-beijing/';
 const _themeNames = {
@@ -120,6 +120,7 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   bool _backingUp = false;
+  final _appInfo = installedAppInfo();
 
   @override
   void initState() {
@@ -195,11 +196,15 @@ class _SettingsPageState extends State<SettingsPage> {
       }
       return;
     }
+    if (enabled && !store.canWriteMinutes) {
+      toast(context, '请先在模型与费用中验证文字服务密钥');
+      return;
+    }
     if (enabled &&
         !await confirm(
           context,
           '开启自动处理？',
-          '录音结束或导入成功后，声笺将自动把录音和文字发送至阿里云百炼，按所选模型计费。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。'
+          '录音结束或导入成功后，声笺会自动将录音发至阿里云百炼，文字发至${store.textDestination}（${store.textEndpoint.model}），按所选模型计费。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。'
               '${supportsUploadChoice && !store.compressLongAudio ? '\n\n当前默认直接上传 WAV，每小时约 115.2 MB。' : ''}',
           '同意并开启',
         )) {
@@ -278,7 +283,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     '声笺',
                     style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
                   ),
-                  subtitle: const Text('VoiceMinutes   ·   v$_version'),
+                  subtitle: FutureBuilder<InstalledAppInfo>(
+                    future: _appInfo,
+                    builder: (_, snapshot) {
+                      final info = snapshot.data ?? fallbackAppInfo;
+                      return Text('VoiceMinutes   ·   v${info.version}');
+                    },
+                  ),
                 ),
               ]),
               _section(context, '智能处理'),
@@ -303,7 +314,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   Icons.tune_rounded,
                   '模型与费用',
                   () => _show(context, const ModelSettingsPage()),
-                  note: '${store.asrModel}\n${store.textModel}',
+                  note:
+                      '${store.asrModel}\n${store.textEndpoint.model} · ${store.textEndpoint.effortLabel}',
                 ),
                 if (supportsUploadChoice) ...[
                   _divider(),
@@ -387,8 +399,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   const LinearProgressIndicator(),
                 ],
               ]),
-              _section(context, '版本更新'),
-              _panel(context, [const UpdateTile()]),
+              if (Theme.of(context).platform == TargetPlatform.android) ...[
+                _section(context, '版本更新'),
+                _panel(context, [UpdateTile(info: _appInfo)]),
+              ],
               _section(context, '通用'),
               _panel(context, [
                 _row(
@@ -396,6 +410,19 @@ class _SettingsPageState extends State<SettingsPage> {
                   '外观',
                   _theme,
                   note: _themeNames[store.theme],
+                ),
+                _divider(),
+                _row(
+                  Icons.explore_outlined,
+                  '新手引导',
+                  () => _show(
+                    context,
+                    Builder(
+                      builder: (ctx) => OnboardingPage(
+                        onFinish: () => Navigator.of(ctx).pop(),
+                      ),
+                    ),
+                  ),
                 ),
                 _divider(),
                 _row(
@@ -410,13 +437,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   () => _show(context, const _InfoPage(privacy: true)),
                 ),
                 _divider(),
-                _row(
-                  Icons.description_outlined,
-                  '使用许可与第三方声明',
-                  () => showLicensePage(
+                _row(Icons.description_outlined, '使用许可与第三方声明', () async {
+                  final info = await _appInfo;
+                  if (!context.mounted) return;
+                  showLicensePage(
                     context: context,
                     applicationName: '声笺',
-                    applicationVersion: _version,
+                    applicationVersion: info.version,
                     applicationIcon: Image.asset(
                       'assets/branding/icon-rounded.png',
                       cacheWidth: 120,
@@ -424,13 +451,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     applicationLegalese:
                         'VoiceMinutes · Sustainable Use License 1.0',
-                  ),
-                ),
+                  );
+                }),
               ]),
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
                 child: Text(
-                  '支持个人和企业内部免费使用，禁止收费转售。百炼服务费由阿里云按实际用量结算。',
+                  '支持个人和企业内部免费使用，禁止收费转售。云端费用由所选服务商按实际用量结算。',
                   style: TextStyle(
                     height: 1.6,
                     fontSize: 12,
@@ -568,7 +595,7 @@ class _KeyPageState extends State<KeyPage> {
     if (!await confirm(
           context,
           '测试两个模型？',
-          '将使用 ${store.asrModel} 和 ${store.textModel}。向阿里云百炼发送内置短音频和测试文字，不会使用你的会议。按实际调用计费。',
+          '将使用 ${store.asrModel} 和 ${store.textEndpoint.model}。向百炼发送内置短音频，向${store.textDestination}发送测试文字，不会使用你的会议。按实际调用计费。',
           '开始测试',
         ) ||
         !mounted) {
@@ -586,6 +613,8 @@ class _KeyPageState extends State<KeyPage> {
         workspace: _space.text.trim(),
         asrModel: store.asrModel,
         textModel: store.textModel,
+        textEndpoint: store.textEndpoint,
+        textKey: store.textKey,
       );
       _probe = probe;
       await probe.test();
@@ -903,7 +932,7 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '云端处理及费用',
-      '开启转写后，录音和文字会直接发送至阿里云百炼北京地域。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。云端数据使用与留存遵循阿里云的服务条款。开启自动处理后，新会议无需逐次确认，请按需关闭。',
+      '开启转写后，录音发送至阿里云百炼北京地域。逐字稿和纪要由你指定的文字服务处理，默认使用百炼，也可选择 DeepSeek 或其他兼容服务。对话修订将发送当前纪要、指令和必要的上下文。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。请了解每个服务的使用条款与数据留存政策。开启自动处理后，新会议无需逐次确认，请按需关闭。',
     ),
     ('云端发言人区分', '同一场会议使用一次云端转写，百炼为发言人分配匿名编号。声笺不保存声纹，不跨会议识别身份。旧版已保存的声纹会在升级时清除。'),
     (
@@ -912,15 +941,20 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '版本与模型检查',
-      '默认启动时向 GitHub 请求声笺最新公开版本。请求不含百炼密钥或会议数据，可在设置中关闭。查看模型列表时仅向百炼北京地域发送查询请求和认证信息。',
+      'Android 版默认启动时向 GitHub 请求声笺最新公开版本。请求不含百炼密钥或会议数据，可在设置中关闭。查看模型列表时仅向百炼北京地域发送查询请求和认证信息。',
     ),
-    ('密钥管理', '建议为本应用单独创建密钥并设置用量预警。手机遗失或密钥泄露时，请立刻在百炼控制台撤销并创建新密钥。'),
+    ('密钥管理', '建议为本应用单独创建密钥并设置用量预警。手机遗失或密钥泄露时，请立刻到对应服务商撤销并创建新密钥。'),
   ];
   static const _help = [
     (
       '录音能在锁屏后继续吗？',
       '在应用前台开始录音并允许麦克风和通知权限后，可以锁屏或切换应用。来电、麦克风被占用、系统省电或强制停止可能中断录音。长会前请检查电量和空间。',
     ),
+    (
+      '短录音或没说话时怎么办？',
+      '不足 1 分钟会询问是否保存、在本机存档或放弃。未检测到明显人声时不会自动转写。可在会议库中回听并决定是否手动提交。',
+    ),
+    ('怎么修改和导出纪要？', '在纪要页点铅笔编辑或删除条目，也可添加条目。对话修订先预览改动，确认后应用。导出前可勾选内容，不影响原会议。'),
     ('如何上传已有录音？', '选择上传录音，或从其他应用分享音频到声笺。应用会将音频导入本机。未开启自动处理时，确认转写后才会上传录音。'),
     (
       '为什么导入录音需要时间？',
@@ -936,11 +970,11 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '如何连接模型？',
-      '使用北京地域的百炼 API Key。在「模型与费用」分别选择转写和纪要模型。认证失败请核对密钥、地域、业务空间、模型权限和账户余额。',
+      '转写使用北京地域的百炼 API Key。在「模型与费用」选择百炼模型，或进入「纪要服务与思考强度」配置 DeepSeek 官方或自定义 HTTPS 服务。认证失败请核对密钥、地域、业务空间、模型权限和账户余额。',
     ),
     (
       '处理意外中断怎么办？',
-      '导入和云处理支持切到后台。请勿强制停止，省电策略和后台时限可能中断任务。导入中断请重新选择文件，云处理可从会议详情继续，超时请求可能重复计费。',
+      'Android 导入和云处理支持切到后台。iOS 长任务请保持应用在前台。请勿强制停止，省电策略和后台时限可能中断任务。导入中断请重新选择文件，云处理可从会议详情继续，超时请求可能重复计费。',
     ),
     (
       '哪些模型能区分发言人？',

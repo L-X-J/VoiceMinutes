@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:voiceminutes/settings.dart';
 import 'package:voiceminutes/store.dart';
 import 'package:voiceminutes/updates.dart';
 import 'package:voiceminutes/vault.dart';
@@ -32,6 +34,14 @@ class _Memory extends Fake implements Vault {
 }
 
 void main() {
+  test('fallback version and build match the release manifest', () {
+    final info = fallbackAppInfo;
+    expect(
+      File('pubspec.yaml').readAsLinesSync(),
+      contains('version: ${info.version}+${info.build}'),
+    );
+  });
+
   test('uses numeric versions and stable canonical GitHub APKs only', () {
     final info = AppRelease.parse(_release(), arm64: true);
     expect(info.isNewerThan('1.0.2'), isTrue);
@@ -102,6 +112,25 @@ void main() {
             (call) async => {'version': '1.0.2', 'build': 4, 'arm64': true},
           );
     });
+    testWidgets(
+      'settings and update tile share the installed Android version',
+      (tester) async {
+        var reads = 0;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(audio, (call) async {
+              if (call.method != 'appVersion') return null;
+              reads++;
+              return {'version': '8.4.7', 'build': 32, 'arm64': true};
+            });
+        await tester.binding.setSurfaceSize(const Size(460, 2100));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('v8.4.7'), findsOneWidget);
+        expect(find.text('当前版本 8.4.7（32）'), findsOneWidget);
+        expect(reads, 1);
+      },
+    );
     const app = MaterialApp(home: Scaffold(body: UpdateTile()));
     testWidgets('toggle and skipped tag suppress auto only', (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

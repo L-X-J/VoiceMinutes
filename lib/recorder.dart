@@ -5,7 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'audio_storage.dart';
 import 'models.dart';
+import 'recording_review.dart';
 import 'store.dart';
+
+export 'recording_review.dart' show reviewRecording;
 
 class RecorderPage extends StatefulWidget {
   const RecorderPage({super.key});
@@ -26,23 +29,18 @@ class _RecorderState extends State<RecorderPage> {
   }
 
   Future<void> tick() async {
-    if (locking ||
-        ticking ||
-        !mounted ||
-        ModalRoute.of(context)?.isCurrent != true) {
+    if (locking || ticking || !mounted || !isCurrent) {
       return;
     }
     ticking = true;
     try {
       final ended = await store.syncMic();
       // The recorder can still be mounted while its route is animating out.
-      if (!mounted || locking || ModalRoute.of(context)?.isCurrent != true) {
+      if (!mounted || locking || !isCurrent) {
         return;
       }
       if (store.recording == null) {
-        timer?.cancel();
-        if (store.micError.isNotEmpty) toast(context, store.micError);
-        Navigator.pop(context, ended);
+        finish(ended);
         return;
       }
       if (store.micState == 'recording') {
@@ -60,21 +58,36 @@ class _RecorderState extends State<RecorderPage> {
     }
   }
 
+  bool get isCurrent => ModalRoute.of(context)?.isCurrent == true;
+
+  // Notification stop may win a race with an in-flight status poll or pause.
+  Meeting? get stoppedMeeting =>
+      store.recording == null && meeting.pendingReview ? meeting : null;
+
+  void finish(Meeting? ended, {bool discard = false}) {
+    if (!mounted || !isCurrent || store.recording != null) return;
+    timer?.cancel();
+    if (store.micError.isNotEmpty) {
+      toast(context, store.micError);
+    } else if (!discard && (ended ?? stoppedMeeting) == null) {
+      toast(context, '没有录到音频，请检查麦克风后重试');
+    }
+    Navigator.pop(context, discard ? null : ended ?? stoppedMeeting);
+  }
+
   Future<void> act(String command) async {
     if (locking) return;
     setState(() => locking = true);
     try {
       if (command == 'stop' || command == 'discard') {
-        if (command == 'discard' &&
-            !await confirm(context, '放弃这段录音？', '录音文件和所有标记将永久删除。', '放弃录音')) {
+        final discard = command == 'discard';
+        if (discard && !await confirmDiscardRecording(context)) {
           return;
         }
-        final m = await store.stop();
-        if (command == 'discard' && m != null) await store.delete(m);
-        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-          timer?.cancel();
-          Navigator.pop(context, command == 'discard' ? null : m);
-        }
+        final m = store.recording == null ? stoppedMeeting : await store.stop();
+        final ended = m ?? stoppedMeeting;
+        if (discard && ended != null) await store.delete(ended);
+        finish(ended, discard: discard);
       } else if (command == 'mark') {
         if (meeting.marks.isEmpty || meeting.ms - meeting.marks.last > 500) {
           meeting.marks.add(meeting.ms);
@@ -82,7 +95,8 @@ class _RecorderState extends State<RecorderPage> {
         }
       } else {
         await audio.invokeMethod(command);
-        await store.syncMic();
+        final ended = await store.syncMic();
+        if (store.recording == null) finish(ended);
       }
     } catch (e) {
       if (mounted) toast(context, issue(e));
@@ -266,12 +280,13 @@ class _RecorderState extends State<RecorderPage> {
                                     Icons.stop_rounded,
                                     size: 46,
                                     color: Colors.white,
+                                    semanticLabel: '结束录音',
                                   ),
                                 ),
                               ),
                               const SizedBox(height: 10),
                               const Text(
-                                '结束并保存',
+                                '结束录音',
                                 style: TextStyle(fontWeight: FontWeight.w600),
                               ),
                             ],

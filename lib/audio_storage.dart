@@ -88,6 +88,7 @@ Future<bool?> chooseSharedAudio(
   BuildContext context, {
   required bool encrypted,
   required bool autoProcess,
+  String textDestination = '阿里云百炼',
 }) => showDialog<bool>(
   context: context,
   builder: (context) => StatefulBuilder(
@@ -114,7 +115,11 @@ Future<bool?> chooseSharedAudio(
             ),
             const SizedBox(height: 8),
           ],
-          Text(autoProcess ? '导入后会自动将音频和文字发送至百炼，按量计费。' : '本次仅导入本机，不会自动上传至百炼。'),
+          Text(
+            autoProcess
+                ? '导入后自动将音频发送至百炼，文字发往$textDestination，按量计费。'
+                : '本次仅导入本机，不会自动上传至百炼。',
+          ),
         ],
       ),
       actions: [

@@ -3,6 +3,17 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="288dp" android:height="288dp"
     android:viewportWidth="312" android:viewportHeight="312">
+    <!-- Keep all artwork within the Android 12 splash icon's 192dp safe circle. -->
+    <path android:fillColor="#1012B89F"
+        android:pathData="M156 60 A96 96 0 1 1 156 252 A96 96 0 1 1 156 60 Z" />
+    <path android:fillColor="#1612B89F"
+        android:pathData="M156 81 A75 75 0 1 1 156 231 A75 75 0 1 1 156 81 Z" />
+    <group android:name="wave" android:pivotY="156">
+        <path android:strokeColor="#B212B89F" android:strokeWidth="3.75"
+            android:strokeLineCap="round"
+            android:pathData="M68 154v4 M75 150v12 M82 144v24 M89 139v34 M96 148v16
+                              M216 148v16 M223 139v34 M230 144v24 M237 150v12 M244 154v4" />
+    </group>
     <group android:translateX="102" android:translateY="102">
         <path android:pathData="M30 4 H78 C94 4 104 14 104 30 V78 C104 94 94 104 78 104 H30 C14 104 4 94 4 78 V30 C4 14 14 4 30 4 Z">
             <aapt:attr name="android:fillColor">

@@ -22,12 +22,16 @@ class Pipeline {
     String workspace = '',
     String asrModel = Bailian.asrModel,
     String textModel = Bailian.textModel,
+    TextEndpoint? textEndpoint,
+    String textKey = '',
     http.Client? client,
   }) : _cloud = Bailian(
          key,
          workspace,
          asrModel: asrModel,
          textModel: textModel,
+         textEndpoint: textEndpoint,
+         textKey: textKey,
          client: client,
        );
 
@@ -94,10 +98,10 @@ class Pipeline {
     try {
       _check();
       if (!allowModelChange &&
-          modelsChanged(m, _cloud.selectedAsr, _cloud.selectedText)) {
+          modelsChanged(m, _cloud.selectedAsr, _cloud.textEndpoint.identity)) {
         throw const ProcessingFailure('所选模型已变化，请确认新模型和费用后继续');
       }
-      m.checkpoint['textModel'] = _cloud.selectedText;
+      m.checkpoint['textModel'] = _cloud.textEndpoint.identity;
       // Reuse completed segments, even after an approved model switch.
       if (_needsSpeech(m)) {
         if (m.checkpoint['asrModel'] != _cloud.selectedAsr) {

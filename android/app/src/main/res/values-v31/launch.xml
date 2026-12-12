@@ -2,6 +2,7 @@
 <resources>
     <style name="LaunchTheme" parent="NormalTheme">
         <item name="android:windowSplashScreenBackground">@color/vm_surface</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/vm_splash_mark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/vm_splash_motion</item>
+        <item name="android:windowSplashScreenAnimationDuration">420</item>
     </style>
 </resources>

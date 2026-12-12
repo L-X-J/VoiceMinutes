@@ -45,6 +45,7 @@ class Meeting {
   int ms;
   final bool audioEncrypted;
   bool favorite = false;
+  bool pendingReview = false, quiet = false, archived = false;
   double progress = 0;
   List<String> tags = [];
   List<int> marks = [];
@@ -73,6 +74,9 @@ class Meeting {
     'error': error,
     'progress': progress,
     'favorite': favorite,
+    'pendingReview': pendingReview,
+    'quiet': quiet,
+    'archived': archived,
     'tags': tags,
     'marks': marks,
     'segments': segments.map((e) => e.toJson()).toList(),
@@ -98,6 +102,9 @@ class Meeting {
       ..error = j['error']
       ..progress = (j['progress'] as num).toDouble()
       ..favorite = j['favorite']
+      ..pendingReview = j['pendingReview'] == true
+      ..quiet = j['quiet'] == true
+      ..archived = j['archived'] == true
       ..tags = List<String>.from(j['tags'])
       ..marks = List<int>.from(j['marks'])
       ..segments = [for (final s in j['segments']) Segment.fromJson(s)]

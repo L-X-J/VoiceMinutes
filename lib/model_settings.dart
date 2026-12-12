@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'ai/bailian.dart';
 import 'ai/catalog.dart';
 import 'store.dart';
+import 'text_service.dart';
 
 Widget _speakerMode(BuildContext context, String id, {bool explain = false}) {
   final colors = Theme.of(context).colorScheme;
@@ -106,6 +107,25 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
   String? _error;
   String _asr = store.asrModel;
   String _text = store.textModel;
+  VerifiedTextService _selection = (
+    endpoint: store.textEndpoint,
+    secret: store.textKey,
+  );
+  bool get _external => _selection.endpoint.provider != TextProvider.bailian;
+
+  Future<void> _service() async {
+    final next = await Navigator.push<VerifiedTextService>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            TextServicePage(current: _selection, bailianModel: _text),
+      ),
+    );
+    if (!mounted || next == null) return;
+    setState(() => _selection = next);
+    toast(context, '请点「保存模型选择」应用新设置');
+  }
+
   bool _loading = false;
   bool _saving = false;
 
@@ -138,7 +158,17 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
       // A manual refresh can remove an unsaved candidate. Do not silently
       // persist it, and never replace an already-saved model with a new one.
       final previous = (_asr, _text);
-      if (!current.text.contains(_text)) _text = store.textModel;
+      if (!current.text.contains(_text) && _text != store.textModel) {
+        _text = store.textModel;
+        if (!_external) {
+          _selection = (
+            endpoint: store.externalText
+                ? TextEndpoint(model: _text)
+                : store.textEndpoint,
+            secret: '',
+          );
+        }
+      }
       if (_asr != ModelCatalog.filetransAsr && !current.asr.contains(_asr)) {
         _asr = store.asrModel;
       }
@@ -159,6 +189,31 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
     if (mounted && store.key.isNotEmpty) await _refresh();
   }
 
+  Future<void> _disconnect() async {
+    if (!await confirm(
+          context,
+          '移除外部纪要服务？',
+          '立即从本机移除该服务的密钥和地址，恢复百炼纪要设置。自动处理会暂停，已有会议不受影响。无需调用模型。',
+          '移除并恢复',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await store.setModels(store.asrModel, store.textModel);
+      if (mounted) {
+        toast(context, '已移除外部服务，自动处理已暂停');
+        Navigator.of(context).pop();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _saving = false);
+        toast(context, '移除失败，请稍后重试');
+      }
+    }
+  }
+
   Future<void> _save() async {
     if (_saving || _loading) return;
     if (store.running || store.busy) {
@@ -167,9 +222,18 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
     }
     setState(() => _saving = true);
     try {
-      await store.setModels(_asr, _text);
+      final wasAuto = store.auto;
+      await store.setModels(
+        _asr,
+        _text,
+        endpoint: _selection.endpoint,
+        secret: _selection.secret,
+      );
       if (!mounted) return;
-      toast(context, '已保存模型选择');
+      toast(
+        context,
+        wasAuto && !store.auto ? '已保存，自动处理已暂停，请核对后重新开启' : '已保存模型选择',
+      );
       Navigator.of(context).pop();
     } catch (_) {
       if (mounted) {
@@ -291,6 +355,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
             _asr = id;
           } else {
             _text = id;
+            _selection = (endpoint: TextEndpoint(model: id), secret: '');
           }
         });
         // Bring the revised estimate into view before the user saves it.
@@ -302,7 +367,10 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final estimate = ModelCatalog.combinedPerMinute(_asr, _text);
+    final ep = _selection.endpoint;
+    final estimate = _external
+        ? null
+        : ModelCatalog.combinedPerMinute(_asr, _text);
     final cost = estimate != null && estimate > 0 ? estimate : null;
     final hasKey = store.key.isNotEmpty;
     final exampleMinutes = ModelCatalog.maxAudioMinutes(_asr).clamp(1, 30);
@@ -353,7 +421,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
                     const SizedBox(height: 4),
                     Text(
                       cost == null
-                          ? '部分模型缺少可核实的报价，请在百炼控制台确认。'
+                          ? _external
+                                ? '仅转写${_minute(_asr)}，文字由${ep.provider.label}另行计费。'
+                                : '部分模型缺少可核实的报价，请在百炼控制台确认。'
                           : '按 $exampleMinutes 分钟会议估算约 ${_money(cost * exampleMinutes)}',
                     ),
                   ],
@@ -397,14 +467,31 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
                 children: [
                   _picker(speech: true),
                   const Divider(indent: 16, endIndent: 16),
-                  _picker(speech: false),
+                  if (!_external) _picker(speech: false),
+                  if (!_external) const Divider(indent: 16, endIndent: 16),
+                  ListTile(
+                    title: const Text('纪要服务与思考强度'),
+                    subtitle: Text(
+                      _external
+                          ? '${ep.label}\n${ep.uri!.authority} · 思考强度 ${ep.effortLabel}'
+                          : '百炼 · ${ep.effortLabel}\n支持 DeepSeek 和自定义 OpenAI 兼容接口',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _saving || _loading ? null : _service,
+                  ),
+                  if (store.externalText)
+                    TextButton.icon(
+                      icon: const Icon(Icons.link_off_rounded),
+                      label: const Text('移除外部纪要服务'),
+                      onPressed: _saving || _loading ? null : _disconnect,
+                    ),
                 ],
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
               child: Text(
-                ModelCatalog.pricingNote,
+                '${ModelCatalog.pricingNote} 思考用量可能产生额外费用。更改模型或服务后需重新开启自动处理。',
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
                   fontSize: 12,
@@ -419,7 +506,12 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
         top: false,
         minimum: const EdgeInsets.fromLTRB(18, 8, 18, 12),
         child: FilledButton(
-          onPressed: _saving || _loading || !hasKey ? null : _save,
+          onPressed:
+              _saving ||
+                  _loading ||
+                  (!hasKey && !_external && !store.externalText)
+              ? null
+              : _save,
           child: Text(_saving ? '正在保存…' : '保存模型选择'),
         ),
       ),

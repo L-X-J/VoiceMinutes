@@ -180,7 +180,7 @@ class RecordingService : Service() {
             .setShowWhen(!paused)
             .setUsesChronometer(!paused)
             .addAction(if (paused) action("继续", RESUME) else action("暂停", PAUSE))
-            .addAction(action("结束并保存", STOP))
+            .addAction(action("结束录音", STOP))
         if (Build.VERSION.SDK_INT >= 31) n.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         return n.build()
     }

@@ -9,13 +9,13 @@ import 'store.dart';
 
 const _repo = 'L-X-J/VoiceMinutes';
 const _releases = 'https://github.com/$_repo/releases';
-const _fallback = (version: '1.0.3', build: 5, arm64: false);
+const fallbackAppInfo = (version: '1.0.5', build: 7, arm64: false);
 final _version = RegExp(
   r'^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$',
 );
-typedef _AppInfo = ({String version, int build, bool arm64});
+typedef InstalledAppInfo = ({String version, int build, bool arm64});
 
-Future<_AppInfo> _installed() async {
+Future<InstalledAppInfo> installedAppInfo() async {
   try {
     final app = await audio
         .invokeMapMethod<String, dynamic>('appVersion')
@@ -30,7 +30,7 @@ Future<_AppInfo> _installed() async {
   } catch (_) {
     // Method channel is unavailable in desktop previews and widget tests.
   }
-  return _fallback;
+  return fallbackAppInfo;
 }
 
 /// Use only the repository's canonical tag and asset links. No remote HTML
@@ -145,7 +145,7 @@ bool get _occupied => store.recording != null || store.running || store.busy;
 
 Future<void> checkUpdates(BuildContext context, {required bool manual}) async {
   if (!manual && (!store.autoUpdateCheck || _occupied)) return;
-  final app = await _installed();
+  final app = await installedAppInfo();
   late AppRelease release;
   try {
     release = await AppRelease.fetch(arm64: app.arm64);
@@ -220,7 +220,9 @@ Future<void> checkUpdates(BuildContext context, {required bool manual}) async {
 }
 
 class UpdateTile extends StatefulWidget {
-  const UpdateTile({super.key});
+  const UpdateTile({super.key, this.info});
+
+  final Future<InstalledAppInfo>? info;
 
   @override
   State<UpdateTile> createState() => _UpdateTileState();
@@ -228,7 +230,7 @@ class UpdateTile extends StatefulWidget {
 
 class _UpdateTileState extends State<UpdateTile> {
   bool _checking = false, _saving = false;
-  final _info = _installed();
+  late final _info = widget.info ?? installedAppInfo();
 
   Future<void> _check() async {
     if (_checking) return;
@@ -268,10 +270,10 @@ class _UpdateTileState extends State<UpdateTile> {
           contentPadding: inset,
           leading: const Icon(Icons.system_update_outlined, size: 22),
           title: Text(_checking ? '正在检查更新…' : '检查更新', style: title),
-          subtitle: FutureBuilder<_AppInfo>(
+          subtitle: FutureBuilder<InstalledAppInfo>(
             future: _info,
             builder: (_, snapshot) {
-              final app = snapshot.data ?? _fallback;
+              final app = snapshot.data ?? fallbackAppInfo;
               return Text('当前版本 ${app.version}（${app.build}）', style: note);
             },
           ),

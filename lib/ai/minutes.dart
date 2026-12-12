@@ -264,7 +264,7 @@ class MinuteProcessor {
         .convert(
           utf8.encode(
             jsonEncode([
-              cloud.selectedText,
+              cloud.textEndpoint.identity,
               output.schemaName,
               schema,
               system,

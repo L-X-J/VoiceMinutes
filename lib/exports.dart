@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -12,75 +13,183 @@ import 'package:share_plus/share_plus.dart';
 
 import 'models.dart';
 
-/// Only copy display fields into the export. Never serialize the meeting's
-/// processing state, recording path, speaker vectors or raw provider output.
-abstract final class Exports {
-  static const _mime = {
-    'PDF': 'application/pdf',
-    'DOCX': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'TXT': 'text/plain',
-    'MD': 'text/markdown',
-    'SRT': 'application/x-subrip',
-  };
+enum ExportSection {
+  summary('会议摘要'),
+  decisions('会议决议'),
+  actions('待办事项'),
+  proposals('讨论提议'),
+  uncertainties('待确认'),
+  speakerSummaries('个人发言摘要'),
+  transcript('逐字稿'),
+  title('会议名称'),
+  date('时间与时长'),
+  tags('标签'),
+  marks('重点标记'),
+  speakers('发言人姓名'),
+  evidence('原音时间点'),
+  timestamps('逐字稿时间码');
 
-  static Future<void> share(Meeting m, String format) async {
-    final type = format.toUpperCase();
-    final data = await bytes(m, type);
-    final name = _plain(m.title)
+  const ExportSection(this.label);
+  final String label;
+
+  bool get isContent =>
+      this == summary || _groups.contains(this) || this == transcript;
+}
+
+const _groups = [
+  ExportSection.decisions,
+  ExportSection.actions,
+  ExportSection.proposals,
+  ExportSection.uncertainties,
+  ExportSection.speakerSummaries,
+];
+
+enum ExportStyle { title, meta, heading, speaker, body }
+
+typedef ExportEntry = (ExportStyle, String);
+
+const _mime = {
+  'PDF': 'application/pdf',
+  'DOCX':
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'TXT': 'text/plain',
+  'MD': 'text/markdown',
+  'SRT': 'application/x-subrip',
+};
+
+/// The preview and file writers share this immutable snapshot. It contains only
+/// selected display fields, never a Meeting, source audio or provider state.
+final class ExportDocument {
+  ExportDocument._(this.type, String title, List<ExportEntry> content)
+    : entries = List.unmodifiable(content) {
+    final name = _plain(title)
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .replaceAll(RegExp(r'^\.+|[. ]+$'), '');
     final slug = name.isEmpty
         ? '会议记录'
         : String.fromCharCodes(name.runes.take(48));
+    filename = '$slug.${type.toLowerCase()}';
+  }
+
+  final String type;
+  late final String filename;
+  final List<ExportEntry> entries;
+  bool get formatted => type == 'DOCX' || type == 'PDF';
+
+  Future<Uint8List> bytes() async {
+    if (type == 'DOCX') return compute(_word, entries);
+    if (type == 'PDF') {
+      final font = await rootBundle.load('assets/fonts/NotoSansSC-Regular.ttf');
+      return compute(_pdf, (entries, font));
+    }
+    return utf8.encode(entries.map((entry) => entry.$2).join());
+  }
+
+  Future<void> share({required Rect sharePositionOrigin}) async {
+    final data = await bytes();
     final dir = await (await getTemporaryDirectory()).createTemp('vm-export-');
     try {
-      final file = File('${dir.path}/$slug.${type.toLowerCase()}');
+      final file = File('${dir.path}/$filename');
       await file.writeAsBytes(data);
       await SharePlus.instance.share(
-        ShareParams(files: [XFile(file.path, mimeType: _mime[type])]),
+        ShareParams(
+          files: [XFile(file.path, mimeType: _mime[type])],
+          sharePositionOrigin: sharePositionOrigin,
+        ),
       );
     } finally {
       // On Android the receiving app reads share_plus's FileProvider copy.
       if (await dir.exists()) await dir.delete(recursive: true);
     }
   }
-
-  static Future<Uint8List> bytes(Meeting m, String format) async {
-    final type = format.toUpperCase();
-    if (!_mime.containsKey(type)) throw FormatException('不支持的导出格式');
-    if (type == 'SRT') return _srt(m);
-    final entries = _entries(m);
-    if (type == 'DOCX') return compute(_word, entries);
-    if (type == 'PDF') {
-      final font = await rootBundle.load('assets/fonts/NotoSansSC-Regular.ttf');
-      return compute(_pdf, (entries, font));
-    }
-    final text = StringBuffer();
-    for (final (kind, value) in entries) {
-      if (type == 'MD') {
-        final escaped = value.replaceAllMapped(
-          RegExp(r'[\\`*_{}\[\]()<>#+!|~-]'),
-          (match) => '\\${match[0]}',
-        );
-        text.writeln(switch (kind) {
-          _Kind.title => '# $escaped',
-          _Kind.heading => '## $escaped',
-          _Kind.speaker => '**$escaped**',
-          _ => escaped,
-        });
-        text.writeln();
-      } else {
-        if (kind == _Kind.heading || kind == _Kind.speaker) text.writeln();
-        text.writeln(value);
-      }
-    }
-    return utf8.encode(text.toString());
-  }
 }
 
-enum _Kind { title, meta, heading, speaker, body }
+abstract final class Exports {
+  static Set<ExportSection> available(Meeting m) {
+    final sections = {
+      ExportSection.date,
+      if (_plain(m.title).isNotEmpty) ExportSection.title,
+      if (m.tags.isNotEmpty) ExportSection.tags,
+      if (m.marks.isNotEmpty) ExportSection.marks,
+      if (_hasText(m.minutes['summary'])) ExportSection.summary,
+    };
+    final ids = <String>{};
+    for (final s in m.segments) {
+      ids.add(s.id);
+      if (_hasText(_transcript(s))) {
+        sections.addAll([ExportSection.transcript, ExportSection.timestamps]);
+      }
+      if (s.speaker.isNotEmpty) sections.add(ExportSection.speakers);
+    }
+    for (final group in _groups) {
+      for (final row in _items(m, group)) {
+        sections.add(group);
+        if (_hasText(row['ownerId']) || _hasText(row['ownerName'])) {
+          sections.add(ExportSection.speakers);
+        }
+        final refs = row['evidenceSegmentIds'];
+        if (refs is List && refs.any(ids.contains)) {
+          sections.add(ExportSection.evidence);
+        }
+      }
+    }
+    return sections;
+  }
 
-typedef _Entry = (_Kind, String);
+  static ExportDocument preview(
+    Meeting m,
+    String format, {
+    Set<ExportSection>? sections,
+  }) {
+    final type = format.toUpperCase();
+    if (!_mime.containsKey(type)) throw const FormatException('不支持的导出格式');
+    final selected = sections ?? ExportSection.values.toSet();
+    final title = selected.contains(ExportSection.title) ? m.title : '';
+    if (type == 'SRT') {
+      if (!selected.contains(ExportSection.transcript)) {
+        throw const FormatException('导出字幕需要勾选逐字稿');
+      }
+      return ExportDocument._(
+        type,
+        title,
+        _srt(m, selected.contains(ExportSection.speakers)),
+      );
+    }
+    final entries = _entries(m, selected);
+    if (entries.isEmpty) throw const FormatException('请至少选择一项可导出的内容');
+    return ExportDocument._(type, title, switch (type) {
+      'MD' || 'TXT' => [
+        for (final (kind, value) in entries)
+          (ExportStyle.body, _textBlock(type, kind, value)),
+      ],
+      _ => entries,
+    });
+  }
+
+  static Future<Uint8List> bytes(
+    Meeting m,
+    String format, {
+    Set<ExportSection>? sections,
+  }) async => preview(m, format, sections: sections).bytes();
+}
+
+String _textBlock(String type, ExportStyle kind, String value) {
+  if (type == 'TXT') {
+    final gap = kind == ExportStyle.heading || kind == ExportStyle.speaker;
+    return gap ? '\n$value\n' : '$value\n';
+  }
+  final escaped = value.replaceAllMapped(
+    RegExp(r'[\\`*_{}\[\]()<>#+!|~-]'),
+    (match) => '\\${match[0]}',
+  );
+  final line = switch (kind) {
+    ExportStyle.title => '# $escaped',
+    ExportStyle.heading => '## $escaped',
+    ExportStyle.speaker => '**$escaped**',
+    _ => escaped,
+  };
+  return '$line\n\n';
+}
 
 String _plain(String value) => value
     .replaceAll(RegExp(r'[\x00-\x1f\x7f\u2028\u2029\ufffe\uffff]+'), ' ')
@@ -98,11 +207,11 @@ const _forest = '00685F';
 const _ink = '172425';
 const _muted = '536266';
 
-Future<Uint8List> _pdf((List<_Entry>, ByteData) args) async {
+Future<Uint8List> _pdf((List<ExportEntry>, ByteData) args) async {
   final (entries, data) = args;
   final font = pw.Font.ttf(data);
   final document = pw.Document(
-    title: entries.first.$2,
+    title: entries.first.$1 == ExportStyle.title ? entries.first.$2 : '会议记录',
     creator: '声笺 VoiceMinutes',
     theme: pw.ThemeData.withFont(base: font),
   );
@@ -114,11 +223,11 @@ Future<Uint8List> _pdf((List<_Entry>, ByteData) args) async {
   final muted = style(_muted, 9);
   final green = style(_forest, 10);
   final styles = {
-    _Kind.title: style(_ink, 22),
-    _Kind.meta: muted,
-    _Kind.heading: style(_forest, 14),
-    _Kind.speaker: green,
-    _Kind.body: style(_ink, 11),
+    ExportStyle.title: style(_ink, 22),
+    ExportStyle.meta: muted,
+    ExportStyle.heading: style(_forest, 14),
+    ExportStyle.speaker: green,
+    ExportStyle.body: style(_ink, 11),
   };
   document.addPage(
     pw.MultiPage(
@@ -155,12 +264,12 @@ Future<Uint8List> _pdf((List<_Entry>, ByteData) args) async {
       ),
       build: (_) => [
         for (final (kind, value) in entries) ...[
-          if (kind == _Kind.heading || kind == _Kind.speaker) ...[
-            pw.NewPage(freeSpace: kind == _Kind.heading ? 92 : 58),
-            pw.SizedBox(height: kind == _Kind.heading ? 10 : 4),
+          if (kind == ExportStyle.heading || kind == ExportStyle.speaker) ...[
+            pw.NewPage(freeSpace: kind == ExportStyle.heading ? 92 : 58),
+            pw.SizedBox(height: kind == ExportStyle.heading ? 10 : 4),
           ],
           pw.Text(value, style: styles[kind], overflow: pw.TextOverflow.span),
-          pw.SizedBox(height: kind == _Kind.speaker ? 2 : 6),
+          pw.SizedBox(height: kind == ExportStyle.speaker ? 2 : 6),
         ],
       ],
     ),
@@ -168,7 +277,7 @@ Future<Uint8List> _pdf((List<_Entry>, ByteData) args) async {
   return document.save();
 }
 
-Uint8List _word(List<_Entry> entries) {
+Uint8List _word(List<ExportEntry> entries) {
   const rel =
       'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -199,19 +308,19 @@ Uint8List _word(List<_Entry> entries) {
   final body = StringBuffer();
   for (final (kind, value) in entries) {
     final (color, size, before, after) = switch (kind) {
-      _Kind.title => (_ink, 42, 0, 140),
-      _Kind.meta => (_muted, 19, 0, 60),
-      _Kind.heading => (_forest, 30, 260, 90),
-      _Kind.speaker => (_forest, 21, 120, 45),
-      _Kind.body => (_ink, 22, 0, 100),
+      ExportStyle.title => (_ink, 42, 0, 140),
+      ExportStyle.meta => (_muted, 19, 0, 60),
+      ExportStyle.heading => (_forest, 30, 260, 90),
+      ExportStyle.speaker => (_forest, 21, 120, 45),
+      ExportStyle.body => (_ink, 22, 0, 100),
     };
-    final display = kind != _Kind.meta && kind != _Kind.body;
+    final display = kind != ExportStyle.meta && kind != ExportStyle.body;
     body.write('''
 <w:p>
  <w:pPr>
   ${display ? '<w:keepNext/>' : ''}
   <w:spacing w:before="$before" w:after="$after" w:line="320" w:lineRule="auto"/>
-  ${kind == _Kind.heading ? '<w:outlineLvl w:val="0"/>' : ''}
+  ${kind == ExportStyle.heading ? '<w:outlineLvl w:val="0"/>' : ''}
  </w:pPr>
  <w:r><w:rPr>
    <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft YaHei"/>
@@ -240,112 +349,144 @@ String _speaker(Meeting m, Segment segment) =>
 String _transcript(Segment segment) =>
     segment.text.trim().isEmpty ? segment.raw : segment.text;
 
-Uint8List _srt(Meeting m) {
-  final result = StringBuffer();
-  var count = 0;
+List<ExportEntry> _srt(Meeting m, bool speakers) {
+  final cues = <ExportEntry>[];
   for (final segment in m.segments) {
     final text = _plain(_transcript(segment));
     if (segment.end <= segment.start || segment.start < 0 || text.isEmpty) {
       continue;
     }
-    final cue = '${_speaker(m, segment)}：$text'
+    final cue = (speakers ? '${_speaker(m, segment)}：$text' : text)
         .replaceAll('<', '＜')
         .replaceAll('>', '＞');
-    result.write(
-      '${++count}\r\n'
-      '${_time(segment.start, millis: true)} --> ${_time(segment.end, millis: true)}\r\n'
-      '$cue\r\n\r\n',
-    );
+    cues.add((
+      ExportStyle.body,
+      '${cues.length + 1}\r\n'
+          '${_time(segment.start, millis: true)} --> ${_time(segment.end, millis: true)}\r\n'
+          '$cue\r\n\r\n',
+    ));
   }
-  if (count == 0) throw const FormatException('暂无可导出的字幕，请先完成转写');
-  return utf8.encode(result.toString());
+  if (cues.isEmpty) throw const FormatException('暂无可导出的字幕，请先完成转写');
+  return cues;
 }
 
-List<_Entry> _entries(Meeting m) {
-  final entries = <_Entry>[];
-  void append(_Kind kind, String text) {
+bool _hasText(Object? text) => text is String && _plain(text).isNotEmpty;
+
+Iterable<Map> _items(Meeting m, ExportSection group) {
+  final rows = m.minutes[group.name];
+  if (rows is! List) return const [];
+  return rows.whereType<Map>().where((item) => _hasText(item['text']));
+}
+
+String _owner(Meeting m, Map item) {
+  final id = item['ownerId'];
+  if (id is String && id.trim().isNotEmpty) return _plain(m.display(id));
+  final name = item['ownerName'];
+  return name is String ? _plain(name) : '';
+}
+
+List<ExportEntry> _entries(Meeting m, Set<ExportSection> sections) {
+  final entries = <ExportEntry>[];
+  void append(ExportStyle kind, String text) {
     for (final line in const LineSplitter().convert(text)) {
       final value = _plain(line);
       if (value.isNotEmpty) entries.add((kind, value));
     }
   }
 
-  void body(String text) => append(_Kind.body, text);
+  void body(String text) => append(ExportStyle.body, text);
 
-  final date = m.created.toLocal();
-  final stamp =
-      '${date.year} 年 ${date.month} 月 ${date.day} 日   ${_two(date.hour)}:${_two(date.minute)}';
-  append(_Kind.title, _plain(m.title).isEmpty ? '会议记录' : _plain(m.title));
-  append(_Kind.meta, '$stamp      /      ${_time(m.ms)}');
-  final speakers = m.segments
-      .where((s) => s.speaker != 'overlap' && s.speaker != 'unknown')
-      .map((s) => _plain(m.display(s.speaker)))
-      .toSet();
-  if (speakers.isNotEmpty) append(_Kind.meta, '发言人    ${speakers.join('、')}');
-  if (m.tags.isNotEmpty) append(_Kind.meta, '标签    ${m.tags.join('、')}');
-  if (m.marks.isNotEmpty) {
-    append(_Kind.meta, '重点标记    ${m.marks.map(_time).join('    ')}');
+  final showNames = sections.contains(ExportSection.speakers);
+  if (sections.contains(ExportSection.title)) {
+    append(
+      ExportStyle.title,
+      _plain(m.title).isEmpty ? '会议记录' : _plain(m.title),
+    );
+  }
+  if (sections.contains(ExportSection.date)) {
+    final date = m.created.toLocal();
+    final stamp =
+        '${date.year} 年 ${date.month} 月 ${date.day} 日   ${_two(date.hour)}:${_two(date.minute)}';
+    append(ExportStyle.meta, '$stamp      /      ${_time(m.ms)}');
+  }
+  if (showNames) {
+    final speakers = m.segments
+        .where(
+          (s) =>
+              s.speaker.isNotEmpty &&
+              s.speaker != 'overlap' &&
+              s.speaker != 'unknown',
+        )
+        .map((s) => _plain(m.display(s.speaker)))
+        .toSet();
+    if (speakers.isNotEmpty) {
+      append(ExportStyle.meta, '发言人    ${speakers.join('、')}');
+    }
+  }
+  if (sections.contains(ExportSection.tags) && m.tags.isNotEmpty) {
+    append(ExportStyle.meta, '标签    ${m.tags.join('、')}');
+  }
+  if (sections.contains(ExportSection.marks) && m.marks.isNotEmpty) {
+    append(ExportStyle.meta, '重点标记    ${m.marks.map(_time).join('    ')}');
   }
 
   final summary = m.minutes['summary'];
-  if (summary is String && summary.trim().isNotEmpty) {
-    append(_Kind.heading, '会议摘要');
+  if (sections.contains(ExportSection.summary) && _hasText(summary)) {
+    append(ExportStyle.heading, ExportSection.summary.label);
     body(summary);
   }
-  final lookup = {for (final segment in m.segments) segment.id: segment.start};
-  const groups = {
-    'decisions': '会议决议',
-    'actions': '待办事项',
-    'proposals': '讨论提议',
-    'uncertainties': '待确认',
-    'speakerSummaries': '个人发言摘要',
+  final lookup = {
+    if (sections.contains(ExportSection.evidence))
+      for (final segment in m.segments) segment.id: segment.start,
   };
-  for (final group in groups.entries) {
-    final rows = m.minutes[group.key];
-    if (rows is! List) continue;
+  for (final group in _groups.where(sections.contains)) {
     var index = 0;
-    for (final item in rows.whereType<Map>()) {
-      final text = item['text'];
-      if (text is! String || text.trim().isEmpty) continue;
-      if (++index == 1) append(_Kind.heading, group.value);
-      final id = item['ownerId'];
-      final name = id is String && id.trim().isNotEmpty
-          ? _plain(m.display(id))
-          : '';
+    for (final item in _items(m, group)) {
+      final text = item['text'] as String;
+      if (++index == 1) append(ExportStyle.heading, group.label);
+      final name = showNames ? _owner(m, item) : '';
       final number = '${_two(index)}    ';
-      if (group.key == 'actions') {
+      if (group == ExportSection.actions) {
         final due = item['dueText'];
         final deadline = due is String && due.trim().isNotEmpty ? due : '未定';
         body('$number${item['done'] == true ? '已完成' : '待办'}    $text');
-        append(
-          _Kind.meta,
-          '负责人    ${name.isEmpty ? '未定' : name}      /      期限    $deadline',
-        );
-      } else if (group.key == 'speakerSummaries' && name.isNotEmpty) {
-        append(_Kind.speaker, name);
+        final owner = showNames
+            ? '负责人    ${name.isEmpty ? '未定' : name}      /      '
+            : '';
+        append(ExportStyle.meta, '$owner期限    $deadline');
+      } else if (group == ExportSection.speakerSummaries && name.isNotEmpty) {
+        append(ExportStyle.speaker, name);
         body(text);
       } else {
         body('$number$text');
       }
       final ids = item['evidenceSegmentIds'];
-      if (ids is List) {
+      if (lookup.isNotEmpty && ids is List) {
         final times =
             ids.map((id) => lookup[id]).whereType<int>().toSet().toList()
               ..sort();
         if (times.isNotEmpty) {
-          append(_Kind.meta, '原音    ${times.map(_time).join('    ')}');
+          append(ExportStyle.meta, '原音    ${times.map(_time).join('    ')}');
         }
       }
     }
   }
-  var hasTranscript = false;
-  for (final segment in m.segments) {
-    final text = _transcript(segment);
-    if (text.trim().isEmpty) continue;
-    if (!hasTranscript) append(_Kind.heading, '逐字稿');
-    hasTranscript = true;
-    append(_Kind.speaker, '${_time(segment.start)}    ${_speaker(m, segment)}');
-    body(text);
+  if (sections.contains(ExportSection.transcript)) {
+    var hasTranscript = false;
+    for (final segment in m.segments) {
+      final text = _transcript(segment);
+      if (!_hasText(text)) continue;
+      if (!hasTranscript) {
+        append(ExportStyle.heading, ExportSection.transcript.label);
+      }
+      hasTranscript = true;
+      final label = [
+        if (sections.contains(ExportSection.timestamps)) _time(segment.start),
+        if (showNames) _speaker(m, segment),
+      ];
+      if (label.isNotEmpty) append(ExportStyle.speaker, label.join('    '));
+      body(text);
+    }
   }
   return entries;
 }
