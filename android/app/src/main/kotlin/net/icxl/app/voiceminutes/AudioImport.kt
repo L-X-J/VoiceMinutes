@@ -8,8 +8,95 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import androidx.annotation.Keep
 import java.io.File
 import java.nio.ByteBuffer
+
+// The optional NDK decoder only receives a read-only descriptor for the
+// selected item. AudioVault, cancellation and progress remain managed here.
+@Keep
+internal class NativeAacImport(
+    private val dir: File,
+    private val job: ProcessingJob,
+    private val encrypted: Boolean,
+) {
+    private companion object {
+        val available by lazy {
+            try {
+                System.loadLibrary("vm_import")
+                true
+            } catch (_: LinkageError) {
+                false
+            }
+        }
+    }
+
+    private var vault: AudioVault? = null
+    private external fun decodeFd(fd: Int, offset: Long, length: Long): Boolean
+
+    // Called synchronously on the import worker, at most 32 KiB of PCM per
+    // callback. Never retain the reused native callback array.
+    private fun onPcm(bytes: ByteArray, size: Int, durationMs: Long) {
+        job.checkActive()
+        if (vault == null) {
+            job.totalMs = durationMs
+            job.stage = if (encrypted) "解码并加密保存" else "解码并保存到本机"
+        }
+        if (size == 0) return
+        val writer = vault ?: AudioVault.create(dir, encrypted = encrypted, importing = true)
+            .also { vault = it }
+        writer.append(bytes, size)
+        job.processedMs = writer.ms
+    }
+
+    // A non-seekable URI, unsupported profile or incompatible vendor codec
+    // falls back to the regular extractor. Cancellation and vault errors
+    // propagate unchanged and must never trigger a second decode.
+    fun decodeOrPrepareFallback(context: Context, uri: Uri, fallback: MediaExtractor): Long? {
+        val source = if (available) try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")
+        } catch (_: java.io.IOException) {
+            null
+        } else null
+        if (source == null) {
+            fallback.setDataSource(context, uri, null)
+            return null
+        }
+        var finished = false
+        try {
+            val ok = source.use {
+                val length = it.length
+                job.checkActive()
+                val decoded = length >= 8 && try {
+                    decodeFd(it.parcelFileDescriptor.fd, it.startOffset, length)
+                } catch (_: UnsatisfiedLinkError) {
+                    false
+                }
+                if (decoded && (vault?.ms ?: 0L) > 0) return@use true
+                // Reuse the authorized handle. A one-shot share provider
+                // need not allow the URI to be opened a second time.
+                job.checkActive()
+                fallback.setDataSource(it)
+                false
+            }
+            job.checkActive()
+            if (!ok) return null
+            val writer = checkNotNull(vault)
+            job.stage = "正在完成导入"
+            writer.flush()
+            job.checkActive()
+            finished = true
+            return writer.ms
+        } finally {
+            if (!finished) {
+                if (vault != null) AudioVault.discardPartial(dir)
+                job.processedMs = 0
+                job.totalMs = 0
+                job.stage = "正在读取音频"
+            }
+        }
+    }
+}
 
 internal object AudioImport {
     fun decode(
@@ -31,7 +118,13 @@ internal object AudioImport {
         var finished = false
         try {
             job.checkActive()
-            ex.setDataSource(context, uri, null)
+            if (name.endsWith(".m4a", true) || name.endsWith(".mp4", true)) {
+                NativeAacImport(dir, job, encrypted).decodeOrPrepareFallback(context, uri, ex)?.let {
+                    return mapOf("name" to name, "ms" to it)
+                }
+            } else {
+                ex.setDataSource(context, uri, null)
+            }
             job.checkActive()
             val id = (0 until ex.trackCount).firstOrNull {
                 ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true

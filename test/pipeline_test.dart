@@ -96,7 +96,9 @@ void main() {
         return _asrOutput({'text': 'Meeting starts at nine.'});
       }
       expect(data['model'], 'qwen-plus');
-      return _reply('{"ok":true}');
+      return _reply(
+        '{"decisions":[{"text":"同意周五发布。","evidenceSegmentIds":["t0"]}],"proposals":[]}',
+      );
     });
     await Pipeline(key: 'test', workspace: 'llm-123', client: client).test();
     expect(count, 2);
@@ -194,8 +196,15 @@ void main() {
           expect(body['model'], 'qwen-flash');
           expect(req.url.path, '/compatible-mode/v1/chat/completions');
           expect(body['enable_thinking'], isFalse);
-          expect(body['response_format'], {'type': 'json_object'});
-          if (calls == 1) return _reply('{"ok":true}');
+          expect(body['response_format']['type'], 'json_schema');
+          expect(body['response_format']['json_schema']['strict'], isTrue);
+          expect(body['stream'], isTrue);
+          expect(body.containsKey('max_tokens'), isFalse);
+          if (calls == 1) {
+            return _reply(
+              '{"decisions":[{"text":"同意周五发布。","evidenceSegmentIds":["t0"]}],"proposals":[]}',
+            );
+          }
           final role = _role(body['messages'][0]['content']);
           roles.add(role);
           return _reply(_content(role));

@@ -125,6 +125,13 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(null)
             }
+            "encodeVaultAac" -> execute(result, encoding) {
+                aac.encodeVault(
+                    dir(),
+                    number("start").toLong(), number("end").toLong(),
+                    call.argument<Boolean>("first") == true, call.argument<Boolean>("last") == true,
+                )
+            }
             "encodeAac" -> execute(result, encoding) {
                 val pcm = call.argument<ByteArray>("pcm") ?: throw AudioProblem("缺少音频片段")
                 aac.encode(pcm, call.argument<Boolean>("first") == true, call.argument<Boolean>("last") == true)

@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import 'minute_schema.dart';
 import 'temporary_audio.dart';
 
 part 'file_transcription.dart';
@@ -21,6 +22,17 @@ class ProcessingFailure implements Exception {
 
   @override
   String toString() => message;
+}
+
+class OutputTruncated extends ProcessingFailure {
+  const OutputTruncated() : super('模型输出达到长度上限，未保存不完整的纪要');
+}
+
+void _checkFinish(Object? reason) {
+  if (reason == 'length') throw const OutputTruncated();
+  if (reason != null && reason != 'stop') {
+    throw const ProcessingFailure('模型未完整返回纪要，请检查输入或更换模型');
+  }
 }
 
 /// Encode a single mono PCM16LE window, never a whole meeting.
@@ -103,6 +115,7 @@ class Bailian {
     String asrModel = Bailian.asrModel,
     String textModel = Bailian.textModel,
     http.Client? client,
+    this.textIdleTimeout = const Duration(seconds: 150),
   }) : selectedAsr = asrModel,
        selectedText = textModel,
        _key = key.trim(),
@@ -132,6 +145,7 @@ class Bailian {
   final String _key;
   final Uri _endpoint;
   final http.Client _client;
+  final Duration textIdleTimeout;
   bool _closed = false;
 
   void close() {
@@ -196,15 +210,59 @@ class Bailian {
     );
   }
 
-  Future<String> json(String task, Object data, {int maxTokens = 8192}) {
+  /// Use the same nested citations schema as a real minutes request. The probe
+  /// contains no meeting data and exercises arrays as well as required fields.
+  Future<void> probeText() async {
+    final text = await json(
+      '结构化输出测试。请将唯一一句话作为已通过的决议，原文逐字放在 text 中。'
+      'evidenceSegmentIds 填入其 id 组成的数组，proposals 为空数组。',
+      const {
+        'transcript': [
+          {'id': 't0', 'text': '同意周五发布。'},
+        ],
+      },
+      schema: MinuteSchema.decisions.schema,
+      name: MinuteSchema.decisions.schemaName,
+    );
+    try {
+      if (jsonDecode(text)
+          case {
+            'decisions': [{'text': String line, 'evidenceSegmentIds': ['t0']}],
+            'proposals': [],
+          }
+          when line.contains('周五')) {
+        return;
+      }
+    } on FormatException {
+      // No provider text is exposed.
+    }
+    throw const ProcessingFailure('模型未通过纪要格式和原句引用校验，请选择其他文字模型');
+  }
+
+  Future<String> json(
+    String task,
+    Object data, {
+    Map<String, dynamic>? schema,
+    String? name,
+  }) {
     return _completion(
       {
         'model': selectedText,
-        'response_format': {'type': 'json_object'},
-        'stream': false,
+        'response_format': schema == null
+            ? {'type': 'json_object'}
+            : {
+                'type': 'json_schema',
+                'json_schema': {
+                  'name': name!,
+                  'strict': true,
+                  'schema': schema,
+                },
+              },
+        'stream': true,
         'enable_thinking': false,
         'temperature': 0.1,
-        'max_tokens': maxTokens,
+        // Model Studio discourages max_tokens for structured output: a hard
+        // cut here can invalidate the final object even if it fits context.
         'messages': [
           {
             'role': 'system',
@@ -216,10 +274,11 @@ class Bailian {
         ],
       },
       decode: (decoded) {
-        if (decoded case {
-          'choices': [{'message': {'content': String text}}, ...],
-        }) {
-          return text.trim();
+        if (decoded case {'choices': [Map first, ...]}) {
+          _checkFinish(first['finish_reason']);
+          if (first['message'] case {'content': String text}) {
+            return text.trim();
+          }
         }
         throw const FormatException();
       },
@@ -280,15 +339,8 @@ class Bailian {
     if (speech.isEmpty) {
       throw const ProcessingFailure('语音接口已响应，但测试语音未识别');
     }
-    final text = await json('这是连接测试，请返回 {"ok":true}。', {
-      'transcript': speech,
-    }, maxTokens: 64);
-    try {
-      if (jsonDecode(text) case {'ok': true}) return;
-    } on FormatException {
-      // Do not display the raw provider response or retry a paid probe.
-    }
-    throw const ProcessingFailure('语音测试通过，但文本模型未按要求返回 JSON，请检查模型选择');
+    // Do not forward transcribed audio to the text endpoint during setup.
+    await probeText();
   }
 
   Future<T> _completion<T>(
@@ -314,19 +366,29 @@ class Bailian {
               TransferableTypedData.fromList([audio]),
             );
       final timeout = Duration(
-        seconds: audio == null ? 120 : max(180, 120 + audio.length ~/ 32000),
+        seconds: audio == null ? 720 : max(180, 120 + audio.length ~/ 32000),
       );
       for (var attempt = 0; ; attempt++) {
         if (_closed) throw const ProcessingFailure('任务已停止');
-        final request = http.Request('POST', endpoint)
-          ..followRedirects = false
-          ..headers.addAll({
-            'Content-Type': 'application/json',
-            if (nativeAsr) 'X-DashScope-SSE': 'disable',
-            'Authorization': 'Bearer $_key',
-          })
-          ..bodyBytes = body;
-        final result = await _send(request).timeout(timeout);
+        final abort = Completer<void>();
+        final request =
+            http.AbortableRequest('POST', endpoint, abortTrigger: abort.future)
+              ..followRedirects = false
+              ..headers.addAll({
+                'Content-Type': 'application/json',
+                if (nativeAsr)
+                  'X-DashScope-SSE': 'disable'
+                else
+                  'Accept': 'text/event-stream',
+                'Authorization': 'Bearer $_key',
+              })
+              ..bodyBytes = body;
+        late final http.Response result;
+        try {
+          result = await _send(request, speech: nativeAsr).timeout(timeout);
+        } finally {
+          if (!abort.isCompleted) abort.complete();
+        }
         final status = result.statusCode;
         if (status == 429 && attempt == 0) {
           final delay = int.tryParse(result.headers['retry-after'] ?? '') ?? 3;
@@ -339,11 +401,12 @@ class Bailian {
         }
         if (status != 200) {
           final message = switch (status) {
+            400 when !nativeAsr => '模型未接受结构化请求，请在设置中验证或更换文字模型',
             401 => '密钥无效或已失效，请核对北京地域 Key',
             402 => '余额不足，请前往阿里云检查账单',
             403 => '访问受限，请检查模型授权、余额和北京业务空间',
             404 => '模型或接入地址不可用，请检查北京业务空间 ID',
-            413 => '输入过长，请缩短录音片段',
+            413 => nativeAsr ? '输入过长，请缩短录音片段' : '本批文字超过模型输入上限，请更换长上下文模型',
             429 => '已达调用限额，请稍后重试或查看百炼配额',
             >= 500 => '百炼暂时不可用，重试前请核对用量',
             >= 300 && < 400 => '已阻止接口重定向，未向其他地址提供密钥',
@@ -357,7 +420,7 @@ class Bailian {
     } on ProcessingFailure {
       rethrow;
     } on TimeoutException {
-      throw ProcessingFailure('$model 响应超时，可能已计费，请核对用量后重试');
+      throw ProcessingFailure('$model 响应超时，已保留完成的步骤，可能已计费，请核对用量后继续');
     } on FormatException {
       throw ProcessingFailure('$model 返回格式异常，请核对用量后重试');
     } on Exception {
@@ -366,10 +429,89 @@ class Bailian {
     }
   }
 
-  Future<http.Response> _send(http.Request request) async {
-    final stream = await _client.send(request);
+  // Bound both the unparsed SSE framing (including a single unterminated
+  // line) and the actual completion. Never return a prefix after a disconnect.
+  Future<Map<String, dynamic>> _receiveText(Stream<List<int>> source) async {
+    var received = 0;
+    final text = StringBuffer();
+    var stopped = false, done = false;
+    final lines = source
+        .map((bytes) {
+          received += bytes.length;
+          if (received > 16 * 1024 * 1024) {
+            throw const ProcessingFailure('文字模型响应过长，已停止读取');
+          }
+          return bytes;
+        })
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+    await for (final line in lines) {
+      if (!line.startsWith('data:')) continue;
+      final body = line.substring(5).trim();
+      if (body.isEmpty) continue;
+      if (body == '[DONE]') {
+        done = true;
+        break;
+      }
+      final frame = jsonDecode(body);
+      if (frame is! Map ||
+          frame['error'] != null ||
+          frame['choices'] is! List) {
+        throw const ProcessingFailure('文字模型流式响应异常，未采用不完整内容');
+      }
+      final choices = frame['choices'] as List;
+      if (choices.isEmpty) continue; // Optional consumption metadata.
+      final choice = choices.first;
+      if (choice is! Map || stopped) throw const FormatException();
+      final delta = choice['delta'];
+      if (delta is Map && delta['content'] is String) {
+        text.write(delta['content']);
+        if (text.length > 1024 * 1024) {
+          throw const ProcessingFailure('文字模型输出过长，已停止读取');
+        }
+      }
+      final reason = choice['finish_reason'];
+      if (reason != null && reason != '' && reason != 'null') {
+        _checkFinish(reason);
+        stopped = true;
+      }
+    }
+    if (!stopped || !done) {
+      throw const ProcessingFailure('文字模型返回中断，已保留完成的步骤，请核对用量后继续');
+    }
+    return {
+      'choices': [
+        {
+          'message': {'content': text.toString()},
+          'finish_reason': 'stop',
+        },
+      ],
+    };
+  }
+
+  Future<http.Response> _send(
+    http.Request request, {
+    required bool speech,
+  }) async {
+    final reply = await _client
+        .send(request)
+        .timeout(speech ? const Duration(minutes: 15) : textIdleTimeout);
+    final stream = speech
+        ? reply.stream
+        : reply.stream.timeout(textIdleTimeout);
+    final mime = reply.headers['content-type']
+        ?.split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    if (!speech && reply.statusCode == 200 && mime == 'text/event-stream') {
+      final response = await _receiveText(stream);
+      return http.Response.bytes(utf8.encode(jsonEncode(response)), 200);
+    }
+    // Some compatibility endpoints return a complete JSON response even
+    // when streaming was requested. Preserve strict validation in both paths.
     final buffer = BytesBuilder(copy: false);
-    await for (final bytes in stream.stream) {
+    await for (final bytes in stream) {
       if (buffer.length + bytes.length > 2 * 1024 * 1024) {
         throw const ProcessingFailure('响应内容过长，已停止读取');
       }
@@ -377,8 +519,8 @@ class Bailian {
     }
     return http.Response.bytes(
       buffer.takeBytes(),
-      stream.statusCode,
-      headers: stream.headers,
+      reply.statusCode,
+      headers: reply.headers,
     );
   }
 }

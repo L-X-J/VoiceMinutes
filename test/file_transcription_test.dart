@@ -222,11 +222,14 @@ void main() {
         if (req.url.path == '/api/v1/tasks/$_task') return _done();
         if (req.url.path == '/result.json') return _results(req);
         if (req.url.path == '/compatible-mode/v1/chat/completions') {
-          expect(utf8.decode(req.bodyBytes), contains('甲乙甲继续无标签'));
+          expect(utf8.decode(req.bodyBytes), isNot(contains('甲乙甲继续无标签')));
+          expect(utf8.decode(req.bodyBytes), contains('meeting_decisions'));
           return _json({
             'choices': [
               {
-                'message': {'content': '{"ok":true}'},
+                'message': {
+                  'content': '{"decisions":[{"text":"同意周五发布。","evidenceSegmentIds":["t0"]}],"proposals":[]}',
+                },
               },
             ],
           });

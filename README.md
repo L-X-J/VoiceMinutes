@@ -7,7 +7,7 @@
 
 **[下载 Android 最新版](https://github.com/L-X-J/VoiceMinutes/releases/latest)** · [安装与使用](docs/guide.md) · [配置百炼](docs/key-guide.svg) · [模型与费用](docs/models-prices.md)
 
-[录音到纪要的流程图与时序图](docs/recording-flow.md) · [隐私说明](docs/privacy.md) · [云端转写与发言人](docs/models.md) · [版本记录](CHANGELOG.md) · [验证记录](docs/verification.md)
+[录音到纪要的流程图与时序图](docs/recording-flow.md) · [旧版流程图（1.0.2）](https://github.com/L-X-J/VoiceMinutes/blob/f7522a9fe87d6a1961f72e8c052512128236822f/docs/recording-flow.md) · [隐私说明](docs/privacy.md) · [云端转写与发言人](docs/models.md) · [版本记录](CHANGELOG.md) · [验证记录](docs/verification.md)
 </div>
 
 | 会议库 | 现场录音 | AI 纪要 |
@@ -24,10 +24,11 @@
 - 点「上传录音」选文件，或从其他应用分享给声笺。支持设备解码器可读取的 WAV、M4A、MP3、AAC、FLAC。导入时先在本机解码、转换并保存副本。进度区显示当前步骤和耗时，能读取总时长时还会显示百分比。可取消导入，原文件保留。
 - 首页和设置中的「本机录音加密」默认开启。关闭并确认后，后续录音和导入的音频副本以明文 PCM 保存在应用私有目录。更改开关不改写已有录音。接收其他应用分享的音频时，可单独选择「本次导入加密」。
 - 在「设置 → 阿里云百炼」填入北京地域的 API Key。默认使用公共域名，账号如需专属接入点，可填写同一业务空间的 ID。无需另配对象存储。
-- 在「设置 → 模型与费用」分别选择语音识别和文字纪要模型，查看每分钟人民币估算。使用同一把 Key 即可刷新模型列表。切换后可用内置 1.89 秒的短音频测试所选转写和纪要模型，测试可能计费。
-- 默认用 `qwen-audio-3.1-asr-flash-filetrans` 和 `qwen-plus`。新会议整段转写，一个任务完成转写与发言人标注，最长 2 小时。确认处理后，声笺使用同一把百炼 Key 将单声道录音上传到百炼临时存储，无需另配 OSS。Android 版对不足 5 分钟的录音流式上传 WAV，5 分钟及以上的录音先压缩为 AAC，每小时约需上传 22 MB。另有两款短录音模型，时长上限分别为 10 分钟和 5 分钟。
+- 在「设置 → 模型与费用」分别选择语音识别和文字纪要模型，查看每分钟人民币估算。更换纪要模型时，确认后声笺用内置短文本验证输出格式及原文引用，验证通过后再保存。另可在密钥页用内置 1.89 秒示例音频和固定短句分别测试语音和文字模型。两项测试都可能计费，均不发送会议内容。
+- 默认用 `qwen-audio-3.1-asr-flash-filetrans` 和 `qwen-plus`。新会议整段转写，一个任务完成转写与发言人标注，最长 2 小时。确认处理后，声笺使用同一把百炼 Key 将单声道录音上传到百炼临时存储，无需另配 OSS。另有两款短录音模型，时长上限分别为 10 分钟和 5 分钟。
+- Android 上使用 Filetrans 转写 5 至 120 分钟的录音时，默认「压缩后上传 AAC」，每小时约 22 MB。「直接上传 WAV」无需等待压缩，每小时约 115.2 MB，慢网下可能更耗时。可在确认处理时单独选择，或在「设置 → 长录音压缩上传」修改默认方式。不足 5 分钟时直接上传 WAV。
 - 云端处理费用由自己的百炼账号结算。开启自动处理后，后续录音可能直接上传并计费。导入和云处理支持切换应用或锁屏，系统强停或省电限制仍可能中断任务。重开会议后可凭已保存的任务编号继续查询。转写结果链接有效期为 24 小时，请及时取回。
-- 每条纪要依据原文编号回听，手动修改逐字稿后可重新生成。AI 可能混淆多人重叠发言、金额、否定词和任务归属，重要结论请核实。
+- 点击纪要中的时间引用回听原音，手动修改逐字稿后可重新生成。AI 可能混淆多人重叠发言、金额、否定词和任务归属，重要结论请核实。
 - 在「发言人」页按时间回听。确认多个标签代表同一人后，可手动合并并设置姓名。改名和合并仅影响本次会议，声笺不会自动在其他会议套用姓名。
 - 导出 DOCX、PDF、Markdown、TXT 和 SRT。导出的文件不再受应用本地加密保护。
 
@@ -35,7 +36,9 @@
 
 从 [GitHub Release](https://github.com/L-X-J/VoiceMinutes/releases/latest) 下载签名 APK。较新的手机优先选 ARM64，其他设备或不确定时选通用版。升级前建议创建加密备份，保留旧版直接覆盖安装。
 
-[1.0.2（构建号 4）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.2) 修正了百炼临时上传请求，上传失败时会根据 HTTP 状态、文件大小或权限给出提示。新版还改进了音频转换，减少了导入时同步写入存储的次数。长录音的解码和重采样仍可能耗时。涉及敏感内容时建议保持本机录音加密。会议文字、API Key 和密码备份始终受加密保护，从备份恢复的录音也会加密保存。
+[1.0.3（构建号 5）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.3) 改进了常见 48 kHz 双声道 AAC-LC 录音的导入，减少了压缩时在 Flutter 和 Android 之间复制的音频数据。长逐字稿分批处理，每批最多 3,600 字符、72 句，再按时间顺序核对原文并汇总。详见[上传和纪要处理说明](docs/models.md)。
+
+若升级前选择的模型已不在内置兼容清单中，声笺会改用相应默认模型并关闭自动处理。请核对模型、权限和费用后再按需开启。
 
 从 1.0.1 起，声笺默认在启动时向 GitHub 查询最新正式版，在设备上比较版本号。可在设置中关闭自动检查或手动检查更新。安装由你确认。
 
@@ -48,10 +51,10 @@ Flutter 3.50.3 / Dart 3.14.3，Android 包名和 Apple Bundle ID 均为 `net.icx
 | 组件 | 实现 |
 |---|---|
 | 页面与状态 | Material UI、Riverpod，界面参考 Screenbench 0.2.7 Pure AI Native |
-| Android 音频 | Kotlin AudioRecord、AudioTrack、MediaExtractor、MediaCodec 与系统文件选择器 |
+| Android 音频 | Kotlin、Android NDK、AudioRecord、AudioTrack、MediaExtractor、MediaCodec 与系统文件选择器 |
 | 发言人区分 | 百炼整段转写并返回时间戳和匿名发言人标签，本机保存本场手动标注 |
 | 云端 | 北京百炼，默认 `qwen-audio-3.1-asr-flash-filetrans` 和 `qwen-plus`，支持切换兼容模型 |
-| 多智能体 | ADK Dart，纠错后并行提取决议及待办，核查证据，按阶段持久化 |
+| 多智能体 | ADK Dart 编排，按严格 JSON Schema 请求结构化结果，通过 SSE 接收，逐阶段校验并保存 |
 | 隐私 | Drift + SQLite 记录级 AES-GCM、默认开启的音频分块加密、Android Keystore、密码加密备份 |
 
 ### 本地开发

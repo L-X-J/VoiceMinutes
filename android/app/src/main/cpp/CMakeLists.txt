@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(vm_import LANGUAGES CXX)
+add_library(vm_import SHARED aac_import.cpp)
+target_compile_features(vm_import PRIVATE cxx_std_17)
+target_compile_options(vm_import PRIVATE -Wall -Wextra -Werror -fno-exceptions -fno-rtti -fvisibility=hidden)
+target_link_options(vm_import PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(vm_import PRIVATE mediandk)

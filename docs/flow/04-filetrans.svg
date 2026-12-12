@@ -11,9 +11,9 @@
 <text x="792" y="58" text-anchor="end" fill="#00776B" font-size="17" font-weight="700" letter-spacing="0">时序图   /   整场转写</text>
 <path d="M48 87 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.4" fill="none"/>
 <text x="47" y="151" text-anchor="start" fill="#142E30" font-size="38" font-weight="700" letter-spacing="0">音频何时离开手机？</text>
-<text x="49" y="191" text-anchor="start" fill="#4F6669" font-size="19" font-weight="400" letter-spacing="0">以 5 分钟到 2 小时的 Filetrans 新任务为例。蓝色表示云端，绿色表示本机。</text>
+<text x="49" y="191" text-anchor="start" fill="#4F6669" font-size="19" font-weight="400" letter-spacing="0">以选择压缩的 Filetrans 新任务为例。若直传 WAV，跳过编码，取得授权后边读边传。</text>
 <path d="M48 1125 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.3" fill="none"/>
-<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.2  ·  构建 4</text>
+<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.3  ·  构建 5</text>
 <rect x="345" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
 <rect x="371" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
 <rect x="397" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
@@ -51,8 +51,8 @@
 <rect x="159.425" y="407" width="132.14999999999998" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
 <text x="225.5" y="429" text-anchor="middle" fill="#4F6669" font-size="17" font-weight="500" letter-spacing="0">返回 AAC 数据</text>
 <rect x="395" y="359" width="373" height="77" rx="8" fill="#F2F6F5" stroke="none" stroke-width="1.5"/>
-<text x="581" y="389" text-anchor="middle" fill="#142E30" font-size="17" font-weight="500" letter-spacing="0">加密块按需解密。压缩结果留在内存，</text>
-<text x="581" y="417" text-anchor="middle" fill="#142E30" font-size="17" font-weight="500" letter-spacing="0">本机 PCM 仍用于回听。</text>
+<text x="581" y="389" text-anchor="middle" fill="#142E30" font-size="17" font-weight="500" letter-spacing="0">Android 读取并编码，按需解密。</text>
+<text x="581" y="417" text-anchor="middle" fill="#142E30" font-size="17" font-weight="500" letter-spacing="0">内存收齐 AAC 后再申请凭证。</text>
 <path d="M323,511 L518,511" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
 <path d="M509.2,506.2 L518,511 L509.2,515.8" stroke="#275A96" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
 <rect x="362.5" y="479" width="116" height="27" rx="5" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>

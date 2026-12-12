@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1188" width="840" height="1188" role="img" aria-labelledby="title desc">
 <title id="title">什么时候需要再压缩？</title>
-<desc id="desc">首次转写新会议，超过两小时留在本地。默认模型满五分钟使用 AAC，否则流式上传 WAV。两种同步模型使用内嵌 WAV。</desc>
+<desc id="desc">首次转写新会议，超过两小时留在本地。默认模型满五分钟可选 AAC 或 WAV，否则流式上传 WAV。两种同步模型使用内嵌 WAV。</desc>
 <g font-family="'Noto Sans CJK SC','Source Han Sans SC','PingFang SC','Microsoft YaHei','WenQuanYi Micro Hei',Arial,sans-serif">
 <rect x="0" y="0" width="840" height="1188" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
 <g transform="translate(44 30) scale(.38)"><g transform="translate(54.6 54.8) rotate(-9) scale(1.78) translate(-54 -54)">
@@ -13,7 +13,7 @@
 <text x="47" y="151" text-anchor="start" fill="#142E30" font-size="38" font-weight="700" letter-spacing="0">什么时候需要再压缩？</text>
 <text x="49" y="191" text-anchor="start" fill="#4F6669" font-size="19" font-weight="400" letter-spacing="0">看所选的语音模型和待转写时长。原文件扩展名和本机加密开关都不决定上传格式。</text>
 <path d="M48 1125 H792" stroke="#CDDCD9" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.3" fill="none"/>
-<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.2  ·  构建 4</text>
+<text x="48" y="1160" text-anchor="start" fill="#4F6669" font-size="16" font-weight="500" letter-spacing="0">Android   /   v1.0.3  ·  构建 5</text>
 <rect x="345" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
 <rect x="371" y="1148" width="20" height="6" rx="3" fill="#CDDCD9" stroke="none" stroke-width="1.5"/>
 <rect x="397" y="1148" width="20" height="6" rx="3" fill="#00776B" stroke="none" stroke-width="1.5"/>
@@ -49,7 +49,7 @@
 <path d="M276,547 L276,589" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
 <path d="M280.8,580.2 L276,589 L271.2,580.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
 <rect x="80" y="592" width="392" height="58" rx="13" fill="#E3F5F0" stroke="none" stroke-width="1.5"/>
-<text x="276.0" y="628.0" text-anchor="middle" fill="#005A51" font-size="20" font-weight="700" letter-spacing="0">时长是否达到 5 分钟？</text>
+<text x="276.0" y="628.0" text-anchor="middle" fill="#005A51" font-size="20" font-weight="700" letter-spacing="0">满 5 分钟且选择压缩上传？</text>
 <path d="M276,650 L276,674 L157,674 L157,718" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
 <path d="M161.8,709.2 L157,718 L152.2,709.2" stroke="#00776B" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
 <text x="169" y="703" text-anchor="start" fill="#00776B" font-size="16" font-weight="700" letter-spacing="0">否</text>
@@ -81,8 +81,8 @@
 <text x="659.0" y="889.0" text-anchor="middle" fill="#275A96" font-size="19" font-weight="700" letter-spacing="0">同步请求直接返回结果</text>
 <rect x="48" y="944" width="744" height="153" rx="14" fill="#FFF0DF" stroke="none" stroke-width="1.5"/>
 <rect x="48" y="962" width="5" height="117" rx="2.5" fill="#9A4C10" stroke="none" stroke-width="1.5"/>
-<text x="72" y="980" text-anchor="start" fill="#9A4C10" font-size="21" font-weight="700" letter-spacing="0">刚好 5 分钟，模型不同，处理方式也不同</text>
-<text x="72" y="1013" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">Filetrans 会使用 AAC，同步 Flash 仍可直接发送 WAV。</text>
-<text x="72" y="1042" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">若超过同步模型的时长上限，声笺会询问是否仅本次改用 Filetrans。</text>
+<text x="72" y="980" text-anchor="start" fill="#9A4C10" font-size="21" font-weight="700" letter-spacing="0">想跳过压缩，怎样选择？</text>
+<text x="72" y="1013" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">满 5 分钟用 Filetrans，确认时选「直接上传 WAV」即可。上传流量会增大。</text>
+<text x="72" y="1042" text-anchor="start" fill="#142E30" font-size="18" font-weight="400" letter-spacing="0">不足 5 分钟直接发送 WAV。同步模型超出上限时，可确认仅本次改用 Filetrans。</text>
 </g>
 </svg>

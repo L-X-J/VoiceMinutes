@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -28,13 +29,25 @@ Future<bool> confirm(
   BuildContext c,
   String title,
   String body,
-  String ok,
-) async =>
+  String ok, {
+  Widget? beforeMessage,
+}) async =>
     await showDialog<bool>(
       context: c,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: SingleChildScrollView(child: Text(body)),
+        content: SingleChildScrollView(
+          child: beforeMessage == null
+              ? Text(body)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    beforeMessage,
+                    const Divider(height: 24),
+                    Text(body),
+                  ],
+                ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -48,6 +61,58 @@ Future<bool> confirm(
       ),
     ) ??
     false;
+
+// The in-memory AAC encoder is implemented by the Android audio bridge.
+bool get supportsUploadChoice =>
+    defaultTargetPlatform == TargetPlatform.android;
+
+Widget _uploadChoice(
+  int ms,
+  bool initial,
+  String summary,
+  ValueChanged<bool> onChanged,
+) {
+  // Mono PCM16 at 16 kHz is 32 bytes per millisecond. 48 kbps AAC with
+  // ADTS framing averages roughly 22 decimal MB per hour, codec-dependent.
+  final wav = ((ms * 32 + 44) / 1000000).toStringAsFixed(1);
+  final aac = (22 * ms / 3600000).toStringAsFixed(1);
+  var compressed = initial;
+  return StatefulBuilder(
+    builder: (context, setState) => RadioGroup<bool>(
+      groupValue: compressed,
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() => compressed = value);
+        onChanged(value);
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(summary),
+          const SizedBox(height: 12),
+          Text('本次上传方式', style: Theme.of(context).textTheme.titleSmall),
+          RadioListTile<bool>(
+            value: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('压缩后上传 AAC'),
+            subtitle: Text('约 $aac MB · 需要等待压缩，更省流量'),
+          ),
+          RadioListTile<bool>(
+            value: false,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('直接上传 WAV'),
+            subtitle: Text('约 $wav MB · 省去压缩，慢网下可能更耗时'),
+          ),
+          Text(
+            '仅本次生效，不改变默认方式和本机录音加密设置。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 String issue(Object e) => e is PlatformException
     ? e.message ?? '操作未完成'
     : e is FileSystemException
@@ -82,6 +147,25 @@ class Store extends ChangeNotifier {
   String key = '', workspace = '';
   bool auto = false, notice = false, busy = false;
   bool autoUpdateCheck = true;
+  bool _compressLongAudio = true;
+  bool get compressLongAudio => _compressLongAudio;
+  bool changingUpload = false;
+  Future<void> setCompressLongAudio(bool enabled) async {
+    if (changingUpload || enabled == _compressLongAudio) return;
+    final previous = _compressLongAudio;
+    changingUpload = true;
+    _compressLongAudio = enabled;
+    try {
+      await save();
+    } catch (_) {
+      _compressLongAudio = previous;
+      rethrow;
+    } finally {
+      changingUpload = false;
+      notifyListeners();
+    }
+  }
+
   bool _encryptAudio = true;
   bool get encryptAudio => _encryptAudio;
   bool changingEncryption = false;
@@ -157,6 +241,7 @@ class Store extends ChangeNotifier {
     workspace = options['workspace'] ?? '';
     auto = options['auto'] == true;
     autoUpdateCheck = options['autoUpdateCheck'] != false;
+    _compressLongAudio = options['compressLongAudio'] != false;
     _encryptAudio = options['encryptAudio'] != false;
     skippedRelease = options['skippedRelease'] ?? '';
     final asr = options['asrModel'] as String?;
@@ -172,6 +257,7 @@ class Store extends ChangeNotifier {
     // Do not silently switch the billing model of an automatic job.
     if ((asr != null && asr != asrModel) ||
         (text != null && text != textModel)) {
+      if (auto) migratedAutomatic = true;
       auto = false;
     }
     notice = options['notice'] == true;
@@ -223,6 +309,7 @@ class Store extends ChangeNotifier {
         'theme': theme.name,
         'auto': auto,
         'autoUpdateCheck': autoUpdateCheck,
+        'compressLongAudio': compressLongAudio,
         'encryptAudio': encryptAudio,
         'skippedRelease': skippedRelease,
         'asrModel': asrModel,
@@ -502,17 +589,29 @@ class Store extends ChangeNotifier {
     final tooLong =
         !textOnly && remaining > ModelCatalog.maxAudioMinutes(asrModel) * 60000;
     final selection = hasTask || tooLong ? ModelCatalog.filetransAsr : asrModel;
+    final chooseUpload =
+        supportsUploadChoice &&
+        !textOnly &&
+        !resume &&
+        selection == ModelCatalog.filetransAsr &&
+        remaining >= 300000;
+    var compress = chooseUpload && compressLongAudio;
     final changed =
         !regenerate && Pipeline.modelsChanged(m, selection, textModel);
     if (!automatic || changed || tooLong || resubmit) {
       final models = textOnly
           ? '纪要 · $textModel'
           : '转写 · $selection\n纪要 · $textModel';
+      final fee = estimate(m, textOnly: textOnly || resume, asr: selection);
+      final summary = [
+        if (resubmit) '将放弃原任务编号并重新上传，可能重复计费。请先核对原任务状态。',
+        '$fee。费用随实际用量和重试变化，以百炼账单为准。',
+      ].join('\n\n');
       final body = [
         if (tooLong && !hasTask)
           '当前模型最多支持 ${ModelCatalog.maxAudioMinutes(asrModel)} 分钟。本次可改用整场转写，保留原设置。',
         models,
-        '${estimate(m, textOnly: textOnly || resume)}。费用随实际用量和重试变化，以百炼账单为准。',
+        if (!chooseUpload) summary,
         if (changed) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
         if (regenerate)
           '将根据当前逐字稿重新生成并替换原纪要。'
@@ -521,7 +620,6 @@ class Store extends ChangeNotifier {
         else if (resume)
           '沿用已提交的云端任务，不会重新上传。以上仅估算纪要费用，已提交的转写另行结算。结果链接有效期 24 小时。'
         else ...[
-          if (resubmit) '将放弃原任务编号并重新上传，可能重复计费。请先核对原任务状态。',
           if (offset > 0) '仅转写旧任务中未完成的录音，新增发言人编号与此前分开。',
           if (selection == ModelCatalog.filetransAsr)
             '将录音作为一个文件上传至百炼临时存储，链接有效期 48 小时。语音与文字由百炼处理，请确保已获参会人授权。'
@@ -545,6 +643,14 @@ class Store extends ChangeNotifier {
             : '开始云端处理？',
         body,
         resubmit ? '重新提交' : '确认处理',
+        beforeMessage: chooseUpload
+            ? _uploadChoice(
+                remaining,
+                compress,
+                summary,
+                (value) => compress = value,
+              )
+            : null,
       )) {
         return;
       }
@@ -611,7 +717,8 @@ class Store extends ChangeNotifier {
       await p.run(
         m,
         read: (a, b) => read(m, a, b),
-        compressLongAudio: Platform.isAndroid,
+        compressLongAudio: compress,
+        nativeAac: Platform.isAndroid,
         refresh: () async {
           notifyListeners();
           await updateProgress();

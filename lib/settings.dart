@@ -162,6 +162,26 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _uploadCompression(bool enabled) async {
+    if (store.changingUpload || store.compressLongAudio == enabled) return;
+    if (!enabled &&
+        !await confirm(
+          context,
+          '默认直接上传 WAV？',
+          '5 至 120 分钟的文件转写将跳过 AAC 压缩。每小时上传量从约 22 MB 增至约 115.2 MB，慢网下可能更耗时。\n\n'
+              '自动处理也会使用此设置。手动处理时可单独选择。本机录音和加密设置不变。',
+          '改用 WAV',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    try {
+      await store.setCompressLongAudio(enabled);
+    } catch (_) {
+      if (mounted) toast(context, '未能保存上传方式，已保留原设置');
+    }
+  }
+
   Future<void> _auto(bool enabled) async {
     if (enabled && store.key.isEmpty) {
       if (await confirm(
@@ -179,7 +199,8 @@ class _SettingsPageState extends State<SettingsPage> {
         !await confirm(
           context,
           '开启自动处理？',
-          '录音结束或导入成功后，声笺将自动把录音和文字发送至阿里云百炼，按所选模型计费。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。',
+          '录音结束或导入成功后，声笺将自动把录音和文字发送至阿里云百炼，按所选模型计费。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。'
+              '${supportsUploadChoice && !store.compressLongAudio ? '\n\n当前默认直接上传 WAV，每小时约 115.2 MB。' : ''}',
           '同意并开启',
         )) {
       return;
@@ -284,6 +305,26 @@ class _SettingsPageState extends State<SettingsPage> {
                   () => _show(context, const ModelSettingsPage()),
                   note: '${store.asrModel}\n${store.textModel}',
                 ),
+                if (supportsUploadChoice) ...[
+                  _divider(),
+                  _row(
+                    Icons.cloud_upload_outlined,
+                    '长录音压缩上传',
+                    store.changingUpload
+                        ? null
+                        : () => _uploadCompression(!store.compressLongAudio),
+                    note: store.compressLongAudio
+                        ? '5–120 分钟文件转写默认压缩为 AAC，约 22 MB/小时。关闭可直接上传 WAV'
+                        : '5–120 分钟文件转写默认直接上传 WAV，约 115.2 MB/小时',
+                    end: Switch(
+                      value: store.compressLongAudio,
+                      onChanged: store.changingUpload
+                          ? null
+                          : _uploadCompression,
+                      activeTrackColor: _accent(context),
+                    ),
+                  ),
+                ],
                 _divider(),
                 _row(
                   Icons.auto_awesome_outlined,
@@ -887,7 +928,11 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '导入成功后为什么还要上传？',
-      '导入只在本机处理。确认云端转写后，文件转写模型才需要临时上传，5 分钟及以上的录音会先压缩。存储服务拒绝时请查看提示中的状态码。上传未成功时不会提交转写任务。',
+      '导入只在本机处理。确认云端转写后，文件转写模型才需要临时上传。存储服务拒绝时请查看提示中的状态码。上传未成功时不会提交转写任务。',
+    ),
+    (
+      '长录音上传时如何选 AAC 或 WAV？',
+      'Android 上 5 至 120 分钟的文件转写默认先压缩为 AAC，每小时约 22 MB。直接上传 WAV 可省去压缩，每小时约 115.2 MB，网络慢时可能更久。可在「长录音压缩上传」调整默认方式，也可在手动确认时单独选择。查询已提交的任务无需重新上传。两种方式都不改变本机录音或加密设置。',
     ),
     (
       '如何连接模型？',

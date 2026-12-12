@@ -148,7 +148,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
           record();
         } else {
           if (store.migratedAutomatic) {
-            toast(context, '转写模型已升级，自动处理已暂停。请确认模型费用后在设置中重新开启。');
+            toast(context, '原模型已不在可选列表，自动处理已暂停。请在设置中核对模型和费用后重新开启。');
           }
           await incoming();
           if (Platform.isAndroid &&

@@ -11,6 +11,7 @@ Future<List<Uint8List>> encodeMeeting({
   required int start,
   required int end,
   required Future<Uint8List> Function(int start, int end) read,
+  String? vaultDir,
   required void Function() check,
   required Future<void> Function(String label, double fraction) report,
 }) async {
@@ -21,16 +22,23 @@ Future<List<Uint8List>> encodeMeeting({
     for (var from = start; from < end; from += 30000) {
       check();
       final to = min(end, from + 30000);
-      final pcm = await read(from, to);
-      check();
-      if (pcm.length != (to - from) * 32) {
-        throw const ProcessingFailure('无法读取完整录音，请检查原始文件');
+      final args = <String, Object>{'first': from == start, 'last': to == end};
+      if (vaultDir != null) {
+        // Only AAC crosses the Android bridge. Keep one cancellable call per
+        // block so the UI still progresses during a long local encode.
+        args.addAll({'dir': vaultDir, 'start': from, 'end': to});
+      } else {
+        final pcm = await read(from, to);
+        check();
+        if (pcm.length != (to - from) * 32) {
+          throw const ProcessingFailure('无法读取完整录音，请检查原始文件');
+        }
+        args['pcm'] = pcm;
       }
-      final frame = await bridge.invokeMethod<Uint8List>('encodeAac', {
-        'pcm': pcm,
-        'first': from == start,
-        'last': to == end,
-      });
+      final frame = await bridge.invokeMethod<Uint8List>(
+        vaultDir == null ? 'encodeAac' : 'encodeVaultAac',
+        args,
+      );
       check();
       if (frame == null || (frame.isEmpty && to - from >= 1000)) {
         throw const ProcessingFailure('本机压缩音频失败，录音已保留');

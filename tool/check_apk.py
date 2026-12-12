@@ -29,7 +29,7 @@ def check(path):
                 align=struct.unpack_from('<Q' if is64 else '<I',data,at+(48 if is64 else 28))[0]
                 if abi in ('arm64-v8a','x86_64'):
                     assert align>=16384,(f,align)
-        required={'libapp.so','libflutter.so'}
+        required={'libapp.so','libflutter.so','libvm_import.so'}
         assert 'arm64-v8a' in abis
         for abi, files in abis.items():
             assert required <= files, (abi,required-files)

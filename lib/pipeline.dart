@@ -72,6 +72,7 @@ class Pipeline {
     required SaveCheckpoint save,
     bool allowModelChange = false,
     bool compressLongAudio = false,
+    bool nativeAac = false,
     SaveCheckpoint? refresh,
   }) async {
     Future<void> update(
@@ -103,7 +104,14 @@ class Pipeline {
           m.checkpoint.remove('taskId');
         }
         m.checkpoint['asrModel'] = _cloud.selectedAsr;
-        await _transcribe(m, read, stage, display, compressLongAudio);
+        await _transcribe(
+          m,
+          read,
+          stage,
+          display,
+          compressLongAudio,
+          vaultDir: nativeAac ? m.dir : null,
+        );
       }
       _check();
       final memo = (m.checkpoint['agents'] ??= <String, dynamic>{}) as Json;
@@ -148,8 +156,9 @@ class Pipeline {
     ReadPcm read,
     SaveStage stage,
     SaveStage display,
-    bool compressLongAudio,
-  ) async {
+    bool compressLongAudio, {
+    String? vaultDir,
+  }) async {
     if (m.ms <= 0) throw const ProcessingFailure('录音为空，请重新选择文件');
     final cp = m.checkpoint;
     final cursor = speechOffset(m);
@@ -175,6 +184,7 @@ class Pipeline {
                 start: cursor,
                 end: m.ms,
                 read: read,
+                vaultDir: vaultDir,
                 check: _check,
                 report: (label, fraction) => display(label, prefix * fraction),
               )

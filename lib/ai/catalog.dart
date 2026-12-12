@@ -40,13 +40,9 @@ class ModelCatalog {
     defaultText: _Rate(.8, 2),
     'qwen-plus-latest': _Rate(.8, 2),
     'qwen-flash': _Rate(.15, 1.5),
-    'qwen-max': _Rate(2.4, 9.6),
-    'qwen3.5-flash': _Rate(.2, 2),
     'qwen3.6-flash': _Rate(1.2, 7.2),
     'qwen3.7-flash': _Rate(.2, .8),
     'qwen3.8-flash': _Rate(.8, 2.7),
-    'qwen3.5-plus': _Rate(.8, 4.8),
-    'qwen3.6-plus': _Rate(2, 12),
     'qwen3.7-plus': _Rate(2, 8),
     'qwen3.7-max': _Rate(12, 36),
     'qwen3.8-max': _Rate(12, 36),
@@ -72,11 +68,9 @@ class ModelCatalog {
     _ => 0,
   };
 
-  static final _textPattern = RegExp(
-    r'^qwen(?:-(?:plus|max|flash|turbo)|3(?:\.[5-8])?-(?:plus|max|flash)|4-max)(?:-latest|-\d{4}-\d{2}-\d{2}|-\d{4})?$',
-  );
-  static bool isText(String id) =>
-      _textPattern.hasMatch(id) && id != 'qwen3.7-max-2026-05-17';
+  // Family names and dated variants do not establish support for the
+  // structured-output contract. New selections also run a schema probe.
+  static bool isText(String id) => _chat.containsKey(id);
 
   static _Rate? _rate(String id) => _rates[id] ?? _speech[id] ?? _chat[id];
 

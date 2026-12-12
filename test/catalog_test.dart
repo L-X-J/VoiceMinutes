@@ -123,12 +123,16 @@ void main() {
               },
               {'model': 'qwen3.7-max-2026-05-17'},
               {'model': 'qwen3.5-plus-preview'},
+              {'model': 'qwen4-plus'},
+              {'model': 'qwen-plus-2025-12-01'},
+              {'model': 'qwen3.6-plus'},
+              {'model': 'qwen3.5-flash'},
               {'model': 'text-embedding-v4'},
               {'model': 'qwen3-vl-plus'},
             ]
           : [
               {
-                'model': 'qwen-plus-2025-12-01',
+                'model': 'qwen-plus-latest',
                 'capabilities': ['TG', 'VU'],
                 'prices': [
                   {'range_name': '32k<Input<=128k', 'prices': []},
@@ -166,7 +170,7 @@ void main() {
             ];
       return _ok({
         'success': true,
-        'output': {'page_no': pages, 'total': 17, 'models': models},
+        'output': {'page_no': pages, 'total': 21, 'models': models},
       });
     });
     final result = await ModelCatalog.fetch(
@@ -180,7 +184,7 @@ void main() {
       ModelCatalog.understandingAsr,
       ModelCatalog.flashAsr,
     ]);
-    expect(result.text, ['qwen-plus-2025-12-01']);
+    expect(result.text, ['qwen-plus-latest']);
     expect(ModelCatalog.perMinute(result.text.single), 0);
     expect(ModelCatalog.price(result.text.single), contains('在线'));
   });
