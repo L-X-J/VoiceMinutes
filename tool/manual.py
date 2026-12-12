@@ -27,6 +27,7 @@ pricing='<article id="pricing">'+article('models-prices.md')+'</article>' if has
 screens = [
     ('onboarding', '首次引导'), ('home', '首页'), ('recorder', '录音与标记'),
     ('review', '短录音确认'), ('share', '分享导入加密'), ('import', '本机导入进度'),
+    ('speaker-progress', '转写完成后核对发言人'), ('speaker-review', '生成纪要时改名'),
     ('minutes', '可回听的纪要'), ('transcript', '逐字稿'), ('speakers', '本场发言人'),
     ('edit', '编辑待办事项'), ('revision', '对话修订示例'), ('export-options', '选择导出内容'),
     ('export-preview', '核对导出预览'), ('settings', '设置'), ('key', '百炼接入'),

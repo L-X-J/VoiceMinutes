@@ -1,6 +1,6 @@
 # 声笺隐私与数据说明
 
-适用于 [声笺 VoiceMinutes 1.0.5（构建号 7）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.5)。iOS 部分说明当前工程中的配置和实现，尚未在 iPhone 或 iPad 真机验证。
+适用于 [声笺 VoiceMinutes 1.0.6（构建号 8）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.6)。iOS 部分说明当前工程中的配置和实现，尚未在 iPhone 或 iPad 真机验证。
 
 **只在本机录音、导入、回听或手动编辑纪要，可以不配置密钥。** 关闭「自动转写与生成纪要」，也不主动发起云端处理或 AI 对话修订，声笺就不会将会议发给模型服务商。完成或跳过新手引导不会授权录音或上传。Android 默认会向 GitHub 检查更新，可单独关闭。
 

@@ -52,6 +52,11 @@ class Meeting {
   List<Segment> segments = [];
   Map<String, String> names = {};
   Map<String, dynamic> minutes = {}, checkpoint = {};
+  // Legacy jobs can already contain turns while a later window is pending.
+  bool get transcriptionComplete =>
+      checkpoint['asrDone'] == true ||
+      (segments.isNotEmpty && !checkpoint.containsKey('cursor'));
+
   String display(String speaker) {
     if (speaker == 'unknown') return '发言人待确认';
     if (speaker == "overlap") return "多人重叠";

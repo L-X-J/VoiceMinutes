@@ -1,3 +1,14 @@
+# 1.0.6 验证记录
+
+应用标识 `net.icxl.app.voiceminutes`，构建号 8。详见[操作指南](guide.md#五核对和合并发言人)和[生成中核对发言人的界面](screens/README.md#纪要生成中核对发言人)。
+
+- Flutter 静态分析和 172 项测试通过。另用虚构数据渲染了 20 张界面预览。
+- 新增 6 项回归测试，覆盖纪要生成中改名、保存前模型已返回、旧任务只有部分逐字稿、取消修改、只暂停对应会议、改名不传姓名表、迟到的响应不覆盖修改，以及恢复生成不读取录音。测试见 [详情页](../test/detail_test.dart)和[处理流程](../test/pipeline_test.dart)。
+- Android 15 项 JVM 测试通过。原生立体声转换测试在 AddressSanitizer 和 UndefinedBehaviorSanitizer 下通过。ARM64 与通用版 APK 均已核对版本、原证书、v2 和 v3 签名、16 KiB 对齐、JNI 入口和包内音频。
+- 本次使用模拟的模型回复，未使用私人录音、真实密钥或付费接口。没有进行手机真机测试。iOS 构建状态见 [GitHub Actions](https://github.com/L-X-J/VoiceMinutes/actions/workflows/ios.yml)。
+
+---
+
 # 1.0.5 验证记录
 
 Android 和 iOS 共用应用标识 `net.icxl.app.voiceminutes`，构建号 7。本次分开验证应用逻辑、接口协议、构建产物和原生录音存储。详见[操作指南](guide.md)、[七页流程图和时序图](recording-flow.md)及 [iOS 验收说明](ios.md)。

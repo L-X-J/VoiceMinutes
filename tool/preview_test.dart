@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voiceminutes/audio_storage.dart';
+import 'package:voiceminutes/detail.dart';
 import 'package:voiceminutes/import_progress.dart';
 import 'package:voiceminutes/main.dart' show LibraryPage, appTheme;
 import 'package:voiceminutes/minute_editor.dart';
@@ -323,6 +324,31 @@ void main() {
     tester.element(find.byType(LibraryPage)).markNeedsBuild();
     await tester.pumpAndSettle();
     await tester.tap(find.text(m.title));
+    await tester.pumpAndSettle();
+    // The ASR response is available while the text model is still busy.
+    final completed = m.minutes;
+    final labels = m.names;
+    m
+      ..status = 'processing'
+      ..progress = .78
+      ..stage = '提取决议和待办'
+      ..minutes = {}
+      ..names = {'S1': '林夏'};
+    store.backgroundProcessing = true;
+    tester.element(find.byType(DetailPage)).markNeedsBuild();
+    await tester.pumpAndSettle();
+    await snap('speaker-progress');
+    await tap(find.text('核对发言人'));
+    await snap('speaker-review');
+    await tap(find.text('纪要'));
+    store.backgroundProcessing = false;
+    m
+      ..status = 'ready'
+      ..progress = 0
+      ..stage = ''
+      ..minutes = completed
+      ..names = labels;
+    tester.element(find.byType(DetailPage)).markNeedsBuild();
     await tester.pumpAndSettle();
     await fitPage(find.text('会议摘要'));
     await snap('minutes');

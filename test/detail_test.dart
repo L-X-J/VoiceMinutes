@@ -108,6 +108,159 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('speaker names are available as soon as ASR publishes turns', (
+    tester,
+  ) async {
+    ready();
+    m
+      ..status = 'processing'
+      ..stage = '校对逐字稿'
+      ..progress = .72
+      ..minutes.clear()
+      ..checkpoint['asrDone'] = true;
+    await tester.pumpWidget(app());
+    await tester.tap(find.text('核对发言人'));
+    await tester.pumpAndSettle();
+    expect(find.text('合并发言人'), findsWidgets);
+    await tester.tap(find.byTooltip('设置姓名').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '张工');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(m.display('S1'), '张工');
+    expect(m.status, 'processing');
+    expect(jsonDecode(vault.data[m.id]!)['names']['S1'], '张工');
+
+    await tester.tap(find.text('逐字稿'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('编辑发言').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设置这位发言人的姓名'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '张老师');
+    m
+      ..status = 'ready'
+      ..minutes = {
+        'summary': '讨论方案',
+        'speakerSummaries': [
+          {'ownerId': 'S1', 'text': '核对进度'},
+        ],
+      };
+    await store.save();
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(m.display('S1'), '张老师');
+    await tester.tap(find.text('纪要'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('张老师'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('partial legacy speech stays locked until the last window', (
+    tester,
+  ) async {
+    ready();
+    m
+      ..status = 'processing'
+      ..minutes.clear()
+      ..checkpoint['cursor'] = 12000;
+    await tester.pumpWidget(app());
+    expect(find.text('核对发言人'), findsNothing);
+    await tester.tap(find.text('发言人'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('设置姓名'), findsNothing);
+    m
+      ..status = 'failed'
+      ..checkpoint.clear();
+    await store.save();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('设置姓名'), findsWidgets);
+    await tester.tap(find.text('纪要'));
+    await tester.pumpAndSettle();
+    expect(find.text('继续生成纪要'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('cancelling a change leaves the current summary running', (
+    tester,
+  ) async {
+    ready();
+    m
+      ..status = 'processing'
+      ..minutes.clear();
+    m.segments = [m.segments.first, m.segments[1]..speaker = 'unknown'];
+    await tester.pumpWidget(app());
+    await tester.tap(find.text('发言人'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 段发言待确认'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '新的校订');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂停并保存'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(m.status, 'processing');
+    expect(m.segments.last.text, '校订 1');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'editing only pauses the active meeting and persists text-only resume',
+    (tester) async {
+      const channel =
+          'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+      tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+        channel,
+        (_) async => const StandardMessageCodec().encodeMessage([null]),
+      );
+      ready();
+      m
+        ..status = 'failed'
+        ..minutes.clear()
+        ..checkpoint['asrDone'] = true;
+      final local = Store()
+        ..db = vault
+        ..auto = true
+        ..key = 'sk-offline'
+        ..meetings.add(m);
+      addTearDown(local.dispose);
+      final another = Meeting.fromJson({...m.toJson(), 'id': 'other'}, '/');
+      var reachedText = false;
+      local.addListener(() {
+        if (m.status != 'processing') return;
+        if (m.stage == '准备处理会议') {
+          local.pauseForTranscriptEdit(another);
+        } else if (m.stage.startsWith('校对逐字稿')) {
+          reachedText = true;
+          local.pauseForTranscriptEdit(m);
+          m.segments.first.speaker = 'S2';
+        }
+      });
+      await tester.pumpWidget(app());
+      await local.process(
+        tester.element(find.byType(DetailPage)),
+        m,
+        automatic: true,
+      );
+      expect(reachedText, isTrue);
+      expect(local.running, isFalse);
+      final saved = Meeting.fromJson(jsonDecode(vault.data[m.id]!), '/');
+      expect(saved.status, 'transcribed');
+      expect(saved.error, isEmpty);
+      expect(saved.segments.first.speaker, 'S2');
+      expect(saved.transcriptionComplete, isTrue);
+      await tester.pumpWidget(
+        MaterialApp(home: DetailPage(saved, key: const Key('restored'))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('继续生成纪要'), findsOneWidget);
+      expect(find.text('转写并生成纪要'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('narrow speaker view supports resetting a speaker name', (
     tester,
   ) async {

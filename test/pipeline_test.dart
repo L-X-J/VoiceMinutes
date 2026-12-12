@@ -368,6 +368,99 @@ void main() {
   });
 
   test(
+    'a rename during generation stays local and follows owner IDs',
+    () async {
+      final m = _meeting();
+      var textCalls = 0;
+      final p = Pipeline(
+        key: 'mock',
+        asrModel: 'qwen-audio-3.1-asr-flash',
+        client: MockClient((req) async {
+          final body = jsonDecode(utf8.decode(req.bodyBytes));
+          if (body['model'] != Bailian.textModel) {
+            return _asrOutput({
+              'sentences': [
+                {
+                  'speaker_id': 0,
+                  'begin_time': 0,
+                  'end_time': 2300,
+                  'text': '预算1000元',
+                },
+              ],
+            });
+          }
+          textCalls++;
+          expect(m.transcriptionComplete, isTrue);
+          expect(m.minutes, isEmpty);
+          expect(body.toString(), isNot(contains('测试姓名')));
+          m.names['S1'] = '测试姓名';
+          return _reply(_content(_role(body['messages'][0]['content'])));
+        }),
+      );
+      await p.run(m, read: _read, save: () async {});
+      expect(textCalls, greaterThan(1));
+      final saved = Meeting.fromJson(jsonDecode(jsonEncode(m.toJson())), '/');
+      expect(
+        saved.display(saved.minutes['speakerSummaries'].single['ownerId']),
+        '测试姓名',
+      );
+    },
+  );
+
+  test(
+    'a late reply never overwrites a changed turn or forces a new ASR job',
+    () async {
+      final m = _meeting()
+        ..checkpoint['asrDone'] = true
+        ..segments = [
+          Segment(id: 't0', start: 0, end: 2300, speaker: 'S1', raw: '预算1000元'),
+        ];
+      final sent = Completer<void>();
+      final delayed = Completer<http.Response>();
+      final p = Pipeline(
+        key: 'mock',
+        client: MockClient((req) async {
+          sent.complete();
+          return delayed.future;
+        }),
+      );
+      Future<Uint8List> noAudio(int a, int b) =>
+          throw StateError('unexpected audio read');
+      final running = p.run(m, read: noAudio, save: () async {});
+      await sent.future;
+      p.cancel();
+      m.segments.single
+        ..speaker = 'S2'
+        ..text = '调整后预算1000元';
+      delayed.complete(_reply(_content('proof')));
+      await expectLater(running, throwsA(isA<ProcessingFailure>()));
+      expect(m.minutes, isEmpty);
+      expect(m.transcriptionComplete, isTrue);
+      expect(m.segments.single.text, '调整后预算1000元');
+      var reads = 0;
+      final retry = Pipeline(
+        key: 'mock',
+        client: MockClient((req) async {
+          final body = jsonDecode(utf8.decode(req.bodyBytes));
+          expect(body['model'], Bailian.textModel);
+          final role = _role(body['messages'][0]['content']);
+          if (role == 'proof') {
+            reads++;
+            expect(body['messages'].last['content'], contains('S2'));
+            expect(body['messages'].last['content'], contains('调整后预算'));
+          }
+          return _reply(_content(role));
+        }),
+      );
+      await retry.run(m, read: noAudio, save: () async {});
+      expect(reads, 1);
+      expect(m.segments.single.speaker, 'S2');
+      expect(m.segments.single.text, '调整后预算1000元');
+      expect(m.checkpoint, isEmpty);
+    },
+  );
+
+  test(
     'paid native replies survive interruption and are reused on resume',
     () async {
       var m = _meeting();

@@ -24,6 +24,10 @@
 - **网页发布**。生产域名为 [voiceminutes.icxl.net](https://voiceminutes.icxl.net)，首次部署及证书激活后可访问。[GitHub Actions](https://github.com/L-X-J/VoiceMinutes/actions/workflows/cloudflare-pages.yml) 在 Release 发布时构建对应提交，部署到 Cloudflare Pages 并验证站点。详见[配置与验证步骤](webapp/README.md#cloudflare-pages-与-github-release)。
 - **隐私与限制**。网页端录音和文本保存在当前浏览器，未额外加密，与手机 App 不同步。确认云端处理后，线上版经 Cloudflare Pages 函数向北京百炼转发密钥及必要内容，本机版由本地服务转发。锁屏或关闭网页可能中断录音，请及时导出重要记录。
 
+## 1.0.6 转写完成就能改发言人
+
+手机端在整场转写完成后显示「核对发言人」。改名时纪要继续生成。若需要合并发言人、修改发言归属、校订或拆分原文，可以确认暂停，改完后点「继续生成纪要」，无需重复上传和转写。[查看操作步骤](docs/guide.md#五核对和合并发言人)
+
 ## 1.0.5 新功能
 
 | 纪要服务 | 对话修订 | 导出预览 |
@@ -56,7 +60,7 @@
 
 从 [GitHub Release](https://github.com/L-X-J/VoiceMinutes/releases/latest) 下载签名 APK。较新的手机优先选 ARM64，其他设备或不确定时选通用版。升级前建议创建加密备份，保留旧版直接覆盖安装。
 
-**[1.0.5（构建号 7）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.5)** 沿用之前的 Android 签名。1.0.4 仅作内部验证，版本显示修复已合入本次发布。
+**[1.0.6（构建号 8）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.6)** 沿用之前的 Android 签名。
 
 [1.0.3（构建号 5）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.3) 改进了常见 48 kHz 双声道 AAC-LC 录音的导入，减少了压缩时在 Flutter 和 Android 之间复制的音频数据。长逐字稿分批处理，每批最多 3,600 字符、72 句，再按时间顺序核对原文并汇总。详见[上传和纪要处理说明](docs/models.md)。
 

@@ -307,6 +307,12 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   bool _savingAction = false;
   bool get _processing => m.status == 'processing';
   bool get _editable => m.status == 'ready';
+  bool get _canEditTurns =>
+      m.transcriptionComplete &&
+      m.segments.isNotEmpty &&
+      m.status != 'recording' &&
+      !m.pendingReview;
+  bool get _paused => m.status == 'transcribed';
   bool get _canEditMinutes =>
       !_processing && m.status != 'recording' && !m.pendingReview;
   bool _hasLabel(Segment s) =>
@@ -829,6 +835,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       ? (m.stage.isEmpty ? '处理中' : m.stage)
                       : failed
                       ? '未完成处理'
+                      : _paused
+                      ? '已转写 · 纪要已暂停'
                       : '录音已保存在本机',
                   style: const TextStyle(
                     fontSize: 16,
@@ -853,6 +861,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 ? (store.backgroundProcessing
                       ? '可切换应用，通知栏可查看进度。请勿强制停止声笺。'
                       : '后台服务尚未启用，请保持应用在前台。')
+                : _paused
+                ? '核对完成后可用当前逐字稿继续生成纪要，无需重新上传录音。'
                 : failed && m.error.isNotEmpty
                 ? m.error
                 : [
@@ -865,6 +875,17 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
             style: TextStyle(color: cs.onSurfaceVariant, height: 1.55),
           ),
           const SizedBox(height: 16),
+          if (_canEditTurns)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Builder(
+                builder: (ctx) => OutlinedButton.icon(
+                  onPressed: () => DefaultTabController.of(ctx).animateTo(2),
+                  icon: const Icon(Icons.people_outline_rounded, size: 19),
+                  label: const Text('核对发言人'),
+                ),
+              ),
+            ),
           if (_processing && m.checkpoint['taskId'] != null)
             const Padding(
               padding: EdgeInsets.only(bottom: 12),
@@ -883,7 +904,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 size: 19,
               ),
               label: Text(
-                failed
+                _canEditTurns
+                    ? '继续生成纪要'
+                    : failed
                     ? (m.checkpoint['taskId'] != null ? '继续查询原任务' : '继续处理')
                     : '转写并生成纪要',
               ),
@@ -1199,6 +1222,19 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     await _save();
   }
 
+  static const _pauseNote = '修改会暂停纪要生成，已提交的文字请求可能计费。核对后可在「纪要」页继续，无需重新转写。';
+
+  Future<bool> _prepareTurnEdit({bool confirmed = false}) async {
+    if (!_canEditTurns || !mounted) return false;
+    if (!_processing) return true;
+    if (!confirmed && !await _confirm('暂停纪要并保存修改？', _pauseNote, '暂停并保存')) {
+      return false;
+    }
+    if (!mounted || !_canEditTurns) return false;
+    store.pauseForTranscriptEdit(m);
+    return true;
+  }
+
   Future<void> _mergeSpeaker(String source) async {
     final target = await _sheet<String>(
       '合并到哪位发言人？',
@@ -1214,12 +1250,14 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     if (target == null || !mounted) return;
     if (!await _confirm(
           '合并本场发言？',
-          '“${_from(source)}”的发言和关联事项将归入“${_from(target)}”。合并只在这场会议中生效，无法撤销。',
-          '确认合并',
+          '“${_from(source)}”的发言和关联事项将归入“${_from(target)}”。合并只在这场会议中生效，无法撤销。'
+              '${_processing ? "\n\n$_pauseNote" : ""}',
+          _processing ? '暂停并合并' : '确认合并',
         ) ||
         !mounted) {
       return;
     }
+    if (!await _prepareTurnEdit(confirmed: true)) return;
     for (final s in m.segments) {
       if (s.speaker == source) s.speaker = target;
     }
@@ -1242,8 +1280,13 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (!_editable) _status(),
-        if (_editable && pending.isNotEmpty)
+        if (!_canEditTurns && !_editable) _status(),
+        if (_processing && _canEditTurns)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text('纪要生成中，现在就能改名。改名不会暂停生成，也不会把姓名作为标签发给模型。'),
+          ),
+        if (_canEditTurns && pending.isNotEmpty)
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.person_search_outlined),
@@ -1252,7 +1295,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _editSegment(pending.first),
           )
-        else if (grouped.isEmpty && _editable)
+        else if (grouped.isEmpty && (_editable || _canEditTurns))
           const Text('未识别到独立发言，可在逐字稿中手动更正。'),
         if (grouped.isNotEmpty)
           Padding(
@@ -1309,7 +1352,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-              if (_editable)
+              if (_canEditTurns)
                 IconButton(
                   tooltip: '设置姓名',
                   onPressed: () => _renameSpeaker(id),
@@ -1347,7 +1390,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          if (_editable && canMerge)
+          if (_canEditTurns && canMerge)
             TextButton.icon(
               onPressed: () => _mergeSpeaker(id),
               icon: const Icon(Icons.merge_rounded, size: 18),
@@ -1370,13 +1413,15 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   Future<void> _editSegment(Segment s) async {
     String id = s.speaker.isEmpty ? 'unknown' : s.speaker;
     final fresh = _freshSpeaker();
+    final original = s.text.isEmpty ? s.raw : s.text;
     final result = await _edit(
       '修改发言',
-      s.text.isEmpty ? s.raw : s.text,
+      original,
       multi: true,
       label: '校订文本',
       helper:
-          '${_stamp(s.start)} – ${_stamp(s.end)}  ·  保留原始转写。修改后可从右上角重新生成纪要。',
+          '${_stamp(s.start)} – ${_stamp(s.end)}  ·  保留原始转写。'
+          '${_editable ? "修改后可从右上角重新生成纪要。" : "修改后可在「纪要」页继续生成。"}',
       extra: (update) => DropdownButtonFormField<String>(
         initialValue: id,
         isExpanded: true,
@@ -1395,11 +1440,13 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       ),
     );
     if (result == null || !mounted) return;
+    if (s.speaker == id && original == result) return;
+    if (!await _prepareTurnEdit()) return;
     if (s.speaker != id) {
       s.speaker = id;
       s.overlap = id == 'overlap';
     }
-    s.text = result;
+    if (original != result) s.text = result;
     await _save();
   }
 
@@ -1473,6 +1520,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       _notify('请保留两段非空发言');
       return;
     }
+    if (!await _prepareTurnEdit()) return;
     final tail = Segment(
       id: 't$at',
       start: at,
@@ -1676,7 +1724,7 @@ class _TranscriptState extends State<_Transcript> {
 
   Widget _row(Segment s) {
     final cs = Theme.of(context).colorScheme;
-    final editable = page._editable && !_raw;
+    final editable = page._canEditTurns && !_raw;
     return ListenableBuilder(
       listenable: page.audio,
       builder: (ctx, child) {

@@ -299,6 +299,16 @@ class Store extends ChangeNotifier {
   ThemeMode theme = ThemeMode.system;
   final meetings = <Meeting>[];
   Pipeline? _active;
+  Meeting? _activeMeeting;
+  bool _pausedForEdit = false;
+
+  // Called synchronously before mutating transcript content, never on rename.
+  void pauseForTranscriptEdit(Meeting m) {
+    if (_activeMeeting != m || !m.transcriptionComplete) return;
+    _pausedForEdit = true;
+    _active?.cancel();
+  }
+
   bool get running => _active != null || _endingCloud;
   Meeting? recording;
   String micState = 'idle', micError = '';
@@ -708,10 +718,7 @@ class Store extends ChangeNotifier {
       toast(context, '请先转写录音');
       return;
     }
-    final textOnly =
-        regenerate ||
-        m.checkpoint['asrDone'] == true ||
-        (m.segments.isNotEmpty && !m.checkpoint.containsKey('cursor'));
+    final textOnly = regenerate || m.transcriptionComplete;
     if (key.isEmpty && (!textOnly || !externalText)) {
       if (await confirm(
             context,
@@ -833,6 +840,7 @@ class Store extends ChangeNotifier {
         textKey: textKey,
       );
       _active = p;
+      _activeMeeting = m;
       notifyListeners();
       if (Platform.isAndroid) {
         try {
@@ -892,12 +900,21 @@ class Store extends ChangeNotifier {
       );
       m.status = 'ready';
     } catch (e) {
-      m.status = 'failed';
-      m.error = serviceLost ? '后台服务已被系统停止，已保存进度，请回到应用继续处理' : issue(e);
+      if (_pausedForEdit) {
+        m.status = 'transcribed';
+        m.stage = '转写已完成';
+        m.progress = .71;
+        m.error = '';
+      } else {
+        m.status = 'failed';
+        m.error = serviceLost ? '后台服务已被系统停止，已保存进度，请回到应用继续处理' : issue(e);
+      }
     } finally {
       watchdog?.cancel();
       _endingCloud = true;
       _active = null;
+      _activeMeeting = null;
+      _pausedForEdit = false;
       if (Platform.isAndroid) {
         try {
           await audio.invokeMethod<void>('processingEnd');

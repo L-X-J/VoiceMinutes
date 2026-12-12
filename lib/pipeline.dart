@@ -56,16 +56,12 @@ class Pipeline {
     if (_cancelled) throw const ProcessingFailure('任务已停止，已完成的步骤已保留');
   }
 
-  static bool _needsSpeech(Meeting m) =>
-      m.checkpoint['asrDone'] != true &&
-      (m.segments.isEmpty || m.checkpoint.containsKey('cursor'));
-
   /// Pre-1.0.1 checkpoints always used the default models. A model switch can
   /// invalidate cached text work, so never silently charge a different model.
   static bool modelsChanged(Meeting m, String asrModel, String textModel) {
     final cp = m.checkpoint;
     if (cp.isEmpty) return false;
-    return (_needsSpeech(m) &&
+    return (!m.transcriptionComplete &&
             (cp['asrModel'] ?? Bailian.legacyAsrModel) != asrModel) ||
         (cp['textModel'] ?? Bailian.textModel) != textModel;
   }
@@ -84,6 +80,7 @@ class Pipeline {
       double progress,
       SaveCheckpoint write,
     ) async {
+      _check();
       m.stage = label;
       m.progress = progress;
       await write();
@@ -103,7 +100,7 @@ class Pipeline {
       }
       m.checkpoint['textModel'] = _cloud.textEndpoint.identity;
       // Reuse completed segments, even after an approved model switch.
-      if (_needsSpeech(m)) {
+      if (!m.transcriptionComplete) {
         if (m.checkpoint['asrModel'] != _cloud.selectedAsr) {
           m.checkpoint.remove('taskId');
         }
@@ -122,12 +119,18 @@ class Pipeline {
       final source = m.segments
           .where((s) => s.raw.isNotEmpty || s.text.isNotEmpty)
           .toList();
+      // Work on a snapshot. A late correction from a cancelled request must
+      // never modify a turn the user has just edited or split.
+      final snapshot = [for (final s in source) Segment.fromJson(s.toJson())];
       final output = await MinuteProcessor(
         _cloud,
         memo,
         stage,
-      ).generate(source);
+      ).generate(snapshot);
       _check();
+      for (var i = 0; i < source.length; i++) {
+        source[i].text = snapshot[i].text;
+      }
       m.minutes = output;
       m.checkpoint.clear();
       await stage('纪要已生成', 1);

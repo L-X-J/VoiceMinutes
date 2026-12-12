@@ -826,6 +826,7 @@ class _MeetingTile extends StatelessWidget {
         : switch (m.status) {
             'failed' => '待继续',
             'ready' => '已整理',
+            'transcribed' => '已转写 · 待生成纪要',
             'processing' => '${m.stage} · 总进度 ${(m.progress * 100).floor()}%',
             _ => '仅本地',
           };
