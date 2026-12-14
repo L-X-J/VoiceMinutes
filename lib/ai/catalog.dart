@@ -7,13 +7,14 @@ import 'package:http/http.dart' as http;
 import 'transport_native.dart'
     if (dart.library.js_interop) 'transport_web.dart';
 
-import 'bailian.dart' show ProcessingFailure;
+import 'text_endpoint.dart' show ProcessingFailure;
 
 /// Beijing, normal (non-Batch) first-tier rates. See docs/models-prices.md.
 class _Rate {
-  const _Rate(this.input, this.output);
+  const _Rate(this.input, this.output, [this.cached]);
   final double input;
   final double output;
+  final double? cached;
 }
 
 class ModelCatalog {
@@ -27,7 +28,7 @@ class ModelCatalog {
   static const defaultAsr = filetransAsr;
   static const defaultText = 'qwen-plus';
   static const pricingNote =
-      '北京地域人民币参考价，优先使用本次查询的标准首档价，内置价核对日期为 2026-12-12。'
+      '北京地域人民币参考价，优先使用本次查询的标准首档价，内置价核对日期为 2026-12-14。'
       '转写每分钟按 780 个音频输入、310 个文本输出 Token 估算，音频理解另计 30 个提示词输入 Token。'
       '每分钟合计价以结构化纪要为例，按输入 2000、输出 500 Token 估算。'
       '自由 Markdown 在处理前按提示词、逐字稿和预计输出单独估算。'
@@ -77,6 +78,19 @@ class ModelCatalog {
   static bool isText(String id) => _chat.containsKey(id);
 
   static _Rate? _rate(String id) => _rates[id] ?? _speech[id] ?? _chat[id];
+
+  /// A dynamic first tier cannot be applied to another tier or time band.
+  static ({double input, double output, double? cached, bool online})?
+  firstTier(String id) {
+    final r = _rate(id);
+    if (r == null) return null;
+    return (
+      input: r.input,
+      output: r.output,
+      cached: r.cached,
+      online: _rates.containsKey(id),
+    );
+  }
 
   static String price(String id) {
     final rate = _rate(id);
@@ -169,7 +183,7 @@ class _Loader {
       }
       final entries = band['prices'];
       if (entries is! List) continue;
-      double? input, output;
+      double? input, output, cached;
       for (final item in entries.whereType<Map>()) {
         if ((item['time_band'] ?? 'standard') != 'standard') continue;
         if (!const [null, 'CNY', 'RMB', '元'].contains(item['currency'])) {
@@ -180,7 +194,12 @@ class _Loader {
           '',
         );
         final price = double.tryParse(item['price'].toString());
-        if (price == null || !price.isFinite || price < 0) continue;
+        if (price == null ||
+            !price.isFinite ||
+            price < 0 ||
+            price > 1000000000) {
+          continue;
+        }
         if (!const [
           '每百万tokens',
           '每百万token',
@@ -189,10 +208,11 @@ class _Loader {
         ].contains(unit)) {
           continue;
         }
+        if (item['type'] == 'cached_token') cached = price;
         if (item['type'] == 'input_token') input = price;
         if (item['type'] == 'output_token') output = price;
       }
-      if (input != null && output != null) return _Rate(input, output);
+      if (input != null && output != null) return _Rate(input, output, cached);
     }
     return null;
   }

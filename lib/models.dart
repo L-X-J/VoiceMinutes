@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'usage.dart';
+
 enum MinuteMode {
   structured('结构化纪要'),
   markdown('自由 Markdown');
@@ -64,6 +66,7 @@ class Meeting {
   }) : created = created ?? DateTime.now();
   String id, title, dir, status = 'local', stage = '', error = '';
   String notes = '';
+  final usage = <UsageRecord>[];
   MinuteMode minuteMode = MinuteMode.structured;
   bool minuteModeConfirmed = false;
   String markdown = '';
@@ -144,6 +147,7 @@ class Meeting {
     'id': id,
     'title': title,
     'notes': notes,
+    if (usage.isNotEmpty) 'usage': [for (final call in usage) call.toJson()],
     'minuteMode': minuteMode.name,
     'minuteModeConfirmed': minuteModeConfirmed,
     'markdown': markdown,
@@ -198,6 +202,9 @@ class Meeting {
         created: DateTime.parse(j['created']),
       )
       ..notes = j['notes'] ?? ''
+      ..usage.addAll(
+        UsageRecord.readList(j['usage']).where((call) => call.meetingId == id),
+      )
       ..minuteMode = MinuteMode.parse(j['minuteMode'])
       // A pre-1.1.1 meeting, including a suspended job, always starts in
       // structured mode. Only new, unconfirmed meetings follow preferences.

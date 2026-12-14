@@ -44,6 +44,9 @@ class TextEndpoint {
     this.baseUrl = '',
     this.effort = ThinkingEffort.auto,
     this.strictSchema = false,
+    this.inputPrice,
+    this.outputPrice,
+    this.currency = 'CNY',
   });
 
   final TextProvider provider;
@@ -51,6 +54,11 @@ class TextEndpoint {
   final String baseUrl;
   final ThinkingEffort effort;
   final bool strictSchema;
+
+  // A pair of optional user-supplied rates per million tokens. Prices are
+  // local accounting preferences, never part of the request or cache key.
+  final double? inputPrice, outputPrice;
+  final String currency;
 
   static const deepseekModels = ['deepseek-flash', 'deepseek-v4-pro'];
   static const _budgetModels = ['qwen3.7-plus', 'qwen3.7-max', 'qwen3.7-flash'];
@@ -160,6 +168,13 @@ class TextEndpoint {
     }
     if (provider == TextProvider.custom) {
       _customUri(baseUrl);
+      if (!RegExp(r'^[A-Z]{3}$').hasMatch(currency) ||
+          [
+            inputPrice,
+            outputPrice,
+          ].any((p) => p != null && (!p.isFinite || p < 0 || p > 1000000000))) {
+        throw const ProcessingFailure('请核对模型单价和币种');
+      }
     } else if (baseUrl.isNotEmpty) {
       throw const ProcessingFailure('内置服务不允许更改接入地址');
     }
@@ -192,6 +207,10 @@ class TextEndpoint {
     if (provider == TextProvider.custom) ...{
       'baseUrl': baseUrl,
       'strictSchema': strictSchema,
+      'inputPrice': ?inputPrice,
+      'outputPrice': ?outputPrice,
+      if (inputPrice != null || outputPrice != null || currency != 'CNY')
+        'currency': currency,
     },
   };
 
@@ -204,16 +223,24 @@ class TextEndpoint {
           .asNameMap()[data['effort'] ?? 'auto'];
       final baseUrl = data['baseUrl'] ?? '';
       final strict = data['strictSchema'] ?? false;
+      final inputPrice = data['inputPrice'], outputPrice = data['outputPrice'];
+      final currency = data['currency'] ?? 'CNY';
       if (providerId != null &&
           effort != null &&
           baseUrl is String &&
-          strict is bool) {
+          strict is bool &&
+          inputPrice is num? &&
+          outputPrice is num? &&
+          currency is String) {
         return TextEndpoint(
           provider: providerId,
           model: model,
           baseUrl: baseUrl,
           effort: effort,
           strictSchema: strict,
+          inputPrice: inputPrice?.toDouble(),
+          outputPrice: outputPrice?.toDouble(),
+          currency: currency,
         )..validate();
       }
     }

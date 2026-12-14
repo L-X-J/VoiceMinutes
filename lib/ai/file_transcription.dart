@@ -3,7 +3,10 @@ part of 'bailian.dart';
 /// One request per mono recording. Never automatically submit a second
 /// billable job after a timeout, task failure or expired result.
 class _FileTranscription {
-  _FileTranscription(this.client, this.host, this.key);
+  _FileTranscription(this.client, this.host, this.key, this.usage);
+  final UsageSession? usage;
+  UsageCall? call;
+  bool cancelled = false;
   final http.Client client;
   final String host, key;
   static final _id = RegExp(r'^[a-zA-Z0-9_-]{1,160}$');
@@ -43,6 +46,11 @@ class _FileTranscription {
       }
       await report('提交整场转写任务', .42);
       check();
+      call = usage?.start(
+        TextEndpoint(model: model),
+        UsageStage.asr,
+        localDurationMs: durationMs,
+      );
       final output = await _api(
         '/api/v1/services/audio/asr/transcription',
         body: {
@@ -58,6 +66,7 @@ class _FileTranscription {
         throw const ProcessingFailure('未获取转写任务编号，可能已计费，请先核对百炼账单');
       }
       id = received;
+      call?.identifyFileTask(id);
       // Persist before cancellation checks, status messages or network polls.
       await onTask(id);
     } else {
@@ -65,6 +74,12 @@ class _FileTranscription {
         throw const ProcessingFailure('转写任务编号无效，已停止查询');
       }
       id = taskId;
+      call = usage?.start(
+        TextEndpoint(model: model),
+        UsageStage.asr,
+        localDurationMs: durationMs,
+      );
+      call?.identifyFileTask(id);
     }
 
     check();
@@ -79,6 +94,8 @@ class _FileTranscription {
       }
       final status = output['task_status'];
       if (status == 'SUCCEEDED') {
+        // This is the paid operation, even if downloading the result fails.
+        await call?.finish(UsageStatus.success);
         final results = output['results'];
         if (results is! List ||
             results.length != 1 ||
@@ -115,6 +132,7 @@ class _FileTranscription {
         }
       }
       if (status == 'FAILED' || status == 'CANCELED' || status == 'CANCELLED') {
+        cancelled = status != 'FAILED';
         throw const ProcessingFailure('整场云端转写失败或已取消，请查看百炼任务记录');
       }
       if (status != 'RUNNING' && status != 'PENDING') {
@@ -150,11 +168,20 @@ class _FileTranscription {
     final bytes = await _readBytes(req);
     try {
       final data = jsonDecode(utf8.decode(bytes));
+      _readUsage(req, data);
       if (data case {'output': Map output}) return output;
     } on FormatException {
       // Signed links and raw upstream errors must not leak into the UI.
     }
     throw const ProcessingFailure('百炼任务响应无效，重试前请核对用量');
+  }
+
+  void _readUsage(http.Request req, Object? data) {
+    if (req.method == 'GET' && data is Map && data['output'] is Map) {
+      final id = data['output']['task_id'];
+      if (id != null && id != req.url.pathSegments.last) return;
+    }
+    call?.absorb(data);
   }
 
   Future<Uint8List> _readBytes(
@@ -163,18 +190,9 @@ class _FileTranscription {
   }) async {
     Future<Uint8List> receive() async {
       final response = await client.send(req);
-      if (response.statusCode != 200) {
+      if (response.statusCode != 200 && download) {
         await response.stream.listen(null).cancel();
-        if (download) {
-          throw const ProcessingFailure('无法下载结果，链接有效期为 24 小时，请检查网络和任务状态');
-        }
-        final message = switch (response.statusCode) {
-          401 || 403 => '请检查北京地域密钥、模型权限和账户余额',
-          404 => '请检查业务空间、模型名称和任务有效期',
-          429 => '已达到调用限额，请稍后再试',
-          _ => '百炼未接受请求，请先核对用量',
-        };
-        throw ProcessingFailure('整场转写 · $message（${response.statusCode}）');
+        throw const ProcessingFailure('无法下载结果，链接有效期为 24 小时，请检查网络和任务状态');
       }
       final limit = download ? 64 * 1024 * 1024 : 1024 * 1024;
       final buffer = BytesBuilder(copy: false);
@@ -183,6 +201,20 @@ class _FileTranscription {
           throw const ProcessingFailure('结果文件过大，已停止读取');
         }
         buffer.add(chunk);
+      }
+      if (response.statusCode != 200) {
+        try {
+          _readUsage(req, jsonDecode(utf8.decode(buffer.takeBytes())));
+        } on FormatException {
+          // Preserve the sanitized HTTP error for text-only error pages.
+        }
+        final message = switch (response.statusCode) {
+          401 || 403 => '请检查北京地域密钥、模型权限和账户余额',
+          404 => '请检查业务空间、模型名称和任务有效期',
+          429 => '已达到调用限额，请稍后再试',
+          _ => '百炼未接受请求，请先核对用量',
+        };
+        throw ProcessingFailure('整场转写 · $message（${response.statusCode}）');
       }
       return buffer.takeBytes();
     }

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 import '../models.dart';
+import '../usage.dart';
 import 'bailian.dart';
 import 'catalog.dart';
 import 'minutes.dart' show Json, SaveStage;
@@ -120,6 +121,7 @@ class MarkdownProcessor {
       rows,
       _budget(cloud.textEndpoint, _prompt),
       finalPass: true,
+      usageStage: UsageStage.markdown,
       label: '生成 Markdown 纪要',
       start: .72,
       end: .99,
@@ -131,6 +133,7 @@ class MarkdownProcessor {
     List<_Row> rows,
     int budget, {
     required bool finalPass,
+    required UsageStage usageStage,
     required String label,
     required double start,
     required double end,
@@ -162,9 +165,14 @@ class MarkdownProcessor {
       await stage(label, start);
       if (cached != false) {
         try {
-          final output = await cloud.chatMarkdown(system, [
-            {'role': 'user', 'content': data},
-          ], onDelta: finalPass ? onDelta : null);
+          final output = await cloud.chatMarkdown(
+            system,
+            [
+              {'role': 'user', 'content': data},
+            ],
+            onDelta: finalPass ? onDelta : null,
+            stage: usageStage,
+          );
           _memo[digest] = output;
           await stage(label, end);
           return output;
@@ -178,6 +186,7 @@ class MarkdownProcessor {
         rows,
         min(budget, data.length) ~/ 2,
         finalPass: finalPass,
+        usageStage: usageStage,
         label: label,
         start: start,
         end: end,
@@ -192,6 +201,7 @@ class MarkdownProcessor {
         groups[i],
         budget,
         finalPass: false,
+        usageStage: UsageStage.markdownPart,
         label: '整理分段资料 · ${i + 1}/${groups.length}',
         start: start + i * step,
         end: start + (i + 1) * step,
@@ -206,6 +216,9 @@ class MarkdownProcessor {
       drafts,
       budget,
       finalPass: finalPass,
+      usageStage: finalPass
+          ? UsageStage.markdownMerge
+          : UsageStage.markdownPart,
       label: finalPass ? '汇总 Markdown 纪要' : label,
       start: start + groups.length * step,
       end: end,

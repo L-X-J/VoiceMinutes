@@ -12,6 +12,7 @@ import 'ai/minutes.dart';
 import 'ai/markdown_minutes.dart';
 import 'ai/catalog.dart';
 import 'models.dart';
+import 'usage.dart';
 import 'ai/speaker_windows.dart';
 
 typedef ReadPcm = Future<Uint8List> Function(int start, int end);
@@ -149,6 +150,7 @@ class Pipeline {
     bool compressLongAudio = false,
     bool nativeAac = false,
     SaveCheckpoint? refresh,
+    UsageSession? usage,
   }) async {
     Future<void> update(
       String label,
@@ -174,6 +176,15 @@ class Pipeline {
         throw const ProcessingFailure('所选模型已变化，请确认新模型和费用后继续');
       }
       final mode = m.minuteMode;
+      _cloud.usage =
+          usage ??
+          UsageSession(
+            meetingId: m.id,
+            mode: mode.name,
+            onRecord: (record) {
+              UsageRecord.upsert(m.usage, record);
+            },
+          );
       _snapshot(m, mode, markdownPrompt);
       // Reuse completed segments, even after an approved model switch.
       if (!m.transcriptionComplete) {

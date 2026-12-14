@@ -40,6 +40,32 @@ class _TextServicePageState extends State<TextServicePage> {
   );
   late bool strict = initial.strictSchema;
   final key = TextEditingController();
+  late final input = TextEditingController(
+    text: initial.inputPrice?.toString() ?? '',
+  );
+  late final output = TextEditingController(
+    text: initial.outputPrice?.toString() ?? '',
+  );
+  late final currency = TextEditingController(text: initial.currency);
+
+  double? _rate(TextEditingController field) {
+    if (provider != TextProvider.custom || field.text.trim().isEmpty) {
+      return null;
+    }
+    return double.tryParse(field.text.trim()) ?? double.nan;
+  }
+
+  bool get _priceChanged =>
+      provider == TextProvider.custom &&
+      (_rate(input) != initial.inputPrice ||
+          _rate(output) != initial.outputPrice ||
+          currency.text.trim().toUpperCase() != initial.currency);
+
+  bool get _priceOnly =>
+      _priceChanged &&
+      reusable &&
+      key.text.isEmpty &&
+      next.identity == initial.identity;
   bool checking = false;
   String? problem;
   Bailian? client;
@@ -56,6 +82,11 @@ class _TextServicePageState extends State<TextServicePage> {
     effort: effort,
     baseUrl: provider == TextProvider.custom ? url.text.trim() : '',
     strictSchema: provider == TextProvider.custom && strict,
+    inputPrice: _rate(input),
+    outputPrice: _rate(output),
+    currency: provider == TextProvider.custom
+        ? currency.text.trim().toUpperCase()
+        : 'CNY',
   );
 
   bool get reusable {
@@ -72,7 +103,7 @@ class _TextServicePageState extends State<TextServicePage> {
   @override
   void dispose() {
     client?.close();
-    for (final field in [url, model, key]) {
+    for (final field in [url, model, key, input, output, currency]) {
       field.dispose();
     }
     super.dispose();
@@ -95,6 +126,9 @@ class _TextServicePageState extends State<TextServicePage> {
     final local = provider == TextProvider.bailian;
     try {
       ep.validate();
+      if ((ep.inputPrice == null) != (ep.outputPrice == null)) {
+        throw const ProcessingFailure('请同时填写输入和输出单价，或同时留空。');
+      }
     } on ProcessingFailure catch (e) {
       setState(() => problem = e.message);
       return;
@@ -117,6 +151,14 @@ class _TextServicePageState extends State<TextServicePage> {
     }
     if (!local && (secret.isEmpty || secret == store.key)) {
       setState(() => problem = '请填写该服务专用的 API Key，不要使用百炼密钥。');
+      return;
+    }
+    // A local price edit never requires another paid model probe.
+    if (_priceOnly) {
+      Navigator.pop<VerifiedTextService>(context, (
+        endpoint: ep,
+        secret: secret,
+      ));
       return;
     }
     final address = ep.uri?.toString() ?? '北京地域百炼';
@@ -173,13 +215,21 @@ class _TextServicePageState extends State<TextServicePage> {
       controller: ctrl,
       enabled: !checking,
       obscureText: hidden,
-      keyboardType: hidden ? TextInputType.visiblePassword : TextInputType.url,
+      keyboardType: ctrl == input || ctrl == output
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : hidden
+          ? TextInputType.visiblePassword
+          : TextInputType.url,
       autocorrect: false,
       enableSuggestions: false,
       enableIMEPersonalizedLearning: false,
       textInputAction: TextInputAction.next,
       onChanged: (v) => setState(() {
         if (ctrl == url) key.clear();
+        if (ctrl == url || ctrl == model) {
+          input.clear();
+          output.clear();
+        }
         problem = null;
       }),
       decoration: InputDecoration(
@@ -198,6 +248,7 @@ class _TextServicePageState extends State<TextServicePage> {
         modelId != initial.model ||
         strict != initial.strictSchema ||
         url.text != initial.baseUrl ||
+        _priceChanged ||
         key.text.isNotEmpty,
     child: _screen(context),
   );
@@ -301,6 +352,13 @@ class _TextServicePageState extends State<TextServicePage> {
                 reusable ? '已保存，留空沿用' : '仅发送至当前服务',
                 hidden: true,
               ),
+            if (custom) ...[
+              title('参考单价（可选）'),
+              const Text('按每百万 Token 填写，缓存按输入单价计算。留空时只记录用量和服务商返回的金额。'),
+              _field(currency, '币种代码', 'CNY、USD 等'),
+              _field(input, '输入单价', '每百万输入 Token'),
+              _field(output, '输出单价', '每百万输出 Token'),
+            ],
             title('思考强度'),
             Wrap(
               spacing: 12,
@@ -357,6 +415,8 @@ class _TextServicePageState extends State<TextServicePage> {
               child: Text(
                 checking
                     ? '正在验证…'
+                    : _priceOnly
+                    ? '更新单价并返回'
                     : local && store.key.isEmpty
                     ? '使用百炼默认设置'
                     : '验证并返回',

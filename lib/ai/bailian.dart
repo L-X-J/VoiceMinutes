@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'transport_native.dart'
     if (dart.library.js_interop) 'transport_web.dart';
 
+import '../usage.dart';
 import 'minute_schema.dart';
 import 'temporary_audio.dart';
 import 'text_endpoint.dart';
@@ -39,6 +40,36 @@ bool _contextRejected(http.Response response) {
     // Unrecognised errors must not trigger another request.
   }
   return false;
+}
+
+// Only remove this optional parameter on an explicit parameter rejection.
+// A disconnect, truncated stream or billable response must never cause this retry.
+bool _usageRejected(http.Response response) {
+  if (response.statusCode != 400 && response.statusCode != 422) return false;
+  try {
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    if (decoded is! Map) return false;
+    final error = decoded['error'] is Map ? decoded['error'] as Map : decoded;
+    if (decoded['usage'] != null ||
+        decoded['billing'] != null ||
+        decoded['choices'] != null ||
+        decoded['output'] != null) {
+      return false;
+    }
+    return [
+      decoded['error'],
+      error['param'],
+      error['message'],
+      error['code'],
+    ].whereType<String>().any(
+      (s) => RegExp(
+        r'\b(stream_options|include_usage)\b',
+        caseSensitive: false,
+      ).hasMatch(s),
+    );
+  } on FormatException {
+    return false;
+  }
 }
 
 class OutputTruncated extends ProcessingFailure {
@@ -171,6 +202,8 @@ class Bailian {
   final http.Client _client;
   final Duration textIdleTimeout;
   bool _closed = false;
+  bool _usageRejectedOnce = false;
+  UsageSession? usage;
 
   void _requireBailianKey() {
     if (!RegExp(r'^[!-~]{1,512}$').hasMatch(_key)) {
@@ -235,6 +268,8 @@ class Bailian {
               },
       },
       audio: wav,
+      stage: UsageStage.asr,
+      durationMs: duration,
       decode: (decoded) => _understanding
           ? _understandingTurns(decoded, duration)
           : _nativeTurns(decoded, duration),
@@ -300,6 +335,7 @@ class Bailian {
     List<Map<String, String>> messages, {
     Map<String, dynamic>? schema,
     String? name,
+    void Function(String delta)? onDelta,
   }) async {
     final strict = schema != null && textEndpoint.useSchema;
     // JSON Object enforces valid JSON, but does not describe the required
@@ -310,6 +346,15 @@ class Bailian {
     return _chat(
       '只输出一个合法 JSON 对象。$system$format',
       messages,
+      onDelta: onDelta,
+      stage: switch (name) {
+        'meeting_proofread' => UsageStage.proofread,
+        'meeting_decisions' => UsageStage.decisions,
+        'meeting_actions' => UsageStage.actions,
+        'meeting_verify' => UsageStage.verify,
+        'meeting_revision' => UsageStage.revision,
+        _ => UsageStage.merge,
+      },
       responseFormat: strict
           ? {
               'type': 'json_schema',
@@ -329,11 +374,13 @@ class Bailian {
     String system,
     List<Map<String, String>> messages, {
     void Function(String delta)? onDelta,
-  }) => _chat(system, messages, onDelta: onDelta);
+    UsageStage stage = UsageStage.markdown,
+  }) => _chat(system, messages, onDelta: onDelta, stage: stage);
 
   Future<String> _chat(
     String system,
     List<Map<String, String>> messages, {
+    required UsageStage stage,
     Map<String, Object>? responseFormat,
     void Function(String delta)? onDelta,
   }) async {
@@ -360,6 +407,7 @@ class Bailian {
         ],
       },
       onDelta: onDelta,
+      stage: stage,
       decode: (decoded) {
         if (decoded case {'choices': [Map first, ...]}
             when decoded['error'] == null) {
@@ -391,19 +439,26 @@ class Bailian {
     required Future<void> Function(String) onTask,
   }) async {
     _requireBailianKey();
-    return _FileTranscription(_client, _endpoint.host, _key).run(
-      model: model,
-      aac: aac,
-      durationMs: durationMs,
-      read: read,
-      report: report,
-      check: () {
-        check();
-        if (_closed) throw const ProcessingFailure('任务已停止');
-      },
-      taskId: taskId,
-      onTask: onTask,
-    );
+    final file = _FileTranscription(_client, _endpoint.host, _key, usage);
+    try {
+      return await file.run(
+        model: model,
+        aac: aac,
+        durationMs: durationMs,
+        read: read,
+        report: report,
+        check: () {
+          check();
+          if (_closed) throw const ProcessingFailure('任务已停止');
+        },
+        taskId: taskId,
+        onTask: onTask,
+      );
+    } finally {
+      await file.call?.finish(
+        _closed || file.cancelled ? UsageStatus.cancelled : UsageStatus.failed,
+      );
+    }
   }
 
   Future<String> _probeFile(Uint8List wav) async {
@@ -444,6 +499,8 @@ class Bailian {
   Future<T> _completion<T>(
     Map<String, Object> payload, {
     Uint8List? audio,
+    required UsageStage stage,
+    int? durationMs,
     required T Function(Object?) decode,
     void Function(String delta)? onDelta,
   }) async {
@@ -459,8 +516,18 @@ class Bailian {
     final key = external ? _textKey : _key;
     final model = external ? textEndpoint.provider.label : payload['model'];
     try {
-      final template = jsonEncode(payload);
-      final body = audio == null
+      // Unknown OpenAI-compatible nodes can be strict. Never change their
+      // payload for accounting, but read usage whenever it is supplied.
+      var includeUsage =
+          usage != null &&
+          !nativeAsr &&
+          !_usageRejectedOnce &&
+          textEndpoint.provider != TextProvider.custom;
+      final template = jsonEncode({
+        ...payload,
+        if (includeUsage) 'stream_options': {'include_usage': true},
+      });
+      var body = audio == null
           ? utf8.encode(template)
           : audio.length < 384 * 1024
           ? _encodeSpeech(template, audio)
@@ -468,7 +535,8 @@ class Bailian {
       final timeout = Duration(
         seconds: audio == null ? 720 : max(180, 120 + audio.length ~/ 32000),
       );
-      for (var attempt = 0; ; attempt++) {
+      var retriedLimit = false;
+      while (true) {
         if (_closed) throw const ProcessingFailure('任务已停止');
         final abort = Completer<void>();
         final request =
@@ -483,56 +551,96 @@ class Bailian {
                 'Authorization': 'Bearer $key',
               })
               ..bodyBytes = body;
-        late final http.Response result;
+        final call = usage?.start(
+          nativeAsr ? TextEndpoint(model: selectedAsr) : textEndpoint,
+          stage,
+          localDurationMs: durationMs,
+        );
+        var success = false;
         try {
-          result = await _send(
-            request,
-            speech: nativeAsr,
-            onDelta: onDelta,
-          ).timeout(timeout);
+          late final http.Response result;
+          try {
+            result = await _send(
+              request,
+              speech: nativeAsr,
+              onDelta: onDelta,
+              call: call,
+            ).timeout(timeout);
+          } finally {
+            if (!abort.isCompleted) abort.complete();
+          }
+          final status = result.statusCode;
+          Object? decoded;
+          if (status == 200) {
+            decoded = jsonDecode(utf8.decode(result.bodyBytes));
+            call?.absorb(decoded);
+          } else if (call != null) {
+            try {
+              call.absorb(jsonDecode(utf8.decode(result.bodyBytes)));
+            } on FormatException {
+              // Errors may also be plain text.
+            }
+          }
           if (_closed) throw const ProcessingFailure('任务已停止');
-        } finally {
-          if (!abort.isCompleted) abort.complete();
-        }
-        final status = result.statusCode;
-        if (status == 429 && attempt == 0) {
-          final delay = int.tryParse(result.headers['retry-after'] ?? '') ?? 3;
-          if (delay >= 0 && delay <= 20) {
-            await Future<void>.delayed(
-              Duration(seconds: delay, milliseconds: Random().nextInt(350)),
-            );
+          if (includeUsage &&
+              call?.hasUsage != true &&
+              _usageRejected(result)) {
+            _usageRejectedOnce = true;
+            includeUsage = false;
+            body = utf8.encode(jsonEncode(payload));
             continue;
           }
-        }
-        if (status != 200) {
-          if (!nativeAsr &&
-              !payload.containsKey('response_format') &&
-              _contextRejected(result)) {
-            throw const InputTooLong();
+          if (status == 429 && !retriedLimit && call?.hasUsage != true) {
+            retriedLimit = true;
+            final delay =
+                int.tryParse(result.headers['retry-after'] ?? '') ?? 3;
+            if (delay >= 0 && delay <= 20) {
+              await Future<void>.delayed(
+                Duration(seconds: delay, milliseconds: Random().nextInt(350)),
+              );
+              continue;
+            }
           }
-          final message = switch (status) {
-            400 || 422
-                when !nativeAsr && !payload.containsKey('response_format') =>
-              '模型未接受请求，请检查模型、思考强度和上下文长度',
-            400 || 422 when !nativeAsr => '模型未接受请求，请检查模型、思考强度和结构化输出设置',
-            401 when external => '请检查纪要服务 API Key',
-            402 || 403 when external => '请检查纪要服务的模型授权和账户余额',
-            404 when external => '请检查纪要服务的接入地址和模型 ID',
-            401 => '密钥无效或已失效，请核对北京地域 Key',
-            402 => '余额不足，请前往阿里云检查账单',
-            403 => '访问受限，请检查模型授权、余额和北京业务空间',
-            404 => '模型或接入地址不可用，请检查北京业务空间 ID',
-            413 => nativeAsr ? '输入过长，请缩短录音片段' : '本批文字超过模型输入上限，请更换长上下文模型',
-            429 => '已达调用限额，请稍后重试或查看服务配额',
-            >= 500 => '服务暂时不可用，重试前请核对用量',
-            >= 300 && < 400 => '已阻止接口重定向，未向其他地址提供密钥',
-            _ when external => '请求未被接受，请检查纪要服务设置',
-            _ => '请求未被接受，请检查模型权限、输入和业务空间 ID',
-          };
-          throw ProcessingFailure('$model · $message（$status）');
+          if (status != 200) {
+            if (!nativeAsr &&
+                call?.hasUsage != true &&
+                !payload.containsKey('response_format') &&
+                _contextRejected(result)) {
+              throw const InputTooLong();
+            }
+            final message = switch (status) {
+              400 || 422
+                  when !nativeAsr && !payload.containsKey('response_format') =>
+                '模型未接受请求，请检查模型、思考强度和上下文长度',
+              400 || 422 when !nativeAsr => '模型未接受请求，请检查模型、思考强度和结构化输出设置',
+              401 when external => '请检查纪要服务 API Key',
+              402 || 403 when external => '请检查纪要服务的模型授权和账户余额',
+              404 when external => '请检查纪要服务的接入地址和模型 ID',
+              401 => '密钥无效或已失效，请核对北京地域 Key',
+              402 => '余额不足，请前往阿里云检查账单',
+              403 => '访问受限，请检查模型授权、余额和北京业务空间',
+              404 => '模型或接入地址不可用，请检查北京业务空间 ID',
+              413 => nativeAsr ? '输入过长，请缩短录音片段' : '本批文字超过模型输入上限，请更换长上下文模型',
+              429 => '已达调用限额，请稍后重试或查看服务配额',
+              >= 500 => '服务暂时不可用，重试前请核对用量',
+              >= 300 && < 400 => '已阻止接口重定向，未向其他地址提供密钥',
+              _ when external => '请求未被接受，请检查纪要服务设置',
+              _ => '请求未被接受，请检查模型权限、输入和业务空间 ID',
+            };
+            throw ProcessingFailure('$model · $message（$status）');
+          }
+          final output = decode(decoded);
+          success = true;
+          return output;
+        } finally {
+          await call?.finish(
+            success
+                ? UsageStatus.success
+                : _closed
+                ? UsageStatus.cancelled
+                : UsageStatus.failed,
+          );
         }
-        final decoded = jsonDecode(utf8.decode(result.bodyBytes));
-        return decode(decoded);
       }
     } on ProcessingFailure {
       rethrow;
@@ -551,10 +659,12 @@ class Bailian {
   Future<Map<String, dynamic>> _receiveText(
     Stream<List<int>> source,
     void Function(String delta)? onDelta,
+    UsageCall? call,
   ) async {
     var received = 0;
     final text = StringBuffer();
     var stopped = false, done = false;
+    ProcessingFailure? rejected;
     final lines = source
         .map((bytes) {
           received += bytes.length;
@@ -575,6 +685,13 @@ class Bailian {
         break;
       }
       final frame = jsonDecode(body);
+      call?.absorb(frame);
+      if (frame is Map &&
+          frame['error'] == null &&
+          frame['usage'] is Map &&
+          frame['choices'] == null) {
+        continue;
+      }
       if (frame is! Map ||
           frame['error'] != null ||
           frame['choices'] is! List) {
@@ -597,10 +714,16 @@ class Bailian {
       }
       final reason = choice['finish_reason'];
       if (reason != null && reason != '' && reason != 'null') {
-        _checkFinish(reason);
+        try {
+          _checkFinish(reason);
+        } on ProcessingFailure catch (e) {
+          // A truncated generation can still have a final usage frame.
+          rejected = e;
+        }
         stopped = true;
       }
     }
+    if (rejected != null && done) throw rejected;
     if (!stopped || !done) {
       throw const ProcessingFailure('文字模型返回中断，已保留完成的步骤，请核对用量后继续');
     }
@@ -617,6 +740,7 @@ class Bailian {
   Future<http.Response> _send(
     http.Request request, {
     required bool speech,
+    UsageCall? call,
     void Function(String delta)? onDelta,
   }) async {
     final reply = await _client
@@ -631,7 +755,7 @@ class Bailian {
         .trim()
         .toLowerCase();
     if (!speech && reply.statusCode == 200 && mime == 'text/event-stream') {
-      final response = await _receiveText(stream, onDelta);
+      final response = await _receiveText(stream, onDelta, call);
       return http.Response.bytes(utf8.encode(jsonEncode(response)), 200);
     }
     // Some compatibility endpoints return a complete JSON response even

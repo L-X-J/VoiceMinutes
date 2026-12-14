@@ -372,6 +372,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
         _asr != store.asrModel ||
         _text != store.textModel ||
         _selection.endpoint.identity != store.textEndpoint.identity ||
+        _selection.endpoint.inputPrice != store.textEndpoint.inputPrice ||
+        _selection.endpoint.outputPrice != store.textEndpoint.outputPrice ||
+        _selection.endpoint.currency != store.textEndpoint.currency ||
         _selection.secret != store.textKey,
     saving: _saving,
     child: _screen(context),
@@ -486,6 +489,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
                     subtitle: Text(
                       _external
                           ? '${ep.label}\n${ep.uri!.authority} · 思考强度 ${ep.effortLabel}'
+                                '${ep.inputPrice == null ? '' : '\n输入 ${ep.inputPrice} · 输出 ${ep.outputPrice} ${ep.currency}/百万 Token'}'
                           : '百炼 · ${ep.effortLabel}\n支持 DeepSeek 和自定义 OpenAI 兼容接口',
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
