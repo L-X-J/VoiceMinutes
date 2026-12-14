@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'platforms/bridge.dart' show isBrowser;
+import 'store.dart';
+
 const _steps = [
   (title: '录下讨论，标记重点', body: '征得参会人同意后，点「立即录音」。听到重点就点「标记」，方便会后回听。也可以导入已有录音。'),
   (title: '把讨论整理成纪要', body: '在设置里连接阿里云百炼，再打开会议转写录音、整理决议和待办。点纪要里的时间就能回听原话。'),
@@ -11,9 +14,70 @@ const _steps = [
   ),
 ];
 
+const _browserSteps = [
+  (
+    title: '欢迎使用声笺',
+    body: '经同意后录下会议，或拖入已有音频。\nAI 能转写发言、提炼纪要。你可以通过多轮对话修订，再导出 Word、PDF、Markdown 或 TXT。',
+  ),
+  (
+    title: '选择适合你的纪要',
+    body: '结构化纪要提取摘要、决议、待办和发言人观点。点时间引用，回听讨论原话。\n\n自由 Markdown 支持自定义系统提示词，适合项目周报、访谈报告等文档。',
+  ),
+  (
+    title: '按需连接 AI 服务',
+    body: '在「设置 → 阿里云百炼」填入 API Key，到「模型与费用」选转写和文字模型。文字服务也可选 DeepSeek 或自定义节点。\n\n云服务会接收所需音频或文字，可能收费。会议中可查「用量与费用」。不填密钥也能录音、回听和编辑。',
+  ),
+  (
+    title: '记得备份会议',
+    body: '资料只保存在当前浏览器。清除站点数据或退出无痕窗口可能丢失会议。请定期到设置中下载加密备份。\n\nAPI Key 仅保留在当前页面的内存中，刷新后需重新输入。',
+  ),
+];
+
+Future<void> showBrowserWelcome(BuildContext context) => showDialog<void>(
+  context: context,
+  useSafeArea: false,
+  barrierDismissible: false,
+  barrierColor: Colors.black.withValues(alpha: .38),
+  builder: (context) {
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 720 && size.height >= 480;
+    final colors = Theme.of(context).colorScheme;
+    return Center(
+      child: SizedBox(
+        width: wide ? math.min(size.width * .92, 830) : size.width,
+        height: wide ? math.min(size.height * .90, 555) : size.height,
+        child: Material(
+          color: colors.surface,
+          elevation: wide ? 14 : 0,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(wide ? 24 : 0),
+            side: wide
+                ? BorderSide(color: colors.outlineVariant)
+                : BorderSide.none,
+          ),
+          child: OnboardingPage(
+            browser: true,
+            onFinish: () {
+              if (ModalRoute.of(context)?.isCurrent == true) {
+                Navigator.pop(context);
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  },
+);
+
 /// An offline tour. Finishing it never opts the user into recording or upload.
 class OnboardingPage extends StatefulWidget {
-  const OnboardingPage({super.key, required this.onFinish});
+  const OnboardingPage({
+    super.key,
+    required this.onFinish,
+    this.browser = isBrowser,
+  });
+  final bool browser;
   final VoidCallback onFinish;
 
   @override
@@ -45,7 +109,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   Widget build(BuildContext context) {
     final short = MediaQuery.sizeOf(context).height < 650;
-    final last = _page == _steps.length - 1;
+    final steps = widget.browser ? _browserSteps : _steps;
+    final last = _page == steps.length - 1;
     final colors = Theme.of(context).colorScheme;
     final reduce = MediaQuery.disableAnimationsOf(context);
     return PopScope(
@@ -54,10 +119,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
         if (!popped && _page > 0) _goTo(_page - 1);
       },
       child: Scaffold(
+        backgroundColor: widget.browser ? colors.surface : null,
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: short ? 760 : 540),
+              constraints: BoxConstraints(
+                maxWidth: widget.browser
+                    ? 830
+                    : short
+                    ? 760
+                    : 540,
+              ),
               child: Column(
                 children: [
                   Padding(
@@ -96,17 +168,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     child: PageView.builder(
                       controller: _controller,
                       onPageChanged: (value) => setState(() => _page = value),
-                      itemCount: _steps.length,
-                      itemBuilder: (_, index) => _Step(index),
+                      itemCount: steps.length,
+                      itemBuilder: (_, index) => _Step(index, widget.browser),
                     ),
                   ),
                   Semantics(
                     liveRegion: true,
-                    label: '第 ${_page + 1} 页，共 ${_steps.length} 页',
+                    label: '第 ${_page + 1} 页，共 ${steps.length} 页',
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        for (var i = 0; i < _steps.length; i++)
+                        for (var i = 0; i < steps.length; i++)
                           AnimatedContainer(
                             duration: reduce
                                 ? Duration.zero
@@ -177,24 +249,29 @@ class _OnboardingPageState extends State<OnboardingPage> {
 }
 
 class _Step extends StatelessWidget {
-  const _Step(this.index);
+  const _Step(this.index, this.browser);
   final int index;
+  final bool browser;
 
   @override
   Widget build(BuildContext context) {
-    final step = _steps[index];
+    final step = (browser ? _browserSteps : _steps)[index];
     final colors = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, size) {
         final compact = size.maxHeight < 470;
-        final horizontal = compact && size.maxWidth >= 500;
+        final horizontal = (compact || browser) && size.maxWidth >= 500;
         final picture = ExcludeSemantics(
           child: MediaQuery.withNoTextScaling(
             child: SizedBox(
               height: horizontal
                   ? size.maxHeight * .86
                   : math.min(size.maxHeight * (compact ? .32 : .55), 340),
-              child: FittedBox(child: _Illustration(index)),
+              child: FittedBox(
+                child: _Illustration(
+                  browser && index == 2 ? 3 : index.clamp(0, 2),
+                ),
+              ),
             ),
           ),
         );
@@ -202,12 +279,17 @@ class _Step extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: compact ? 18 : 32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: browser && horizontal
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
               Semantics(
                 header: true,
                 child: Text(
                   step.title,
-                  textAlign: TextAlign.center,
+                  textAlign: browser && horizontal
+                      ? TextAlign.start
+                      : TextAlign.center,
                   style: TextStyle(
                     fontSize: compact ? 22 : 27,
                     fontWeight: FontWeight.w800,
@@ -218,7 +300,9 @@ class _Step extends StatelessWidget {
               SizedBox(height: compact ? 8 : 14),
               Text(
                 step.body,
-                textAlign: TextAlign.center,
+                textAlign: browser && horizontal
+                    ? TextAlign.start
+                    : TextAlign.center,
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
                   fontSize: compact ? 15 : 16,
@@ -331,6 +415,19 @@ class _Illustration extends StatelessWidget {
           Text('▶  00:51', style: TextStyle(color: accent)),
         ],
       ),
+      3 => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.tune_rounded, size: 42, color: accent),
+          const SizedBox(height: 14),
+          for (final service in ['语音转写', '文字模型'])
+            ListTile(
+              dense: true,
+              title: Text(service),
+              trailing: Icon(Icons.check_circle_outline, color: accent),
+            ),
+        ],
+      ),
       _ => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -344,6 +441,7 @@ class _Illustration extends StatelessWidget {
     final badge = switch (index) {
       0 => Icons.flag_rounded,
       1 => Icons.auto_awesome_rounded,
+      3 => Icons.key_rounded,
       _ => Icons.lock_rounded,
     };
     return SizedBox(
@@ -389,5 +487,121 @@ class _Illustration extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// A non-modal, scrollable library notice. Keeping or postponing never opts
+/// the user into deleting demos now or on a future launch.
+class DemoNotice extends StatelessWidget {
+  const DemoNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Future<void> keep({bool later = false}) async {
+      try {
+        await store.keepDemos(later: later);
+      } catch (_) {
+        if (context.mounted) toast(context, '未能保存选择，仍保留所有会议');
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Material(
+        color: colors.primary.withValues(alpha: .075),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.headphones_rounded,
+                    color: colors.primary,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '内置演示会议',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    tooltip: '稍后处理',
+                    onPressed: () => keep(later: true),
+                  ),
+                ],
+              ),
+              Text(
+                '这 ${store.demoIds.length} 场示例可体验逐字稿、纪要和录音回听。清除时会保留已修改的示例。',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.6,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              Wrap(
+                children: [
+                  TextButton(onPressed: keep, child: const Text('保留演示会议')),
+                  TextButton(
+                    onPressed: store.busy
+                        ? null
+                        : () => confirmDemoCleanup(context),
+                    child: const Text('清除演示会议'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> confirmDemoCleanup(BuildContext context) async {
+  if (store.busy || store.running || store.recording != null) {
+    toast(context, '请先结束录音或等待处理任务完成');
+    return;
+  }
+  final confirmed = store.removableDemos;
+  if (confirmed.isEmpty) {
+    toast(context, '没有可清除的演示会议。已修改或无法核验的会议会保留。');
+    return;
+  }
+  final protected = store.demoIds.length - confirmed.length;
+  final ok = await confirm(
+    context,
+    '清除 ${confirmed.length} 场演示会议？',
+    '将永久删除以下内置示例及其录音、逐字稿和纪要。你的录音、导入的会议、备份和设置都会保留。\n\n'
+        '${confirmed.map((m) => '· ${m.title}').join('\n')}'
+        '${protected > 0 ? '\n\n另有 $protected 场示例已修改或无法核验，将保留。' : ''}',
+    '确认清除',
+  );
+  if (!ok || !context.mounted) return;
+  // Keep the messenger of the current scaffold. The notice itself will be
+  // removed when the library changes.
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await store.clearDemos(confirmed);
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('已清除 ${confirmed.length} 场演示会议')),
+      );
+    }
+  } catch (_) {
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('未完成清除，请检查会议和浏览器存储后重试')),
+      );
+    }
   }
 }
