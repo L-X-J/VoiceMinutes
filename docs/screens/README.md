@@ -17,6 +17,12 @@
 |---|---|
 | <img src="1.1/android-emulator.png" alt="Android 录音引导" width="310"> | <img src="1.1/ios-simulator.png" alt="iOS 录音引导" width="310"> |
 
+### Android 正式签名覆盖安装
+
+[API 35 模拟器](https://github.com/L-X-J/VoiceMinutes/actions/runs/49209818884)先安装 1.0.6 通用版，完成引导，再使用 1.1.0 通用版覆盖安装。重新打开后直接显示空会议库，保留了引导设置。
+
+<img src="1.1/android-upgrade.png" alt="覆盖升级后的 Android 会议库" width="310">
+
 # 声笺 1.0.6 界面预览
 
 以下截图由 Flutter 渲染，使用虚构的会议、姓名和时间。录音音量和对话修订回复均为模拟数据。生成截图时未使用真实密钥，也没有录音或调用云服务。点击图片可查看大图。

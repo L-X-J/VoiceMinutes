@@ -2,6 +2,22 @@
 
 基线为 1.0.6+8 的 6afd955。下面仅列本次实际检查。旧版签名信息保留在后面的历史记录中，不能用于证明当前版本已签名。
 
+## 发行核验
+
+[正式版 1.1.0](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.0) 使用提交 7e7fc8e，以下均为该提交的实际结果。
+
+| 检查 | 结果 |
+|---|---|
+| [Android 原生测试和调试构建](https://github.com/L-X-J/VoiceMinutes/actions/runs/49209819898) | 首次下载 Kotlin 依赖遇到 Maven Central HTTP 429。重跑通过，含 Kotlin 及 C++ 检查 |
+| [Android 正式版和升级](https://github.com/L-X-J/VoiceMinutes/actions/runs/49209818884) | 通用 APK 含 armeabi-v7a、arm64-v8a、x86_64。ARM64 APK 仅含 arm64-v8a。两者均通过签名证书、16 KiB 对齐、ZIP 与 ELF 校验。API 35 模拟器从 1.0.6 覆盖安装通用版，保留引导状态并打开[空会议库](screens/1.1/android-upgrade.png) |
+| [iOS 模拟器](https://github.com/L-X-J/VoiceMinutes/actions/runs/49209819801) | 编译、标识和隐私清单校验、首次启动与再次打开加密资料库通过。执行 6 项 XCTest，0 失败 |
+| [Pages](https://github.com/L-X-J/VoiceMinutes/actions/runs/49209834140) | 默认和生产域名的 20 项资源、路由及无凭据 API 检查通过。生产站 Chrome 与 Edge 在独立配置文件通过合成旧库迁移和界面回归。两者亦通过最终本地 Wasm 构建的交互测试 |
+| [附件](https://github.com/L-X-J/VoiceMinutes/actions/runs/49210954516) | 上传后复核两份 APK、源码包、Web 包、图文指南及 SHA256SUMS 共六个附件的 SHA-256。安装包与签名作业输出逐字节一致。Web 包取自通过验证的 Pages 构建，补入版本标签 |
+
+[Release 发布自动部署](https://github.com/L-X-J/VoiceMinutes/actions/runs/49211905021)通过。复查 voiceminutes.icxl.net 和 voiceminutes.pages.dev，两处 version.json 都包含正式版标签、提交及构建号，20 个关键资源的 SHA-256 与发行包一致。
+
+Android 两个安装包使用先前版本的发行证书，SHA-256 为 `7513824df008577bad47056cad7eca5048652e8fad29bb1f14707a11d5f15dd9`。覆盖安装不含用户历史录音。旧数据库样本、录音、断点和失败恢复另由自动化测试覆盖。
+
 ## 自动化验证
 
 | 项目 | 结果与边界 |

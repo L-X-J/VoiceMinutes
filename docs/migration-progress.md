@@ -21,6 +21,7 @@
 - [x] 迁移原网页的示例、搜索、收藏、归档、笔记、任务、说话人筛选、快捷键、可调阅读区、原件及 Markdown/TXT/SRT 导出，保留移动导出预览与分享。
 - [x] 验证同源旧库、配额故障注入、刷新、备份、浏览器交互、30 秒至 120 分钟样本、JS/Wasm 与本地 Pages。
 - [x] [生产部署和域名验证](https://github.com/L-X-J/VoiceMinutes/actions/runs/49208686259)。通过后移除旧客户端，保留历史及数据迁移入口。
+- [x] [签名及模拟器覆盖升级](https://github.com/L-X-J/VoiceMinutes/actions/runs/49209818884)、[iOS 构建和原生测试](https://github.com/L-X-J/VoiceMinutes/actions/runs/49209819801)、[六个发行附件校验](https://github.com/L-X-J/VoiceMinutes/actions/runs/49210954516)和 [v1.1.0 正式发布](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.0)。
 - [ ] 实体设备上的历史会议、录音中断、长时间锁屏、系统分享与跨端数据恢复仍需实测。
 
 ## 进度快照 · 2026-12-14
@@ -42,6 +43,6 @@
 
 ## 发布与回滚
 
-从同一 main 提交生成签名包和 Web 构建。核对 APK 证书、校验和及覆盖安装测试后发布对应标签。Release 再次触发 [Pages 验证](https://github.com/L-X-J/VoiceMinutes/actions/workflows/cloudflare-pages.yml)。日常更新无需 DNS 编辑权限。线上版本见 [version.json](https://voiceminutes.icxl.net/version.json)。
+2026 年 12 月 14 日 12:23（北京时间）发布 v1.1.0。签名包、源码和 Web 构建来自同一提交 7e7fc8e。仓库内的附件工作流由后续提交 8ff42fa 提供，仅验证和打包已通过检查的目标提交。Release 自动触发的 [Pages 部署和生产站 Chrome 回归](https://github.com/L-X-J/VoiceMinutes/actions/runs/49211905021)通过。两个域名均返回 v1.1.0、构建号 9 和正式版提交，20 项资源哈希与发行包一致。日常更新无需 DNS 编辑权限。线上版本见 [version.json](https://voiceminutes.icxl.net/version.json)。
 
 需要回滚 Web 时从 Pages 选择已验证的部署。旧工程可从 089e8b9 的 webapp/ 检出。保留新旧数据库和加密备份，旧客户端看不到新版新增或更改的内容。禁止卸载手机应用来解决迁移问题。
