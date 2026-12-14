@@ -5,3 +5,8 @@ android/gradlew text eol=lf
 *.ttf binary
 *.wav binary
 docs/*.pdf binary
+
+# Preserve vendor distributions byte for byte, including diagnostic strings.
+web/vm_lame.js -text -diff -whitespace linguist-vendored
+web/audio/mediabunny.min.js -text -diff linguist-vendored
+web/licenses.txt -text -whitespace
