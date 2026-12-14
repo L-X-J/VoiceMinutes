@@ -41,6 +41,8 @@ class Meeting {
     DateTime? created,
   }) : created = created ?? DateTime.now();
   String id, title, dir, status = 'local', stage = '', error = '';
+  String notes = '';
+  List<Map<String, dynamic>> revisions = [];
   DateTime created;
   int ms;
   final bool audioEncrypted;
@@ -71,6 +73,8 @@ class Meeting {
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
+    'notes': notes,
+    'revisions': revisions,
     'created': created.toIso8601String(),
     'ms': ms,
     'audioEncrypted': audioEncrypted,
@@ -102,6 +106,8 @@ class Meeting {
         audioEncrypted: j['audioEncrypted'] != false,
         created: DateTime.parse(j['created']),
       )
+      ..notes = j['notes'] ?? ''
+      ..revisions = List<Map<String, dynamic>>.from(j['revisions'] ?? const [])
       ..status = j['status']
       ..stage = j['stage']
       ..error = j['error']

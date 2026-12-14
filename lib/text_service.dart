@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'platforms/bridge.dart' show isBrowser;
+
 import 'ai/bailian.dart';
 import 'store.dart';
 
@@ -240,7 +242,11 @@ class _TextServicePageState extends State<TextServicePage> {
             if (custom) ...[
               _field(url, '接口地址', 'https://example.com/v1'),
               const SizedBox(height: 6),
-              const Text('支持 API 根地址或完整的 /chat/completions 地址。请勿把密钥放在网址中。'),
+              Text(
+                isBrowser
+                    ? '仅通过 HTTPS 直连。服务须允许本站跨域请求。密钥仅在当前页面有效，请只使用可信节点。'
+                    : '支持 API 根地址或完整的 /chat/completions 地址。请勿把密钥放在网址中。',
+              ),
               _field(model, '模型 ID', '按服务商提供的模型名称填写'),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,

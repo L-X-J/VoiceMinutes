@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 108 108">
+  <title>声笺 · VoiceMinutes</title>
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="12" y1="4" x2="71" y2="101">
+      <stop offset="0" stop-color="#13BE9F"/>
+      <stop offset="0.58" stop-color="#008577"/>
+      <stop offset="1" stop-color="#005750"/>
+    </linearGradient>
+    <linearGradient id="sheet" gradientUnits="userSpaceOnUse" x1="64" y1="29" x2="48" y2="79">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EDFFF7"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="63" y1="61" x2="65" y2="79">
+      <stop offset="0" stop-color="#26C6A9"/>
+      <stop offset="1" stop-color="#82F8D3"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bg)" d="M30 4 H78 C94 4 104 14 104 30 V78 C104 94 94 104 78 104 H30 C14 104 4 94 4 78 V30 C4 14 14 4 30 4 Z"/>
+  <g transform="translate(54.6 54.8) rotate(-9) scale(1.28) translate(-54 -54)">
+    <path transform="translate(0 1.8)" fill="#004B43" opacity="0.24" d="M40 29 H68 A8 8 0 0 1 76 37 V59 Q76 62 74 64 L61 77 Q59 79 56 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z"/>
+    <path fill="url(#sheet)" d="M40 29 H68 A8 8 0 0 1 76 37 V59 Q76 62 74 64 L61 77 Q59 79 56 79 H40 A8 8 0 0 1 32 71 V37 A8 8 0 0 1 40 29 Z"/>
+    <path fill="url(#fold)" d="M76 58 Q76 61 72 61 H67 Q58 61 58 70 V75 Q58 79 55 79 H56 Q59 79 61 77 L74 64 Q76 62 76 59 Z"/>
+    <path fill="#007E72" d="M37.75 51.5 a2.25 2.25 0 1 1 4.5 0 V55.5 a2.25 2.25 0 1 1 -4.5 0 Z M44.75 46.5 a2.25 2.25 0 1 1 4.5 0 V60.5 a2.25 2.25 0 1 1 -4.5 0 Z M51.75 40.5 a2.25 2.25 0 1 1 4.5 0 V66.5 a2.25 2.25 0 1 1 -4.5 0 Z M58.75 44.5 a2.25 2.25 0 1 1 4.5 0 V56.5 a2.25 2.25 0 1 1 -4.5 0 Z M65.75 49.5 a2.25 2.25 0 1 1 4.5 0 V53.5 a2.25 2.25 0 1 1 -4.5 0 Z"/>
+  </g>
+</svg>

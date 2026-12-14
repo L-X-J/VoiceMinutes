@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart'
     show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'platforms/bridge.dart' show isBrowser;
+
 import 'package:url_launcher/url_launcher.dart';
 
 import 'ai/bailian.dart';
@@ -242,7 +245,11 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted && ok) {
         toast(
           context,
-          restore ? '恢复完成，新增 ${store.meetings.length - old} 场会议' : '加密备份已保存',
+          restore
+              ? '恢复完成，新增 ${store.meetings.length - old} 场会议'
+              : isBrowser
+              ? '已生成加密备份，请核对下载文件'
+              : '加密备份已保存',
         );
       }
     } catch (_) {
@@ -299,7 +306,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   '阿里云百炼',
                   () => Navigator.of(context).pushNamed('/key'),
                   note: connected
-                      ? '已保存 API Key   ·   北京地域'
+                      ? (isBrowser
+                            ? '当前页面已配置 API Key'
+                            : '已保存 API Key   ·   北京地域')
                       : '获取 API Key，连接转写与纪要服务',
                   end: Icon(
                     connected
@@ -350,7 +359,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ]),
-              _section(context, '本机数据'),
+              _section(context, isBrowser ? '浏览器数据' : '本机数据'),
+              if (isBrowser)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: Text(
+                    '会议只保存在本浏览器的当前站点。无痕窗口关闭、清理网站数据或空间不足可能导致资料丢失。请定期下载加密备份。',
+                  ),
+                ),
               _panel(context, [
                 _row(
                   store.encryptAudio
@@ -363,6 +379,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             chooseAudioEncryption(context, !store.encryptAudio),
                   note: store.encryptAudio
                       ? '保护新录音和导入的音频。已有会议不变'
+                      : isBrowser
+                      ? '新音频将明文保存在浏览器中。已有会议不变'
                       : '新音频将明文保存在应用私有目录。已有会议不变',
                   end: Switch(
                     value: store.encryptAudio,
@@ -399,7 +417,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   const LinearProgressIndicator(),
                 ],
               ]),
-              if (Theme.of(context).platform == TargetPlatform.android) ...[
+              if (!isBrowser &&
+                  Theme.of(context).platform == TargetPlatform.android) ...[
                 _section(context, '版本更新'),
                 _panel(context, [UpdateTile(info: _appInfo)]),
               ],
@@ -504,6 +523,8 @@ class _PasswordDialogState extends State<_PasswordDialog> {
               Text(
                 restore
                     ? '从备份导入录音和会议内容，保留本机已有会议，跳过重复项。请只恢复可信的文件。'
+                    : isBrowser
+                    ? '备份包含标准化录音和会议内容，不含 API Key。请另行下载导入的原件。请妥善保管密码，遗失后无法恢复。'
                     : '备份包含录音和会议内容，不含 API Key。请妥善保管密码，遗失后无法恢复。',
               ),
               const SizedBox(height: 16),
@@ -687,7 +708,9 @@ class _KeyPageState extends State<KeyPage> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              _saved ? '已保存本机密钥' : '连接你的百炼账号',
+                              _saved
+                                  ? (isBrowser ? '当前页面已配置密钥' : '已保存本机密钥')
+                                  : '连接你的百炼账号',
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
@@ -804,7 +827,7 @@ class _KeyPageState extends State<KeyPage> {
                         ),
                       FilledButton(
                         onPressed: _busy ? null : () => _save(),
-                        child: const Text('保存到本机'),
+                        child: const Text(isBrowser ? '仅本页使用' : '保存到本机'),
                       ),
                       OutlinedButton(
                         onPressed: _busy ? null : _test,
@@ -812,7 +835,9 @@ class _KeyPageState extends State<KeyPage> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '密钥保存在系统安全存储中。测试和处理可能产生费用，保存配置不会发起调用。',
+                        isBrowser
+                            ? '密钥仅在本页内存中使用，刷新后须重新输入。部分百炼请求经同源 Cloudflare 函数转发。保存配置不调用模型，测试和处理可能产生费用。'
+                            : '密钥保存在系统安全存储中。测试和处理可能产生费用，保存配置不会发起调用。',
                         style: TextStyle(
                           fontSize: 12,
                           height: 1.6,
@@ -928,7 +953,9 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '本机数据保护',
-      '录音默认加密。关闭「本机录音加密」后，新录音和导入的音频以明文保存在应用私有目录，能访问该目录的人可读取音频。已有录音的保护方式不会变。会议文字与进度仍加密，API Key 单独保存在系统安全存储中。备份始终用密码加密，恢复的录音也会加密。',
+      isBrowser
+          ? '会议文字与进度加密保存在当前站点，录音默认加密。密钥由当前浏览器保管，无法防止同源恶意脚本。清理站点数据将删除本地资料，请定期创建加密备份。API Key 仅在页面内存中使用。部分百炼请求由同源 Cloudflare 函数转发。'
+          : '录音默认加密。关闭「本机录音加密」后，新录音和导入的音频以明文保存在应用私有目录，能访问该目录的人可读取音频。已有录音的保护方式不会变。会议文字与进度仍加密，API Key 单独保存在系统安全存储中。备份始终用密码加密，恢复的录音也会加密。',
     ),
     (
       '云端处理及费用',
@@ -948,7 +975,7 @@ class _InfoPage extends StatelessWidget {
   static const _help = [
     (
       '录音能在锁屏后继续吗？',
-      '在应用前台开始录音并允许麦克风和通知权限后，可以锁屏或切换应用。来电、麦克风被占用、系统省电或强制停止可能中断录音。长会前请检查电量和空间。',
+      isBrowser ? '请保持页面打开并避免休眠。锁屏、切换标签或浏览器回收页面都可能中断录音。重新打开后可恢复已写入的分块。' : '在应用前台开始录音并允许麦克风和通知权限后，可以锁屏或切换应用。来电、麦克风被占用、系统省电或强制停止可能中断录音。长会前请检查电量和空间。',
     ),
     (
       '短录音或没说话时怎么办？',
@@ -958,15 +985,17 @@ class _InfoPage extends StatelessWidget {
     ('如何上传已有录音？', '选择上传录音，或从其他应用分享音频到声笺。应用会将音频导入本机。未开启自动处理时，确认转写后才会上传录音。'),
     (
       '为什么导入录音需要时间？',
-      '手机要解码音频、转换采样率和声道，再分块保存。长录音和高采样率的立体声文件处理量更大。关闭加密仅省去音频加密步骤。可切到后台，在通知栏查看进度。',
+      isBrowser ? '浏览器分块解码、转换采样率并保存原件。请留出足够空间，并保持页面打开。' : '手机要解码音频、转换采样率和声道，再分块保存。长录音和高采样率的立体声文件处理量更大。关闭加密仅省去音频加密步骤。可切到后台，在通知栏查看进度。',
     ),
     (
       '导入成功后为什么还要上传？',
       '导入只在本机处理。确认云端转写后，文件转写模型才需要临时上传。存储服务拒绝时请查看提示中的状态码。上传未成功时不会提交转写任务。',
     ),
     (
-      '长录音上传时如何选 AAC 或 WAV？',
-      'Android 上 5 至 120 分钟的文件转写默认先压缩为 AAC，每小时约 22 MB。直接上传 WAV 可省去压缩，每小时约 115.2 MB，网络慢时可能更久。可在「长录音压缩上传」调整默认方式，也可在手动确认时单独选择。查询已提交的任务无需重新上传。两种方式都不改变本机录音或加密设置。',
+      isBrowser ? '长录音上传使用什么格式？' : '长录音上传时如何选 AAC 或 WAV？',
+      isBrowser
+          ? '文件转写不足 5 分钟采用 WAV，5 至 120 分钟使用 MP3，约 22 MB/小时。查询已有任务无需重新上传。'
+          : 'Android 上 5 至 120 分钟的文件转写默认先压缩为 AAC，每小时约 22 MB。直接上传 WAV 可省去压缩，每小时约 115.2 MB，网络慢时可能更久。可在「长录音压缩上传」调整默认方式，也可在手动确认时单独选择。查询已提交的任务无需重新上传。两种方式都不改变本机录音或加密设置。',
     ),
     (
       '如何连接模型？',
