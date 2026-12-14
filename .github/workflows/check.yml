@@ -52,11 +52,7 @@ jobs:
           api-level: 35
           arch: x86_64
           profile: pixel_6
-          script: |
-            adb install build/app/outputs/flutter-apk/app-debug.apk
-            adb shell am start -W net.icxl.app.voiceminutes/.MainActivity
-            sleep 12
-            adb exec-out screencap -p > "$RUNNER_TEMP/android-emulator.png"
+          script: bash tool/capture-android.sh
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
