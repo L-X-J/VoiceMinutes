@@ -39,6 +39,9 @@ class Vault extends GeneratedDatabase {
     );
   }
 
+  // Starter meetings are only created in the browser.
+  Future<bool> matchesDemoAudio(String id) async => false;
+
   final _last = <String, String>{};
   Future<Map<String, dynamic>> readAll() async {
     final out = <String, dynamic>{};

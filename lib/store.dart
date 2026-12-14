@@ -14,7 +14,9 @@ import 'import_progress.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'platforms/bridge.dart';
+import 'platforms/demo_library.dart';
 import 'vault.dart';
+import 'usage.dart';
 
 export 'platforms/bridge.dart' show audio;
 
@@ -151,6 +153,118 @@ class Store extends ChangeNotifier {
   bool auto = false, notice = false, busy = false;
   bool autoUpdateCheck = true;
   bool onboarded = true;
+  final _demos = DemoLibrary();
+  Set<String> get demoIds => _demos.idsIn(meetings);
+  bool get showDemoNotice =>
+      isBrowser &&
+      onboarded &&
+      !_demos.deferred &&
+      !_demos.acknowledged &&
+      demoIds.isNotEmpty;
+
+  Future<void> keepDemos({bool later = false}) async {
+    if (later) {
+      _demos.deferred = true;
+      notifyListeners();
+      return;
+    }
+    _demos.acknowledged = true;
+    try {
+      await save();
+    } catch (_) {
+      _demos.acknowledged = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  List<Meeting> get removableDemos => meetings.where(_demos.canClear).toList();
+
+  Future<void> clearDemos(List<Meeting> confirmed) async {
+    if (!isBrowser ||
+        busy ||
+        running ||
+        recording != null ||
+        confirmed.isEmpty) {
+      throw StateError('请先结束当前任务');
+    }
+    busy = true;
+    final previous = _demos.acknowledged;
+    notifyListeners();
+    try {
+      // Re-verify the confirmed objects and original bytes. Never broaden a
+      // selection after confirmation, even if other meetings were restored.
+      for (final m in confirmed) {
+        if (!_demos.canClear(m) || !await db.matchesDemoAudio(m.id)) {
+          throw StateError('会议已改变，无法清除');
+        }
+      }
+      if (confirmed.any((m) => !meetings.contains(m) || !_demos.canClear(m))) {
+        throw StateError('会议已改变，无法清除');
+      }
+      final before = meetings.toList();
+      meetings.removeWhere(confirmed.contains);
+      _demos.acknowledged = true;
+      try {
+        // vmDB.replace removes all matching audio ranges and metadata,
+        // including demo provenance, in a single revision-checked transaction.
+        await save();
+      } catch (_) {
+        meetings
+          ..clear()
+          ..addAll(before);
+        _demos.acknowledged = previous;
+        rethrow;
+      }
+      for (final m in confirmed) {
+        _demos.forget(m);
+      }
+      // Cancel any pending decoder and reap late PCM writes. Derive paths
+      // only from the verified IDs, never from a mutable directory field.
+      await Future.wait(confirmed.map((m) => removeAudio('$root/${m.id}')));
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  bool promptHintShown = false;
+  void Function(Meeting, MinuteMode, List<UsageRecord>, bool, bool)?
+  onCompleted;
+
+  // Each actual request has its own ID. Save independently of document
+  // application so cancelling, undoing or rejecting a draft keeps its usage.
+  UsageSession usageSession(
+    Meeting meeting,
+    MinuteMode mode, {
+    bool revision = false,
+    void Function(UsageRecord)? onRecord,
+  }) => UsageSession(
+    meetingId: meeting.id,
+    mode: mode.name,
+    revision: revision,
+    onRecord: (record) async {
+      if (!UsageRecord.upsert(meeting.usage, record)) return;
+      onRecord?.call(record);
+      if (!meetings.contains(meeting)) return;
+      try {
+        await save();
+      } catch (_) {
+        // Keep it in memory for the next checkpoint. Never repeat a paid
+        // request because a metering write was interrupted.
+        usageWriteFailed = true;
+        notifyListeners();
+      }
+    },
+  );
+  bool usageWriteFailed = false;
+
+  bool shouldShowPromptHint(Meeting meeting, MinuteMode mode) =>
+      !promptHintShown &&
+      !demoIds.contains(meeting.id) &&
+      meeting.status == 'ready' &&
+      meeting.hasMinutes(mode) &&
+      (mode != MinuteMode.markdown || meeting.markdown.trim().isNotEmpty);
   MinuteMode defaultMinuteMode = MinuteMode.structured;
   String markdownPrompt = defaultMarkdownPrompt;
   bool _minuteSettingsConfigured = false;
@@ -417,6 +531,8 @@ class Store extends ChangeNotifier {
         options['onboarded'] == true ||
         (options['onboarded'] == null &&
             (rows.isNotEmpty || options.isNotEmpty));
+    _demos.acknowledged = options['webDemosAcknowledged'] == true;
+    promptHintShown = options['promptHintShown'] == true;
     _loadMinuteSettings(options);
     theme = ThemeMode.values.byName(options['theme'] ?? 'system');
     workspace = options['workspace'] ?? '';
@@ -472,6 +588,7 @@ class Store extends ChangeNotifier {
     if (isBrowser && key.isEmpty) auto = false;
     for (final j in rows.values) {
       final m = Meeting.fromJson(j, root);
+      if (isBrowser) _demos.register(m, j, options);
       _recoverInterrupted(m);
       meetings.add(m);
     }
@@ -508,6 +625,8 @@ class Store extends ChangeNotifier {
         'theme': theme.name,
         ..._minuteSettings,
         'onboarded': onboarded,
+        if (isBrowser) ..._demos.preferences(meetings),
+        'promptHintShown': promptHintShown,
         'textEndpoint': textEndpoint.toJson(),
         'auto': auto,
         'autoUpdateCheck': autoUpdateCheck,
@@ -521,9 +640,13 @@ class Store extends ChangeNotifier {
       }),
       for (final m in meetings) m.id: jsonEncode(m.toJson()),
     };
-    final write = (_queue ?? Future<void>.value()).then(
-      (_) => db.replace(records),
-    );
+    final write = (_queue ?? Future<void>.value()).then((_) async {
+      await db.replace(records);
+      if (usageWriteFailed) {
+        usageWriteFailed = false;
+        notifyListeners();
+      }
+    });
     final tail = write.catchError((_) {});
     _queue = tail;
     return write.whenComplete(() {
@@ -558,6 +681,7 @@ class Store extends ChangeNotifier {
       notifyListeners();
       rethrow;
     }
+    _demos.forget(m);
     await removeAudio(m.dir);
   }
 
@@ -1026,7 +1150,13 @@ class Store extends ChangeNotifier {
     m.stage = '准备处理会议';
     m.progress = 0;
     Timer? watchdog, streamRefresh;
-    bool serviceLost = false, pending = false;
+    bool serviceLost = false, pending = false, completed = false;
+    final calls = <UsageRecord>[];
+    final usage = usageSession(
+      m,
+      chosen,
+      onRecord: (record) => UsageRecord.upsert(calls, record),
+    );
     try {
       final p = Pipeline(
         key: key,
@@ -1083,6 +1213,7 @@ class Store extends ChangeNotifier {
       await p.run(
         m,
         read: (a, b) => read(m, a, b),
+        usage: usage,
         compressLongAudio: compress,
         nativeAac: isAndroid,
         refresh: () async {
@@ -1106,6 +1237,7 @@ class Store extends ChangeNotifier {
         },
       );
       m.status = review ? 'transcribed' : 'ready';
+      completed = true;
     } catch (e) {
       if (_pausedForEdit) {
         m.status = 'transcribed';
@@ -1135,12 +1267,24 @@ class Store extends ChangeNotifier {
         await WakelockPlus.disable().catchError((_) {});
       }
       backgroundProcessing = false;
-      _endingCloud = false;
+      final hint =
+          completed &&
+          !review &&
+          onCompleted != null &&
+          shouldShowPromptHint(m, chosen);
+      var saved = true;
+      if (hint) promptHintShown = true;
       try {
         await save();
       } catch (_) {
+        if (hint) promptHintShown = false;
         if (context.mounted) toast(context, '任务状态未能保存，请检查可用空间，重试前核对已有结果');
+        saved = false;
+      } finally {
+        _endingCloud = false;
+        notifyListeners();
       }
+      if (saved && completed) onCompleted?.call(m, chosen, calls, review, hint);
     }
   }
 

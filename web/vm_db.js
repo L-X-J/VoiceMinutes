@@ -297,16 +297,35 @@
       });
     } finally { release(id); }
   }
-  async function legacyRows() {
+  // Only a new site, never an empty migrated library, gets starter meetings.
+  async function legacyRows(withOrigin = false) {
+    const payload = (items, fresh) => JSON.stringify(withOrigin ? {items, fresh} : items);
     if (await read(db,'meta','migrated')) return null;
     const old = await connect('VoiceMinutes-web',true);
     try {
       const items = old ? await read(old,'library','items') : undefined;
-      if (items !== undefined) return JSON.stringify(items);
+      if (items !== undefined) return payload(items, false);
+      if (old || revision > 0) return payload([], false);
       const response = await fetch('demo/samples.json');
       if (!response.ok) throw Error('无法载入会议示例');
-      return await response.text();
+      return payload(await response.json(), true);
     } finally { old?.close(); }
+  }
+  // Restored recordings have no original, new imports lack a legacy/lazy
+  // marker. Authenticate the encrypted MP3 and compare every byte by SHA-256.
+  async function matchesSample(id, digest) {
+    try {
+      if (!/^demo[0-4]$/.test(id)) return false;
+      const info = await getInfo(id);
+      if (info?.encrypted !== true || info.original !== true ||
+          (info.lazy !== true && info.legacy !== true) ||
+          info.name !== id+'.mp3') return false;
+      const src = await originalInfo(id);
+      if (!src || src.count !== 1 || src.size > partSize) return false;
+      const file = await getOriginal(id);
+      const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('') === digest;
+    } catch { return false; }
   }
   async function migrateAudio(id,name,ms,sample) {
     idOf(id);
@@ -341,7 +360,7 @@
     return writePart(dir,'pcm/'+index,bytes,encrypted);
   }
   globalThis.vmDB = Object.freeze({
-    open,openLibrary,readAll,replace,legacyRows,migrateAudio,
+    open,openLibrary,readAll,replace,legacyRows,migrateAudio,matchesSample,
     putChunk,
     getChunk:(dir,index) => part(dir,'pcm/'+index),
     setInfo,getInfo,putOriginal,getOriginal,originalParts,originalInfo,

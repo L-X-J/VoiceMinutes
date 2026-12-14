@@ -21,6 +21,12 @@
 
 旧库不会被迁移程序删除，仍含旧版的未加密数据。新版中删除会议只删除新版记录。回退旧客户端可读取原始快照，不能读取升级后的编辑。旧版和新版不会同步，迁移完成后不要在旧版继续录入。清除站点数据会同时移除新旧两库，操作前先验证备份可恢复。
 
+## Web 引导与演示会议
+
+1.1.2 将首次使用标记、内置示例来源和迁移完成标记放在同一事务，只有从未初始化且没有旧库的浏览器会载入演示数据。已有 1.1.1 用户和从旧站点迁移的用户不会被强制引导。刷新空库不会重新创建示例。
+
+旧版示例没有独立来源字段。升级时会检查原有内置编号、已认证的音频目录、原始 MP3 的 SHA-256。示例来源仅属于该浏览器的本地会议对象，恢复加密备份不会继承此标记。清除前还会校验完整会议记录的摘要，确认后复核原件和待清除对象。修改过的逐字稿、姓名、笔记、待办、收藏、历史版本、用量等都会阻止批量删除。未通过核验的会议请自行检查。
+
 ## 数据完整性与故障处理
 
 - 新库 VoiceMinutes-flutter 的版本为 1。仅在创建时初始化 meta、vault 和 audio 三张表。升级连接发出 versionchange 时旧连接关闭，版本过高时拒绝降级。禁止用删除数据库处理升级错误。
@@ -34,10 +40,12 @@
 使用合成数据，无需云凭据。安装 Python Playwright 后，用 BROWSER 指定本机 Chromium 系浏览器的可执行路径，默认查找 chromium。
 
 ```sh
-flutter test test/legacy_web_test.dart
+flutter test test/legacy_web_test.dart test/demo_library_test.dart test/browser_welcome_test.dart
 python tool/web_storage_test.py
 flutter build web --release --no-web-content-hash
 python tool/web_storage_test.py --build build/web
+python tool/web_onboarding_test.py --build build/web
+# 也可用 --previous 指向已核验并解压的 1.1.1 正式 Web 包，测试同源升级。
 ```
 
 2026-12-14 在 Linux 无头 Google Chrome 159.0.8154.58、Microsoft Edge 159.0.4402.55 上对 JS release 构建运行了上述浏览器检查。两者均通过。用合成的同源旧库实际启动 Flutter，两次打开后都保留两场会议、原件、笔记、收藏、证据引用和待查询任务编号。另在浏览器验证分块重放与明文替换被拒、关闭暂存标签后清理、并发写冲突和丢失密钥保护。配额测试是在最后一块写入时注入 QuotaExceededError，再验证旧库可读且能重试，未填满真实磁盘。四项 Dart 映射测试通过。以上未访问真实云端转写服务。

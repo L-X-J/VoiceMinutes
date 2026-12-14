@@ -1,6 +1,7 @@
 """Exercise the Web file bridge with real downloads, IndexedDB and Web Crypto.
 Requires Python Playwright and Chromium, or BROWSER pointing to Chrome/Edge.
 """
+import hashlib
 import os
 import shutil
 from functools import partial
@@ -25,6 +26,8 @@ def run(browser, origin, directory):
     # A built-in synthetic sample exercises migration and lazy decoding.
     page = open_page(browser, origin)
     assert page.evaluate("() => vmDB.migrateAudio('demo0','demo0.mp3',141520,true)")
+    digest = hashlib.sha256((web / "demo/demo0.mp3").read_bytes()).hexdigest()
+    assert page.evaluate("hash=>vmDB.matchesSample('demo0',hash)", digest)
     with page.expect_download() as pending:
         page.evaluate("() => vmFiles.document(new TextEncoder().encode('录音'), '记录.txt', 'text/plain', false)")
     assert pending.value.path().read_text() == "录音"
@@ -65,6 +68,9 @@ def run(browser, origin, directory):
       await vmDB.replace(JSON.stringify({ changes:{demo0:JSON.stringify(meeting)}, deleted:[] }))
       await vmFiles.call('finishRestore',{commit:true})
     }""")
+    # Backup restoration produces user-owned PCM with the very same ID.
+    # It must never inherit eligibility for batch demo deletion.
+    assert not other.evaluate("hash=>vmDB.matchesSample('demo0',hash)", digest)
     assert other.evaluate(sample) == expected
     assert other.evaluate("async () => (await vmDB.getInfo('demo0')).ms") == 141520
     other.close()
