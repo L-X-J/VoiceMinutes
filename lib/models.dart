@@ -69,7 +69,9 @@ class Meeting {
         ...revisions.take(9),
       ];
     }
-    minutes = next;
+    // A restored version may still be retained in revisions. Edits such as
+    // speaker merges mutate nested action entries on the active copy.
+    minutes = jsonDecode(jsonEncode(next)) as Map<String, dynamic>;
   }
 
   // Legacy jobs can already contain turns while a later window is pending.

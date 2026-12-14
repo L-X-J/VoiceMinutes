@@ -43,4 +43,19 @@ void main() {
     expect(m.minutes['summary'], 'old');
     expect(m.revisions, isEmpty);
   });
+  test(
+    'speaker updates on restored minutes leave the saved version intact',
+    () {
+      final m = Meeting(id: 'm', title: 'demo', dir: 'm')
+        ..minutes = {
+          'actions': [
+            {'ownerId': 'A'},
+          ],
+        };
+      m.applyMinutes({'summary': 'another version'});
+      m.applyMinutes(m.revisions.first['minutes']);
+      m.minutes['actions'][0]['ownerId'] = 'B';
+      expect(m.revisions.last['minutes']['actions'][0]['ownerId'], 'A');
+    },
+  );
 }

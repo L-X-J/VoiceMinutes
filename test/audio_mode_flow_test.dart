@@ -126,4 +126,39 @@ void main() {
       expect(jsonDecode(db.rows['restored']!)['audioEncrypted'], true);
     },
   );
+  test(
+    'failed backup restore rolls back only newly published audio and can retry',
+    () async {
+      final existing = Directory('${root.path}/existing');
+      await existing.create();
+      await File('${existing.path}/marker').writeAsString('original');
+      messenger.setMockMethodCallHandler(audio, (call) async {
+        final entries = <Map<String, dynamic>>[];
+        for (final id in ['new1', 'existing', 'new2']) {
+          final dir = Directory("${call.arguments['root']}/$id");
+          await dir.create(recursive: true);
+          await File('${dir.path}/marker').writeAsString('imported');
+          entries.add(Meeting(id: id, title: id, dir: id).toJson());
+        }
+        return jsonEncode({'version': 1, 'meetings': entries});
+      });
+      db.fail = true;
+      await expectLater(
+        local.backup('mock-pass-1234', restore: true),
+        throwsStateError,
+      );
+      expect(local.meetings, isEmpty);
+      expect(root.listSync().map((e) => e.path), [existing.path]);
+      db.fail = false;
+      expect(await local.backup('mock-pass-1234', restore: true), true);
+      expect(
+        local.meetings.map((m) => m.id),
+        unorderedEquals(['new1', 'new2']),
+      );
+      expect(await File('${existing.path}/marker').readAsString(), 'original');
+      for (final m in local.meetings) {
+        expect(await File('${m.dir}/marker').readAsString(), 'imported');
+      }
+    },
+  );
 }

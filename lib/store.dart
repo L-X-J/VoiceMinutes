@@ -955,6 +955,7 @@ class Store extends ChangeNotifier {
       }
       final staging = '$root/restore_${newId()}';
       var saved = false;
+      final imported = <Meeting>[];
       try {
         final raw = await audio.invokeMethod<String>('restore', {
           'password': password,
@@ -964,7 +965,6 @@ class Store extends ChangeNotifier {
         if (raw == null) return false;
         final data = jsonDecode(raw);
         if (data['version'] != 1) throw const FormatException('不支持此备份');
-        final imported = <Meeting>[];
         for (final j in data['meetings']) {
           // Native backup restore always creates an encrypted vault, even
           // when the original audio was stored without app-level encryption.
@@ -989,7 +989,7 @@ class Store extends ChangeNotifier {
         }
         return true;
       } finally {
-        await finishRestore(staging, saved);
+        await finishRestore(staging, saved, imported.map((m) => m.dir));
       }
     } finally {
       busy = false;

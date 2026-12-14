@@ -90,7 +90,10 @@ Future<bool> restoreAudio(String staged, String path) async {
   return true;
 }
 
-Future<void> finishRestore(String staging, bool saved) =>
-    audio.invokeMethod<void>('finishRestore', {'commit': saved});
+Future<void> finishRestore(
+  String staging,
+  bool saved,
+  Iterable<String> published,
+) => audio.invokeMethod<void>('finishRestore', {'commit': saved});
 
 void confirmLibraryReady(String root) {}

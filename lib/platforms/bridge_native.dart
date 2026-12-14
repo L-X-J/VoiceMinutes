@@ -47,7 +47,19 @@ Future<bool> restoreAudio(String staged, String path) async {
   return true;
 }
 
-Future<void> finishRestore(String staging, bool saved) => removeAudio(staging);
+Future<void> finishRestore(
+  String staging,
+  bool saved,
+  Iterable<String> published,
+) async {
+  // Only remove directories actually moved by this attempt. Pre-existing
+  // recordings, including ones without metadata, must not be touched.
+  await Future.wait([
+    if (!saved)
+      for (final path in published) removeAudio(path),
+    removeAudio(staging),
+  ]);
+}
 
 /// Only built into the simulator launch check. The caller has already opened
 /// the database and committed settings in this application support directory.
