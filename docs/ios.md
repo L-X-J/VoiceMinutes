@@ -9,9 +9,11 @@
 ```sh
 flutter doctor -v
 flutter pub get --enforce-lockfile
-flutter build ios --debug --simulator --no-codesign --no-pub
+flutter build ios --debug --simulator --no-pub
 open ios/Runner.xcworkspace
 ```
+
+模拟器需要 Xcode 的本地签名和应用专用 Keychain 权限。请勿对要执行的模拟器构建添加 `--no-codesign`，该选项会禁用签名并可能触发 -34018。对未签名真机架构只能做编译检查。
 
 Flutter 通过 Swift Package Manager 生成 iOS 插件依赖。使用 Runner 方案，避免手动编辑 `Flutter/ephemeral` 或 `GeneratedPluginRegistrant`。GitHub Actions 的 iOS 工作流检查模拟器编译、应用标识和隐私清单。模拟器产物无法安装到 iPhone。
 

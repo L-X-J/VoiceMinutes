@@ -30,7 +30,9 @@ void main() async {
     if (isBrowser) await BrowserContextMenu.disableContextMenu();
     await store.init();
     assert(() {
-      reportLaunch('VM_LIBRARY_READY');
+      if (isIOS && const bool.fromEnvironment('VM_LAUNCH_CHECK')) {
+        confirmLibraryReady(store.root);
+      }
       return true;
     }());
     runApp(const ProviderScope(child: VoiceMinutes()));
@@ -49,7 +51,6 @@ void main() async {
           : 0;
       if (const bool.fromEnvironment('VM_LAUNCH_CHECK')) {
         diagnostic = 'VM_LIBRARY_FAILED ${error.runtimeType} $code $locations';
-        reportLaunch(diagnostic);
       }
       return true;
     }());

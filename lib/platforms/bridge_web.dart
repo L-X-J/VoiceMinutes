@@ -93,4 +93,4 @@ Future<bool> restoreAudio(String staged, String path) async {
 Future<void> finishRestore(String staging, bool saved) =>
     audio.invokeMethod<void>('finishRestore', {'commit': saved});
 
-void reportLaunch(String label) {}
+void confirmLibraryReady(String root) {}

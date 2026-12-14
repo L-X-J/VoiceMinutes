@@ -25,7 +25,7 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - name: Build iOS Simulator app
-        run: flutter build ios --debug --simulator --no-codesign --no-pub --dart-define=VM_LAUNCH_CHECK=true
+        run: flutter build ios --debug --simulator --no-pub --dart-define=VM_LAUNCH_CHECK=true
       - name: Check app identity and bundled privacy manifest
         run: |
           app=build/ios/iphonesimulator/Runner.app
