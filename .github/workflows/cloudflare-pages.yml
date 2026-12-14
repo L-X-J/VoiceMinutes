@@ -91,8 +91,12 @@ jobs:
           BROWSER=$(command -v google-chrome)
           export BROWSER
           python tool/web_storage_test.py --build build/web
+          python tool/web_onboarding_test.py
+          python tool/web_download_test.py
           python tool/web_app_test.py
           python tool/web_markdown_test.py
+          python tool/web_usage_test.py
+          python tool/web_usage_test.py --check-input
           python tool/web_files_test.py
           python tool/web_audio_test.py
           python tool/web_ai_test.py

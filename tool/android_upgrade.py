@@ -81,6 +81,9 @@ if __name__ == '__main__':
     assert adb('shell', 'getprop', 'ro.kernel.qemu').strip() == b'1'
     assert not adb('shell', 'pm', 'list', 'packages', APP).strip()
     adb('install', 'VoiceMinutes-1.1.1.apk')
+    # On API 35, the first background import requests notification permission.
+    # Grant it only on this disposable emulator, before opening the picker.
+    adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
     start('1.1.1', 10)
     adb('shell', 'input', 'tap', *find('跳过'))
     import_sample()
