@@ -141,7 +141,10 @@
     const record = await read(db,'audio',path);
     if (!record) return null;
     if (record instanceof Uint8Array) {
-      if (!slot.startsWith('pcm/') && !slot.startsWith('raw/')) throw Error('音频目录校验失败');
+      // Only audio explicitly saved in clear mode can be read without a MAC.
+      // A replacement plaintext block must not bypass GCM verification.
+      if ((!slot.startsWith('pcm/') && !slot.startsWith('raw/')) ||
+          (await getInfo(dir))?.encrypted !== false) throw Error('音频目录校验失败');
       return record;
     }
     return unseal(path,record);

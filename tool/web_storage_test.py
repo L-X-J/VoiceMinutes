@@ -48,6 +48,22 @@ def run(origin, browser):
         req.onerror = () => reject(req.error);
       });
     }""")
+    # Inject a fault on the last chunk. This exercises transaction failure,
+    # without needing to fill the user's disk or depend on the OS quota.
+    assert page.evaluate("""async () => {
+      const put = IDBObjectStore.prototype.put;
+      try {
+        IDBObjectStore.prototype.put = function(value,id) {
+          if (id === 'abc/raw/1') throw new DOMException('synthetic','QuotaExceededError');
+          return put.call(this,value,id);
+        };
+        await vmDB.migrateAudio('abc','recording.webm',3000,false);
+        return false;
+      } catch (err) { return err.name === 'QuotaExceededError'; }
+      finally { IDBObjectStore.prototype.put = put; }
+    }""")
+    assert page.evaluate("() => vmDB.getInfo('abc')") is None
+    assert page.evaluate("() => vmDB.legacyRows()") == '[{"id":"abc"}]'
     assert page.evaluate("() => vmDB.migrateAudio('abc','recording.webm',3000,false)")
     # Crash before migration marker. Retrying must keep the original intact.
     load(page)
@@ -110,6 +126,11 @@ def run(origin, browser):
       if (box.body.byteLength !== 19) return false;
       await request(db.transaction('audio','readwrite').objectStore('audio').put(box,'abc/pcm/1'));
       try { await vmDB.getChunk('abc',1); return false; } catch {}
+      await request(db.transaction('audio','readwrite').objectStore('audio').put(new Uint8Array([2]),'abc/pcm/0'));
+      try { await vmDB.getChunk('abc',0); return false; } catch {}
+      await vmDB.setInfo('plain',{encrypted:false});
+      await vmDB.putChunk('plain',0,new Uint8Array([7]),false);
+      if ((await vmDB.getChunk('plain',0))[0] !== 7) return false;
       await request(db.transaction('meta','readwrite').objectStore('meta').delete('key'));
       return localStorage.length === 0;
     }""")
