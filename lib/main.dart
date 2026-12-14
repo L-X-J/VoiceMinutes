@@ -29,8 +29,23 @@ void main() async {
   try {
     if (isBrowser) await BrowserContextMenu.disableContextMenu();
     await store.init();
+    assert(() {
+      debugPrint('VM_LIBRARY_READY');
+      return true;
+    }());
     runApp(const ProviderScope(child: VoiceMinutes()));
-  } catch (_) {
+  } catch (error, stack) {
+    assert(() {
+      // Only log source locations from this package, never exception text,
+      // paths on the device, credentials or database content.
+      final locations = RegExp(r'package:voiceminutes/([a-z_/.]+:\d+)')
+          .allMatches(stack.toString())
+          .take(3)
+          .map((m) => m[1])
+          .join(' ');
+      debugPrint('VM_LIBRARY_FAILED ${error.runtimeType} $locations');
+      return true;
+    }());
     runApp(
       MaterialApp(
         home: Scaffold(
