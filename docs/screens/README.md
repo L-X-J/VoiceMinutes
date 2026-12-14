@@ -1,3 +1,17 @@
+# 声笺 1.1.1 · 真实浏览器界面
+
+在本地 Flutter Web 发布构建上使用合成会议。Chrome 录制了设置、确认和文档流程。Edge 演示百炼配置在窗口缩放时的布局。截图中的凭据为离线测试值，文字模型响应由测试拦截器提供。窄屏截图均来自浏览器。复现脚本见 [Markdown 流程](../../tool/web_markdown_test.py) 和 [工作区](../../tool/web_app_test.py)。
+
+![工作区和设置窗口](1.1.1/settings.png)
+
+[结构化纪要](1.1.1/desktop.png) · [单场模式、模型和费用](1.1.1/confirm.png) · [百炼配置](1.1.1/key-desktop.png)
+
+![自由 Markdown 文档](1.1.1/markdown.png)
+
+| 手机宽度的文档 | 窄屏全页设置 |
+|---|---|
+| ![深色主题](1.1.1/markdown-mobile.png) | ![百炼配置按钮](1.1.1/key-mobile.png) |
+
 # 声笺 1.1.0 · 浏览器截图
 
 使用本地 Flutter JavaScript release 构建、Chrome 和应用内的合成会议示例。下方窄屏来自改变浏览器窗口尺寸。可用 [web_app_test.py](../../tool/web_app_test.py) 的 `--screenshots` 参数复现。
