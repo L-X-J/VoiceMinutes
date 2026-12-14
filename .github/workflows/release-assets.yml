@@ -1,0 +1,118 @@
+name: Attach verified packages to a draft
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Numeric ID of the existing draft pointing at a full main commit SHA
+        required: true
+        type: string
+      android_run:
+        description: Signed Android workflow run ID
+        required: true
+        type: string
+      pages_run:
+        description: Production Pages workflow run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    if: github.repository == 'L-X-J/VoiceMinutes' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require successful main builds of the same revision
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          ANDROID_RUN: ${{ inputs.android_run }}
+          PAGES_RUN: ${{ inputs.pages_run }}
+        run: |
+          set -euo pipefail
+          for number in "$RELEASE_ID" "$ANDROID_RUN" "$PAGES_RUN"; do
+            [[ "$number" =~ ^[0-9]+$ ]]
+          done
+          repo="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api "$repo/actions/runs/$ANDROID_RUN" --jq '.head_sha')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$sha" HEAD
+          version=$(git show "$sha:pubspec.yaml" | awk '/^version:/ {split($2,v,"+");print v[1]}')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          check_run() {
+            gh api "$repo/actions/runs/$1" | jq -e --arg sha "$sha" --arg path ".github/workflows/$2.yml" '
+              .event=="workflow_dispatch" and .head_branch=="main" and .head_sha==$sha
+              and .path==$path and .conclusion=="success"'
+          }
+          check_run "$ANDROID_RUN" android-release
+          check_run "$PAGES_RUN" cloudflare-pages
+          gh run download "$ANDROID_RUN" -n VoiceMinutes-signed -D signed
+          gh run download "$PAGES_RUN" -n "VoiceMinutes-web-$sha" -D static
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Verify checksums and package the illustrated guide and tagged Web assets
+        env:
+          SHA: ${{ steps.check.outputs.commit }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y pandoc
+          mkdir dist guide
+          base="VoiceMinutes-${TAG#v}"
+          (cd signed && sha256sum -c SHA256SUMS)
+          cp "signed/$base.apk" "signed/$base-arm64.apk" dist/
+          git archive "$SHA" -- docs assets tool/manual.py pubspec.yaml | tar -x -C guide
+          python3 guide/tool/manual.py dist/VoiceMinutes-Guide.html
+          git archive --format=zip --prefix=VoiceMinutes/ -o "dist/$base-source.zip" "$SHA"
+          jq -e --arg sha "$SHA" --arg v "${TAG#v}" '.commit==$sha and .version==$v and (.resources | length > 0)' static/version.json
+          (cd static && jq -r '.resources | to_entries[] | .value+"  "+.key' version.json | sha256sum -c -)
+          jq -c --arg tag "$TAG" '.tag=$tag' static/version.json > metadata
+          mv metadata static/version.json
+          (cd static && zip -qr "../dist/$base-web.zip" .)
+          (cd dist && sha256sum VoiceMinutes* > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  attach:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-release
+      - name: Attach only to the reviewed draft without publishing or replacing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          TAG: ${{ needs.package.outputs.tag }}
+          SHA: ${{ needs.package.outputs.commit }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          endpoint="repos/$GH_REPO/releases/$RELEASE_ID"
+          gh api "$endpoint" | jq -e --arg sha "$SHA" --arg tag "$TAG" '
+            .draft and .target_commitish==$sha and .tag_name==$tag and (.assets | length == 0)'
+          gh release upload "$TAG" SHA256SUMS VoiceMinutes*
+          gh api "$endpoint" | jq -r '.assets[] | (.digest | ltrimstr("sha256:"))+"  "+.name' > remote
+          test "$(wc -l < remote)" -eq 6
+          sha256sum -c remote
