@@ -28,7 +28,7 @@ def run(origin, browser):
 
     def load(page):
         page.goto(origin + "/vm_db.js")
-        page.add_script_tag(url=origin + "/vm_db.js")
+        page.add_script_tag(url=origin + "/vm_db.js", type="module")
         page.evaluate("() => vmDB.open()")
 
     page = context.new_page()
@@ -137,7 +137,7 @@ def run(origin, browser):
       return localStorage.length === 0;
     }""")
     page.reload()
-    page.add_script_tag(url=origin + "/vm_db.js")
+    page.add_script_tag(url=origin + "/vm_db.js", type="module")
     assert page.evaluate("async () => {try {await vmDB.open(); return false;} catch {return true;}}")
     context.close()
 
@@ -179,13 +179,13 @@ def run_app(origin, browser):
         assert page.evaluate("async () => (await vmDB.getOriginal('test1')).size") > 0
     other = context.new_page()
     other.goto(origin + "/vm_db.js")
-    other.add_script_tag(url=origin + "/vm_db.js")
+    other.add_script_tag(url=origin + "/vm_db.js", type="module")
     assert other.evaluate("""async () => {
       try { await vmDB.openLibrary(); return false; }
       catch (e) { return e.message.includes("其他声笺页面"); }
     }""")
     other.reload()
-    other.add_script_tag(url=origin + "/vm_db.js")
+    other.add_script_tag(url=origin + "/vm_db.js", type="module")
     # Begin acquisition before the old renderer exits. Verify it queues
     # instead of taking over an active library or failing on quick reload.
     other.evaluate("() => { window.opening = vmDB.openLibrary(); }")
