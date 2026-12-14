@@ -18,7 +18,7 @@ Stream<void> get fileDrops =>
 external JSPromise<JSAny?> _audio(JSString action, JSAny? args);
 @JS('vmFiles.call')
 external JSPromise<JSAny?> _file(JSString action, JSAny? args);
-@JS('vmDB.remove')
+@JS('vmAudio.remove')
 external JSPromise<JSAny?> _remove(JSString dir);
 @JS('vmDB.exists')
 external JSPromise<JSBoolean> _exists(JSString dir);

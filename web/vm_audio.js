@@ -55,9 +55,9 @@
     }).finally(() => worker.terminate());
   }
 
-  async function importBlob(dir, file, encrypted = true, legacy = null) {
+  async function importBlob(dir, file, encrypted = true, legacy = null, job = {}) {
     if (!file?.size) throw badFile();
-    const job = {stage:'正在分块解码录音', totalMs:0, processedMs:0};
+    Object.assign(job, {stage:'正在分块解码录音', totalMs:0, processedMs:0});
     if (!legacy) importing = job;
     const name = legacy?.name || file.name || '导入的录音';
     const info = {ms:0, name, encrypted, chunkMs, count:0, original:true};
@@ -88,18 +88,43 @@
   }
 
   const pending = new Map();
+  const removing = new Map();
+  const audioId = dir => dir.split('/').pop();
   async function ensureDecoded(dir) {
-    const info = await db().getInfo(dir);
-    if (!info) throw Error('本机录音不存在，请检查浏览器数据或从备份恢复');
-    if (!info.lazy) return info;
-    const id = dir.split('/').pop();
+    const id = audioId(dir);
+    if (removing.has(id)) throw Error('正在删除录音');
     if (!pending.has(id)) {
-      pending.set(id, (async () => {
+      const job = {};
+      job.done = (async () => {
+        const info = await db().getInfo(dir);
+        if (!info) throw Error('本机录音不存在，请检查浏览器数据或从备份恢复');
+        if (!info.lazy) return info;
         const file = await db().getOriginal(dir);
-        return importBlob(dir, file, info.encrypted, info);
-      })().finally(() => pending.delete(id)));
+        if (!job.cancelled) return importBlob(dir, file, info.encrypted, info, job);
+      })().finally(() => pending.delete(id));
+      pending.set(id, job);
     }
-    return pending.get(id);
+    const result = await pending.get(id).done;
+    if (!result) throw Error('录音解码已取消');
+    return result;
+  }
+
+  // Wait for an in-flight encrypted write before deleting the IndexedDB
+  // range, otherwise a worker can recreate orphan chunks after deletion.
+  function remove(dir) {
+    const id = audioId(dir);
+    if (removing.has(id)) return removing.get(id);
+    const done = (async () => {
+      if (player && audioId(player.dir) === id) stopPlayer();
+      const job = pending.get(id);
+      if (job) {
+        job.cancelled = true;
+        await job.done.catch(() => {});
+      }
+      await db().remove(dir);
+    })().finally(() => removing.delete(id));
+    removing.set(id, done);
+    return done;
   }
 
   async function read({dir, start, end}, info) {
@@ -329,5 +354,5 @@
       default: throw Error('此浏览器不支持该音频操作');
     }
   }
-  globalThis.vmAudio = {call, importBlob};
+  globalThis.vmAudio = {call, importBlob, remove};
 })();

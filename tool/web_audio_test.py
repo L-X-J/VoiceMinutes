@@ -199,6 +199,29 @@ def denied_microphone(browser, root):
 
 
 def playback_and_record(page, root):
+    # Hold the first real encrypted chunk write while deleting its meeting.
+    page.evaluate("""async () => {
+      const db = window.vmDB;
+      await db.migrateAudio('demo1','demo1.mp3',0,true);
+      let ready, resume;
+      const writing = new Promise(r => ready = r);
+      const hold = new Promise(r => resume = r);
+      window.vmDB = {...db, async putChunk(...args) {
+        ready();
+        await hold;
+        return db.putChunk(...args);
+      }};
+      try {
+        const read = vmAudio.call('read',{dir:'demo1',start:0,end:1}).then(() => true, () => false);
+        await Promise.race([writing, read.then(() => { throw Error('no write'); })]);
+        const removal = vmAudio.remove('audio/demo1');
+        resume();
+        await removal;
+        if (await read || await db.getChunk('demo1',0) || await db.getInfo('demo1'))
+          throw Error('deleted audio reappeared');
+      } finally { window.vmDB = db; resume(); }
+    }""")
+    print("Deletion during lazy decode left no orphan audio.", flush=True)
     page.evaluate("() => vmDB.migrateAudio('demo0','demo0.mp3',141520,true)")
     page.evaluate("() => vmAudio.call('play',{dir:'demo0',ms:41000,speed:1.5})")
     page.wait_for_timeout(500)
