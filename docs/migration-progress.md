@@ -33,8 +33,12 @@
 | 5 响应式界面 | 按可用宽度重组会议库、逐字稿、纪要及播放器，保留手机导航，增加纪要历史版本 | [截图](screens/README.md)、[操作指南](guide.md) |
 | 6 迁移 | 同源复制和逐字节校验旧音频，原库保留，会议与迁移标记原子提交。Web Locks 阻止第二个页面干扰进行中的任务 | [迁移](data-migration.md)、[备份](web-files.md) |
 | 7 浏览器 | Chrome、Edge 均完成 JS 与 Wasm 交互、音频、模拟模型与迁移验证。选择 JS 作为生产包 | [验收记录](verification.md)、[长音频实测](audio-benchmarks.md) |
-| 8 部署 | 构建目录改为 build/web，根目录 functions 提供受限转发。Wrangler 本地验证通过。仓库凭据的[只读检查](https://github.com/L-X-J/VoiceMinutes/actions/runs/49195417189)在访问 Pages 时返回 HTTP 403、代码 10000 | [部署指南](web-deployment.md) |
+| 8 部署 | 构建目录改为 build/web，根目录 functions 提供受限转发。Wrangler 本地验证通过。仓库凭据的[只读检查](https://github.com/L-X-J/VoiceMinutes/actions/runs/49201673349)在访问 Pages 时返回 HTTP 403、代码 10000 | [部署指南](web-deployment.md) |
 | 9–11 验收、移除与发布 | 生产环境尚未核验。原 webapp/ 只作替代比对和回退参考，新版的运行、测试和发布均不依赖此目录 | [签名说明](android-distribution.md)、[iOS](ios.md) |
+
+### 最终代码核验
+
+提交 9a206e2 的应用已用不含 webapp/ 的源码副本独立构建，182 项 Flutter 测试及 Chrome 回归通过。Node 12 项通过。Android 调试构建、原生测试、模拟器启动通过。iOS 模拟器在禁用签名时出现钥匙串 -34018，恢复 Xcode 模拟器本地签名后首次启动和重启均通过。详见[验证记录](verification.md)与[截图](screens/README.md)。两小时测试使用合成音频与模拟服务，未发送真实会议或调用计费接口。
 
 ## 接续顺序
 

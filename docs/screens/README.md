@@ -11,9 +11,11 @@
 
 ## 移动端模拟器
 
-[Android API 35 模拟器](https://github.com/L-X-J/VoiceMinutes/actions/runs/49196310959)实测空库首次启动。调试包仅用于验收。
+以下为 GitHub Actions 模拟器实际启动的调试包。Android 在系统启动器退出前台后截图，iOS 重新打开加密资料库后截图。
 
-<img src="1.1/android-emulator.png" alt="Android 录音引导" width="310">
+| [Android API 35](https://github.com/L-X-J/VoiceMinutes/actions/runs/49196310959) | [iOS 模拟器](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200584783) |
+|---|---|
+| <img src="1.1/android-emulator.png" alt="Android 录音引导" width="310"> | <img src="1.1/ios-simulator.png" alt="iOS 录音引导" width="310"> |
 
 # 声笺 1.0.6 界面预览
 
