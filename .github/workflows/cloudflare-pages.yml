@@ -42,6 +42,7 @@ jobs:
       - run: flutter test --no-pub
       - run: npm ci --ignore-scripts
       - run: npm test
+      - run: npm run build:pages
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -50,11 +51,10 @@ jobs:
           python -m pip install playwright==1.62.0 psutil==7.2.2
           BROWSER=$(command -v google-chrome)
           export BROWSER
-          python tool/web_storage_test.py
+          python tool/web_storage_test.py --build build/web
           python tool/web_files_test.py
           python tool/web_audio_test.py
           python tool/web_ai_test.py
-      - run: npm run build:pages
       - run: npm run check:pages
       - uses: actions/upload-artifact@v4
         with:

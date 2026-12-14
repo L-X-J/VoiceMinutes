@@ -58,7 +58,15 @@ class BrowserAudio {
 }
 
 bool storageFailure(Object error) => error.toString().contains('QuotaExceeded');
-Future<String> initializeLibrary() async => 'browser';
+Future<String> initializeLibrary() async {
+  // A few Material labels explicitly request Roboto, bypassing the active
+  // theme. Register the bundled CJK font as a local fallback for those runs.
+  final font = FontLoader('Roboto')
+    ..addFont(rootBundle.load('assets/fonts/NotoSansSC-Regular.ttf'));
+  await font.load();
+  return 'browser';
+}
+
 Future<void> removeAudio(String path) async {
   await _remove(path.toJS).toDart;
 }

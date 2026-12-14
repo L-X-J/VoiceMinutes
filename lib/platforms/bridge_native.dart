@@ -29,7 +29,8 @@ Future<void> removeAudio(String path) async {
 
 Future<void> discardPending(String path) async {
   try {
-    await removeAudio(path);
+    final pending = Directory(path);
+    if (pending.existsSync()) await pending.delete(recursive: true);
   } on FileSystemException {
     // Best effort. Retry on the next launch.
   }
