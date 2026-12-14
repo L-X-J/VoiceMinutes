@@ -72,7 +72,12 @@ void main() {
       ExportSection.speakerSummaries: '发言摘要内容',
       ExportSection.transcript: '逐字稿原文',
     };
-    expect(Exports.available(m), unorderedEquals(ExportSection.values));
+    expect(
+      Exports.available(m),
+      unorderedEquals(
+        ExportSection.values.where((s) => s != ExportSection.markdown),
+      ),
+    );
     for (final section in content.keys) {
       final doc = Exports.preview(m, 'TXT', sections: {section});
       final text = utf8.decode(await doc.bytes());

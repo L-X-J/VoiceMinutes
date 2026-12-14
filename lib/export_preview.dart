@@ -1,11 +1,17 @@
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import 'exports.dart';
 import 'models.dart';
 
-Future<void> showExportPreview(BuildContext context, Meeting meeting) async {
-  await Navigator.of(context)
-      .push<void>(MaterialPageRoute(builder: (_) => _ExportOptions(meeting)));
+Future<void> showExportPreview(
+  BuildContext context,
+  Meeting meeting, {
+  MinuteMode mode = MinuteMode.structured,
+}) async {
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(builder: (_) => _ExportOptions(meeting, mode)),
+  );
 }
 
 const _formats = {
@@ -17,7 +23,8 @@ const _formats = {
 };
 
 class _ExportOptions extends StatefulWidget {
-  const _ExportOptions(this.meeting);
+  const _ExportOptions(this.meeting, this.mode);
+  final MinuteMode mode;
   final Meeting meeting;
 
   @override
@@ -25,9 +32,10 @@ class _ExportOptions extends StatefulWidget {
 }
 
 class _ExportOptionsState extends State<_ExportOptions> {
-  late final _available = Exports.available(widget.meeting);
-  late final _selected = {..._available};
-  String _format = 'PDF';
+  late final _available = Exports.available(widget.meeting, mode: widget.mode);
+  late final _markdown = _available.contains(ExportSection.markdown);
+  late final _selected = _markdown ? {ExportSection.markdown} : {..._available};
+  late String _format = _markdown ? 'MD' : 'PDF';
   bool _savingAudio = false;
 
   Future<void> _downloadAudio() async {
@@ -54,12 +62,21 @@ class _ExportOptionsState extends State<_ExportOptions> {
         widget.meeting,
         _format,
         sections: _selected,
+        mode: widget.mode,
       );
       Navigator.of(context)
           .push<void>(MaterialPageRoute(builder: (_) => _Preview(document)));
     } on FormatException catch (e) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _markdown ? '预览失败，请尝试仅导出 Markdown 原文。' : '预览失败，请检查所选内容。',
+          ),
+        ),
+      );
     }
   }
 
@@ -174,7 +191,24 @@ class _ExportOptionsState extends State<_ExportOptions> {
                     style: hint,
                   )
                 else ...[
-                  Text('仅导出勾选的内容，原会议中的所有内容都会保留。', style: hint),
+                  if (_markdown && !_subtitles) ...[
+                    TextButton.icon(
+                      icon: const Icon(Icons.description_outlined),
+                      onPressed: () => setState(() {
+                        _selected
+                          ..clear()
+                          ..add(ExportSection.markdown);
+                      }),
+                      label: const Text('仅导出 Markdown 正文'),
+                    ),
+                    Text(
+                      _format == 'MD'
+                          ? '正文原样保留链接、图片地址和 HTML。请在可信的阅读器中打开。'
+                          : '保留链接文字和图片说明，不加载外部资源。',
+                      style: hint,
+                    ),
+                  ] else
+                    Text('仅导出勾选的内容，原会议中的所有内容都会保留。', style: hint),
                   const SizedBox(height: 10),
                   choices(body),
                   if (details.isNotEmpty) ...[
@@ -193,7 +227,12 @@ class _ExportOptionsState extends State<_ExportOptions> {
                     ),
                   if (details.contains(ExportSection.speakers) &&
                       !_selected.contains(ExportSection.speakers))
-                    Text('已隐藏姓名标签和负责人。正文中提到的姓名仍会保留，请在预览中核对。', style: hint),
+                    Text(
+                      _markdown
+                          ? '正文中提到的姓名仍会保留，请在预览中核对。'
+                          : '已隐藏姓名标签和负责人。正文中提到的姓名仍会保留，请在预览中核对。',
+                      style: hint,
+                    ),
                 ],
               ]),
             ],
@@ -267,6 +306,21 @@ class _Preview extends StatefulWidget {
 class _PreviewState extends State<_Preview> {
   bool _busy = false;
 
+  Future<void> _copy() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final text = widget.document.entries.map((entry) => entry.$2).join();
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('已复制导出内容')));
+      }
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('复制失败，请检查剪贴板权限')));
+      }
+    }
+  }
+
   Future<void> _share(BuildContext anchor, {required bool share}) async {
     if (_busy) return;
     final box = anchor.findRenderObject() as RenderBox;
@@ -296,6 +350,14 @@ class _PreviewState extends State<_Preview> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('导出预览'),
+          actions: [
+            if (doc.type == 'MD' || doc.type == 'TXT')
+              IconButton(
+                tooltip: '复制导出内容',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: _busy ? null : _copy,
+              ),
+          ],
           leading: IconButton(
             tooltip: '调整导出内容',
             icon: const BackButtonIcon(),
@@ -333,9 +395,14 @@ class _PreviewState extends State<_Preview> {
                 ExportStyle.speaker => theme.textTheme.labelLarge?.copyWith(
                   color: theme.colorScheme.primary,
                 ),
-                ExportStyle.body => theme.textTheme.bodyMedium?.copyWith(
-                  height: 1.6,
+                ExportStyle.quote => theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontStyle: FontStyle.italic,
                 ),
+                ExportStyle.code => theme.textTheme.bodyMedium?.copyWith(
+                  fontFamily: 'monospace',
+                ),
+                _ => theme.textTheme.bodyMedium?.copyWith(height: 1.6),
               };
               // Each text block occupies its own row, so remove only the final
               // line ending. MD spacing and SRT cue separators stay visible.
@@ -366,7 +433,9 @@ class _PreviewState extends State<_Preview> {
                       ? 6
                       : 0,
                 ),
-                child: Text(block, style: style),
+                child: kind == ExportStyle.table
+                    ? _TablePreview(doc.tableAt(i - 1))
+                    : Text(block, style: style),
               );
             },
           ),
@@ -412,6 +481,43 @@ class _PreviewState extends State<_Preview> {
           ),
           note: '导出文件不加密，请确认内容和分享对象。',
         ),
+      ),
+    );
+  }
+}
+
+class _TablePreview extends StatelessWidget {
+  const _TablePreview(this.rows);
+  final List<List<String>> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Table(
+        defaultColumnWidth: const FixedColumnWidth(160),
+        border: TableBorder.all(color: colors.outlineVariant),
+        children: [
+          for (final (index, row) in rows.indexed)
+            TableRow(
+              decoration: index == 0
+                  ? BoxDecoration(color: colors.surfaceContainer)
+                  : null,
+              children: [
+                for (final cell in row)
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      cell,
+                      style: index == 0
+                          ? const TextStyle(fontWeight: FontWeight.bold)
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+        ],
       ),
     );
   }
