@@ -75,3 +75,18 @@ test('stream multipart, result and workspace requests', async () => {
     assert.equal(res.headers.get('content-type'), 'application/octet-stream')
   }
 })
+
+test('accept a Workers empty POST stream but no payload for an upstream GET', async () => {
+  const target = base + policy
+  const empty = request(target, { ...auth, 'content-length': '0' }, 'GET', new Uint8Array())
+  assert.ok(empty.body)
+  const response = await relay(empty, async (url, init) => {
+    assert.equal(url, target)
+    assert.equal(init.method, 'GET')
+    assert.equal(init.body, undefined)
+    return Response.json({})
+  })
+  assert.equal(response.status, 200)
+  const extra = request(target, { ...auth, 'content-length': '1' }, 'GET', 'x')
+  assert.equal((await relay(extra, assert.fail)).status, 403)
+})

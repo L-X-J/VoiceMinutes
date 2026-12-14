@@ -53,7 +53,9 @@ export async function relay(req, send = fetch) {
   const url = new URL(target)
   if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash) return refuse()
   const forwarded = providerHeaders(url, method, req)
-  if (!forwarded || (method === 'GET' && req.body)) return refuse()
+  // Workers exposes a non-null ReadableStream even for Chromium's empty
+  // POST with Content-Length: 0. Never forward that stream on an upstream GET.
+  if (!forwarded || (method === 'GET' && req.body && req.headers.get('content-length') !== '0')) return refuse()
   try {
     const res = await send(url.href, {
       headers: forwarded, method, body: method === 'POST' ? req.body : undefined,
