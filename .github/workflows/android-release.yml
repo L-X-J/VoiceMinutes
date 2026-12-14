@@ -1,0 +1,62 @@
+name: Android signed release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    if: github.repository == 'L-X-J/VoiceMinutes' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: android-release
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: '3.50.3'
+          cache: false
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-36" "platforms;android-35" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - name: Build and verify distribution
+        shell: bash
+        env:
+          VM_KEYSTORE_BASE64: ${{ secrets.VM_KEYSTORE_BASE64 }}
+          VM_KEYSTORE_PASSWORD: ${{ secrets.VM_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${VM_KEYSTORE_BASE64:?Missing VM_KEYSTORE_BASE64}"
+          : "${VM_KEYSTORE_PASSWORD:?Missing VM_KEYSTORE_PASSWORD}"
+          secret_dir=$(mktemp -d "$RUNNER_TEMP/vm-sign.XXXXXXXX")
+          trap 'rm -f -- "$secret_dir/key.p12" "$secret_dir/password.txt"; rmdir "$secret_dir"' EXIT
+          export VM_KEYSTORE="$secret_dir/key.p12"
+          export VM_PASSWORD_FILE="$secret_dir/password.txt"
+          printf '%s' "$VM_KEYSTORE_BASE64" | base64 --decode > "$VM_KEYSTORE"
+          printf '%s' "$VM_KEYSTORE_PASSWORD" > "$VM_PASSWORD_FILE"
+          unset VM_KEYSTORE_BASE64 VM_KEYSTORE_PASSWORD
+          expected=7513824df008577bad47056cad7eca5048652e8fad29bb1f14707a11d5f15dd9
+          actual=$(keytool -exportcert -keystore "$VM_KEYSTORE" -storetype PKCS12 -storepass:file "$VM_PASSWORD_FILE" -alias voiceminutes | sha256sum | cut -d ' ' -f1)
+          [[ "$actual" == "$expected" ]] || { echo 'Unexpected signing certificate'; exit 1; }
+          bash tool/release.sh
+          for apk in build/distribution/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $expected"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: VoiceMinutes-signed
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            build/distribution/*.apk
+            build/distribution/*.aab
+            build/distribution/SHA256SUMS
