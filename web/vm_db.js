@@ -75,6 +75,22 @@
   }
   let opening;
   const open = () => opening ??= init();
+  // Recovery may finalize a recording or resume a billable task. A revision
+  // check alone is too late if another tab is still writing audio chunks.
+  // Hold one library session until the document is destroyed, even while the
+  // microphone is paused. Refresh and crashes release Web Locks automatically.
+  let session;
+  function openLibrary() {
+    return session ??= new Promise((resolve, reject) => {
+      if (!navigator.locks) return reject(Error('请使用支持 Web Locks 的浏览器'));
+      navigator.locks.request('VoiceMinutes-library', {ifAvailable:true}, async lock => {
+        if (!lock) return reject(Error('请关闭其他声笺页面后再试'));
+        await open();
+        resolve();
+        await new Promise(() => {});
+      }).catch(reject);
+    });
+  }
   async function seal(path, bytes) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const body = await crypto.subtle.encrypt({name:'AES-GCM', iv, additionalData:encoder.encode(path)}, key, bytes);
@@ -318,7 +334,7 @@
     return writePart(dir,'pcm/'+index,bytes,encrypted);
   }
   globalThis.vmDB = Object.freeze({
-    open,readAll,replace,legacyRows,migrateAudio,
+    open,openLibrary,readAll,replace,legacyRows,migrateAudio,
     putChunk,
     getChunk:(dir,index) => part(dir,'pcm/'+index),
     setInfo,getInfo,putOriginal,getOriginal,originalParts,originalInfo,

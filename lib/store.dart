@@ -393,11 +393,15 @@ class Store extends ChangeNotifier {
       await syncMic();
       for (final m in meetings.toList()) {
         if (m.status == 'recording' && m != recording) {
-          m.ms =
-              await audio
-                  .invokeMethod<int>('recover', {'dir': m.dir})
-                  .catchError((_) => 0) ??
-              0;
+          try {
+            m.ms =
+                await audio.invokeMethod<int>('recover', {'dir': m.dir}) ?? 0;
+          } catch (_) {
+            // A failed authenticated read must not delete the meeting or
+            // its audio. Allow recovery to be retried on the next open.
+            if (isBrowser) rethrow;
+            m.ms = 0;
+          }
           if (m.ms == 0) {
             meetings.remove(m);
           } else {

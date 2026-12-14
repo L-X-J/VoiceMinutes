@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'legacy_web.dart';
 
-@JS('vmDB.open')
+@JS('vmDB.openLibrary')
 external JSPromise<JSAny?> _open();
 @JS('vmDB.readAll')
 external JSPromise<JSString> _readAll();

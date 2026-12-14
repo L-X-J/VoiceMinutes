@@ -175,7 +175,19 @@ def run_app(origin, browser):
         assert first["minutes"]["decisions"][0]["evidenceSegmentIds"] == ["t3"]
         assert second["checkpoint"]["taskId"] == "job_123"
         assert page.evaluate("async () => (await vmDB.getOriginal('test1')).size") > 0
-    print("Release migration and reload passed")
+    other = context.new_page()
+    other.goto(origin + "/vm_db.js")
+    other.add_script_tag(url=origin + "/vm_db.js")
+    assert other.evaluate("""async () => {
+      try { await vmDB.openLibrary(); return false; }
+      catch (e) { return e.message.includes("其他声笺页面"); }
+    }""")
+    page.close()
+    other.reload()
+    other.add_script_tag(url=origin + "/vm_db.js")
+    other.evaluate("() => vmDB.openLibrary()")
+    assert json.loads(other.evaluate("() => vmDB.readAll()")) == data
+    print("Release migration, reload and exclusive tab recovery passed")
     context.close()
 
 
