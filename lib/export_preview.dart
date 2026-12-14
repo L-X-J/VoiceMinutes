@@ -401,6 +401,7 @@ class _PreviewState extends State<_Preview> {
                 ),
                 ExportStyle.code => theme.textTheme.bodyMedium?.copyWith(
                   fontFamily: 'monospace',
+                  fontFamilyFallback: const ['VM Sans'],
                 ),
                 _ => theme.textTheme.bodyMedium?.copyWith(height: 1.6),
               };

@@ -68,6 +68,8 @@ void main() {
       await tap(t, '语音转写（ASR）');
       expect(inside(find.text('搜索内置模型')), findsOneWidget);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pump(const Duration(milliseconds: 30));
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();
       expect(shell, findsNothing);
       expect(find.text('会议记录'), findsOneWidget);

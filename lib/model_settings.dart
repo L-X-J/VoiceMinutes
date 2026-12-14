@@ -595,7 +595,7 @@ class _PickerPageState extends State<_PickerPage> {
           context,
           '验证纪要模型？',
           '将使用已保存的百炼 API Key 向 $id 发送一条内置短文本，验证${store.defaultMinuteMode.label}输出，可能按用量计费。'
-              '\n\n不会发送录音、会议内容或自定义提示词。验证通过后，仍需保存模型选择。',
+              '\n\n不会发送录音或会议内容，也不会发送自定义提示词。验证通过后，仍需保存模型选择。',
           '开始验证',
         ) ||
         !mounted) {

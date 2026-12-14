@@ -940,10 +940,11 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 bottom: _sideBySide
                     ? null
                     : TabBar(
-                        labelStyle: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        labelStyle: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                         indicatorColor: _teal(context),
                         labelColor: _teal(context),
                         unselectedLabelColor: cs.onSurfaceVariant,
@@ -1046,12 +1047,13 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       foregroundColor: _mode == item
                           ? cs.primary
                           : cs.onSurfaceVariant,
-                      textStyle: TextStyle(
-                        fontSize: 13,
-                        fontWeight: _mode == item
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
+                      textStyle: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(
+                            fontSize: 13,
+                            fontWeight: _mode == item
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
                     ),
                     onPressed: () => setState(() => _selection = item),
                     child: Text(item.label, textAlign: TextAlign.center),
@@ -1272,6 +1274,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                         source,
                         style: const TextStyle(
                           fontFamily: 'monospace',
+                          fontFamilyFallback: ['VM Sans'],
                           height: 1.65,
                         ),
                       ),

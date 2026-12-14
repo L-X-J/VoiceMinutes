@@ -118,6 +118,7 @@ class SafeMarkdown extends StatelessWidget {
           ),
           code: body.copyWith(
             fontFamily: 'monospace',
+            fontFamilyFallback: const ['VM Sans'],
             fontSize: 14,
             backgroundColor: cs.surfaceContainerLow,
           ),
@@ -389,6 +390,7 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                       textAlignVertical: TextAlignVertical.top,
                       style: const TextStyle(
                         fontFamily: 'monospace',
+                        fontFamilyFallback: ['VM Sans'],
                         height: 1.6,
                       ),
                       decoration: const InputDecoration(

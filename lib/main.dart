@@ -700,11 +700,14 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                                           selected: filter == f,
                                           showCheckmark: false,
                                           selectedColor: scheme.onSurface,
-                                          labelStyle: TextStyle(
-                                            color: f == filter
-                                                ? scheme.surface
-                                                : scheme.onSurface,
-                                          ),
+                                          labelStyle: Theme.of(context)
+                                              .textTheme
+                                              .labelLarge
+                                              ?.copyWith(
+                                                color: f == filter
+                                                    ? scheme.surface
+                                                    : scheme.onSurface,
+                                              ),
                                           shape: const StadiumBorder(),
                                           onSelected: (_) =>
                                               setState(() => filter = f),

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voiceminutes/main.dart';
 import 'package:voiceminutes/onboarding.dart';
+import 'package:voiceminutes/settings.dart';
 import 'package:voiceminutes/store.dart';
 import 'package:voiceminutes/vault.dart';
 
@@ -70,7 +71,12 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('新手引导'),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('新手引导'));

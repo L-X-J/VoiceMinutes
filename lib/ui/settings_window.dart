@@ -63,6 +63,7 @@ class SettingsPageState extends State<SettingsPage> {
   final _appInfo = installedAppInfo();
   _Category _category = _Category.general;
   bool _checking = false;
+  bool _closing = false;
 
   @override
   void initState() {
@@ -83,7 +84,11 @@ class SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _close() async {
-    if (!await canLeave() || !mounted) return;
+    // Repeated Esc during the transition must never pop the route underneath.
+    if (_closing || !isCurrent || !await canLeave() || !mounted || !isCurrent) {
+      return;
+    }
+    _closing = true;
     if (widget.onClose != null) {
       widget.onClose!();
     } else {
@@ -92,12 +97,13 @@ class SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _back() async {
+    if (_closing || !isCurrent) return;
     if (await _navigator.currentState!.maybePop() || !mounted) return;
     await _close();
   }
 
   Future<void> _select(_Category next) async {
-    if (next == _category || !await canLeave() || !mounted) return;
+    if (_closing || next == _category || !await canLeave() || !mounted) return;
     setState(() => _category = next);
   }
 
@@ -237,7 +243,16 @@ class SettingsPageState extends State<SettingsPage> {
                               children: [
                                 _rail(context),
                                 const VerticalDivider(width: 1),
-                                Expanded(child: content),
+                                // Each nested route installs a modal barrier. Isolate
+                                // its semantics so the rail and close button stay
+                                // available to screen readers and keyboard users.
+                                Expanded(
+                                  child: Semantics(
+                                    container: true,
+                                    explicitChildNodes: true,
+                                    child: content,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
