@@ -25,3 +25,7 @@
 - 使用长中文表格单独检查导出，90 行内容分成 6 页，PDF 跨页重复表头，DOCX 可解析。文档正文保留原始 Markdown，富文档和纯文本不会请求外部图片。
 - 修复后的完整本地回归为 226 项 Flutter 测试通过，15 项 Node 测试通过。JavaScript 和 WebAssembly 发布构建均成功。Chrome 在 Wasm 构建上通过合成旧库迁移、重载和标签页互斥恢复。Wrangler 本地资源与未授权代理检查通过。
 - [截图与复现方式](screens/README.md)包含当前的宽屏设置、百炼按钮、处理确认、双模式和窄屏文档。图文指南已核对 20 张内嵌图和本地跳转。正式签名、模拟器、生产部署须以 GitHub Actions 的实际结果为准。
+
+## 首次跨平台构建
+
+[e21dc7f](https://github.com/L-X-J/VoiceMinutes/commit/e21dc7fd2e42fb54efd48a2e2fe50de623190fd8) 的 Web 双构建、Chrome 回归和 Android 原生测试均通过，正式包证书与旧版相同。[首次升级检查](https://github.com/L-X-J/VoiceMinutes/actions/runs/49218909651)在文件校验完成后、安装前退出。该作业按版本排序选了 37.0.0，而签名环境用 36.0.0。升级作业改为固定与签名相同的 Java 21 和 Build Tools 36.0.0，分别对旧通用包、新通用包和新 ARM64 包执行验签并比对固定证书。后续使用同一修订重新执行三端构建。

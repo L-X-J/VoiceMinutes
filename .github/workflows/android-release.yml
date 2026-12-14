@@ -73,6 +73,16 @@ jobs:
         with:
           name: VoiceMinutes-signed
           path: signed
+      # Use the same apksigner output format as the signing job. The runner
+      # also has newer SDKs installed, with different certificate labels.
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "build-tools;36.0.0"
       - name: Check packages before installing on a disposable emulator
         env:
           GH_TOKEN: ${{ github.token }}
@@ -81,16 +91,11 @@ jobs:
           (cd signed && sha256sum -c SHA256SUMS)
           gh release download v1.1.0 --pattern VoiceMinutes-1.1.0.apk
           echo 'a51d26218b460c28dd7e1a8e9cbf6a09e29b2d0d7122c32808706f886171de51  VoiceMinutes-1.1.0.apk' | sha256sum -c -
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          cert() {
-            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
-          }
-          previous=$(cert VoiceMinutes-1.1.0.apk)
-          [[ "$previous" =~ ^[0-9a-f]{64}$ ]]
-          for apk in signed/*.apk; do
-            current=$(cert "$apk")
-            [[ "$current" == "$previous" ]]
-            echo "$apk matches v1.1.0 certificate $previous"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          expected=7513824df008577bad47056cad7eca5048652e8fad29bb1f14707a11d5f15dd9
+          for apk in VoiceMinutes-1.1.0.apk signed/*.apk; do
+            echo "Checking signing certificate of $apk"
+            "$signer" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $expected"
           done
           if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
