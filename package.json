@@ -1,0 +1,18 @@
+{
+  "name": "voiceminutes-pages",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "test": "node --test tool/*.test.mjs",
+    "build:pages": "flutter build web --release --csp --no-web-resources-cdn --no-web-content-hash && node tool/pages-deploy.mjs --stamp",
+    "check:pages": "wrangler pages functions build --outdir .wrangler/check && node tool/pages-smoke.mjs",
+    "preview:pages": "wrangler pages dev build/web --ip 127.0.0.1 --port 8788",
+    "deploy:pages": "node tool/pages-deploy.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}
