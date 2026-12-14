@@ -2,7 +2,11 @@
 
 ## 运行边界
 
-Flutter Web 和移动端都使用 `adk_dart 2026.12.12` 的 `adk_core.dart` 入口。它声明排除了仅限本机的依赖。Dart JS、Wasm 两种编译结果均在浏览器中跑通了校对、并行提取与核查的调度测试。生成纪要仍由 `MinuteProcessor` 完成，个人发言概括和原句证据检查在核查步骤中执行。某个提取分支失败时，等待另一分支保存断点后才报告错误。
+Flutter Web 和移动端都使用 `adk_dart 2026.12.12` 的 `adk_core.dart` 入口。它声明排除了仅限本机的依赖。默认的结构化纪要由 `MinuteProcessor` 完成，个人发言概括和原句证据检查在核查步骤中执行。某个提取分支失败时，等待另一分支保存断点后才报告错误。
+
+1.1.1 新增 `MarkdownProcessor`。它与结构化工作流共用整场转写、文字服务和推理参数。已转写的会议只提交文字，不再读取或上传录音。自由 Markdown 把系统提示词、逐字稿、发言人编号及显示名和相对时间发给所选文字服务，直接读取模型输出的正文。长文档按发言顺序分段整理，再用同一份系统提示词汇总。已完成的分段结果按输入和模型配置匹配，断点与结构化流程分开存储。详见[两种生成模式](models.md)。
+
+系统提示词、已完成的分段结果、Markdown 和两种历史记录在 IndexedDB 中加密保存。流式正文在最后一帧和结束标记通过检查前只供预览。密钥只存在当前页面内存中。新版加密备份可能包含提示词及任务快照，请妥善保管。打开文档不会下载外部图片。HTML 不会被执行，外部网页仅在确认目标后打开。
 
 选择整场转写后，五分钟以内（不含五分钟）通过 WAV 上传，较长录音按五秒窗口从本地读取 16 kHz 单声道 PCM16，由独立 Worker 连续编码成约 48 kbps MP3。Web 上传两小时的编码体积约 43.2 MB。浏览器的 `BrowserClient` 会缓冲请求，压缩块、拼接的请求体和浏览器内部副本均会占用内存。解码失败、空间不足或浏览器中止页面时不能保证任务继续。为保留统一的时长、单声道和单次任务语义，当前没有对用户文件启用未经采样率和音轨验证的透传。移动端保留已有 Android AAC / WAV 选择及 iOS WAV 路径。
 
@@ -10,7 +14,7 @@ Flutter Web 和移动端都使用 `adk_dart 2026.12.12` 的 `adk_core.dart` 入�
 
 ## 请求与凭据
 
-2026-12-14 使用生产站 Origin 发出无密钥 HTTP OPTIONS 预检，下表为当日响应。预检没有验证实际推理、上传、下载和计费。
+1.1.0 验收期间于 2026-12-14 使用生产站 Origin 发出无密钥 HTTP OPTIONS 预检，下表为当日响应。预检没有验证实际推理、上传、下载和计费。
 
 | 目标 | 预检 | 浏览器传输 |
 | --- | --- | --- |
@@ -33,9 +37,10 @@ MP3 模块沿用原 Web 版的 `@breezystack/lamejs 1.2.7`。它按 LGPL-3.0 单
 ```sh
 flutter pub get
 flutter test test/ai_workflow_test.dart test/aac_vault_test.dart test/file_transcription_test.dart test/pipeline_test.dart test/temporary_audio_test.dart test/sdr_test.dart test/catalog_test.dart test/text_stream_test.dart test/text_endpoint_test.dart
+flutter test test/markdown_pipeline_test.dart test/markdown_revision_test.dart test/minute_preferences_test.dart
 node --test tool/relay.test.mjs
 python3 tool/web_ai_test.py
 python3 tool/web_ai_test.py --wasm
 ```
 
-2026-12-14 实测以上 Flutter 用例 66 项通过，Node 转发测试 4 项通过。Chrome 159.0.8154.58、Edge 159.0.4402.55 均跑通 JS 与 Wasm 两种独立 Dart 浏览器探针。实际执行五分钟合成音频分块压缩、HTTP 请求构造、流式解析和 ADK 调度。模拟结果均为一次策略请求、一次 MP3 上传、一次提交、两次查询和下载、两次并行自定义文字服务请求。该测试未访问真实模型或生产 Pages，不能代替全应用界面及真实服务验收。
+1.1.0 验收时（2026-12-14），原有 Flutter 用例 66 项通过，Node 转发测试 4 项通过。Chrome 159.0.8154.58、Edge 159.0.4402.55 均跑通 JS 与 Wasm 两种独立 Dart 浏览器探针。实际执行五分钟合成音频分块压缩、HTTP 请求构造、流式解析和 ADK 调度。模拟结果均为一次策略请求、一次 MP3 上传、一次提交、两次查询和下载、两次并行自定义文字服务请求。该测试未访问真实模型或生产 Pages，不能代替全应用界面及真实服务验收。

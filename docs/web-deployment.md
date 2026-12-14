@@ -17,10 +17,20 @@ npm run check:pages
 npm run preview:pages
 ```
 
-- `build:pages` 运行 `flutter build web --release --csp --no-web-resources-cdn --no-web-content-hash`。JS 入口与本地 CanvasKit 的文件名固定，以便部署脚本比对内容。Flutter 生成的 `build/web/version.json` 保留版本和构建号，另写入提交、关联标签及关键资源 SHA-256。生产发布请在干净检出中重新构建，切换 JS/Wasm 时使用干净的输出目录。
+- `build:pages` 运行 `flutter build web --release --csp --no-web-resources-cdn --no-web-content-hash`。JS 入口与本地 CanvasKit 的文件名固定，以便部署脚本比对内容。Flutter 从 `pubspec.yaml` 生成 `build/web/version.json` 的版本和构建号，构建脚本再写入提交、关联标签及关键资源 SHA-256。发布 1.1.1 时应为 `version: 1.1.1`、`build_number: 10`、`tag: v1.1.1`。生产发布请在干净检出中重新构建，切换 JS/Wasm 时使用干净的输出目录。
 - `check:pages` 编译 Functions，并在回环地址 8788 端口启动临时 Wrangler 进程，核验版本、首页与资源字节、深链回退，以及无凭据 POST 的拒绝响应。该检查不向模型提供方发请求。`preview:pages` 用于之后的交互检查，地址为 <http://127.0.0.1:8788>。普通静态服务器没有 `/api/relay`。
 - Web 入口使用根路径。Pages 对没有根 `404.html` 的站点默认启用单页路由回退，禁止把 API 重写成首页。`web/_routes.json` 只让 `/api/*` 经过 Functions。静态文件允许浏览器缓存，但每次使用前须重新验证，避免固定文件名跨版混用。不要配置覆盖源站缓存策略的强缓存规则。切换版本前请保存会议并结束录音，再刷新页面。
 - Cloudflare 的文件和请求上限随产品及账户套餐而异。构建脚本在发布前检查单个静态文件最大 25 MiB 和条目数。提交的静态内容不能包含私人录音、密钥、配置备份或调试日志。
+
+PR 和 main 推送会在单独的 runner 验证 WebAssembly release 以及 JavaScript 回退文件。要在本机另行构建，可使用独立的输出目录，保留 Pages 静态包。
+
+```sh
+flutter build web --wasm --release --no-pub --csp --no-web-resources-cdn --no-web-content-hash --output=build/web-wasm
+BROWSER="$(command -v google-chrome)" python tool/web_app_test.py --build build/web-wasm
+BROWSER="$(command -v microsoft-edge)" python tool/web_app_test.py --build build/web-wasm
+BROWSER="$(command -v google-chrome)" python tool/web_markdown_test.py --build build/web-wasm
+BROWSER="$(command -v microsoft-edge)" python tool/web_markdown_test.py --build build/web-wasm
+```
 
 ### 使用下载的源码包
 
@@ -42,10 +52,13 @@ python -m pip install playwright==1.62.0 psutil==7.2.2
 export BROWSER="$(command -v google-chrome)"
 python tool/web_storage_test.py --build build/web
 python tool/web_app_test.py --screenshots /tmp/voiceminutes-screens
+python tool/web_markdown_test.py --screenshots /tmp/voiceminutes-markdown
 python tool/web_files_test.py
 python tool/web_audio_test.py
 python tool/web_ai_test.py
 ```
+
+Markdown 浏览器脚本只使用示例会议和拦截的流式响应。它会检查系统提示词、服务请求数量、两种纪要的独立存储、源码修改、导出文件字节和刷新后的内容。用 `BROWSER="$(command -v microsoft-edge)"` 可在另一份临时用户配置中复测 Edge。
 
 ## 权限和首次配置
 
@@ -59,6 +72,6 @@ python tool/web_ai_test.py
 
 ## 发布和回退
 
-- PR 和 main 推送只检查和上传静态构建产物。原仓库发布 GitHub Release（包括预发布）时用事件提交部署。手动触发仅 main 可部署。发布前请确认所选标签已通过移动端及浏览器验收。用默认 `GITHUB_TOKEN` 创建 Release 可能不触发后续事件，需要用发行者身份发布或手动运行工作流。
+- PR 和 main 推送只检查和上传静态构建产物。[Release 附件工作流](android-distribution.md)可以直接使用 main 推送通过的 Web 构建，标签由打包步骤补入，正式发布前无需先部署到生产。原仓库发布 GitHub Release（包括预发布）时用事件提交部署。手动触发仅 main 可部署。发布前请确认所选标签已通过移动端及浏览器验收。Release 标签需与 `pubspec.yaml` 中的版本匹配，部署后要核对标签、提交、版本名和构建号。正常更新保持 `setup` 关闭，不会创建项目或修改 DNS。用默认 `GITHUB_TOKEN` 创建 Release 可能不触发后续事件，需要用发行者身份发布或手动运行工作流。
 - 从根目录执行 `npm run deploy:pages` 会将 `build/web/` 连同 `functions/` 发布。单独上传静态 ZIP 缺少代理，不能作为完整线上环境。发布后会在默认 `pages.dev` 与自定义域名各核对一遍。校验通过后在独立 Chrome 配置文件中从生产站加载应用，以合成会议验证同源旧库升级、刷新、回听和编辑，模型响应由测试代码模拟。可以在上述 Python 环境中设置 BROWSER 并运行 `python tool/web_deployed_test.py` 复查。若校验失败，检查域名、缓存规则和 Actions 日志，可从 Pages 的 Deployments 回滚到上次已验证版本。回滚不应清理浏览器数据库。旧客户端无法看到新库中新建或修改的会议。
 - `/api/relay` 只代理受限的百炼与 OSS 操作。它接触相应的请求和响应，禁止记录请求体、凭据或签名地址。自定义节点由浏览器直接请求，节点需提供 HTTPS、允许站点来源以及对应的 CORS 方法和请求头。仅配置可信服务，不要将模型 Key 放入 Pages 构建变量。
