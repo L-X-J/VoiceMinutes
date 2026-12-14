@@ -1,3 +1,31 @@
+# 声笺 1.1.2 · 浏览器实测截图
+
+以下画面来自 Chrome 和 Edge 中运行的 Flutter Web 发布构建，使用合成会议和拦截的模型响应。图中费用用于演示计算方法。下载面板使用模拟发布数据，实际附件以 [GitHub 最新正式版](https://github.com/L-X-J/VoiceMinutes/releases/latest)为准。
+
+[首次引导](1.1.2/onboarding.png) · [了解演示会议](1.1.2/demo-notice.png) · [清除前核对](1.1.2/demo-delete.png) · [会议工作区](1.1.2/desktop.png) · [设置](1.1.2/settings.png) · [开发者和仓库](1.1.2/about.png) · [客户端下载](1.1.2/download.png)
+
+## 导出前核对内容
+
+![选择格式、纪要和逐字稿后在右侧查阅文档](1.1.2/export.png)
+
+[深色主题与仅导出 Markdown 正文](1.1.2/dark.png)
+
+## 预览修订和核对费用
+
+![左侧查阅原文证据，右侧对话修订](1.1.2/revision.png)
+
+[自由 Markdown 阅读](1.1.2/markdown.png) · [修订预览](1.1.2/markdown-revision.png) · [多轮对话](1.1.2/long-chat.png) · [首次生成提示](1.1.2/prompt-hint.png)
+
+![展开修订记录核对 Token 及当时适用的价格](1.1.2/usage.png)
+
+## 窄屏浏览器
+
+| 引导 | 会议 | 导出 | 修订 |
+|---|---|---|---|
+| ![新手引导](1.1.2/mobile-onboarding.png) | ![窄屏会议](1.1.2/mobile.png) | ![窄屏全屏导出](1.1.2/mobile-export.png) | ![修订输入](1.1.2/mobile-revision.png) |
+
+[复现首次使用与升级](../../tool/web_onboarding_test.py) · [工作区](../../tool/web_app_test.py) · [用量及修订](../../tool/web_usage_test.py) · [下载与关于](../../tool/web_download_test.py)
+
 # 声笺 1.1.1 · 真实浏览器界面
 
 在本地 Flutter Web 发布构建上使用合成会议。Chrome 录制了设置、确认和文档流程。Edge 演示百炼配置在窗口缩放时的布局。截图中的凭据为离线测试值，文字模型响应由测试拦截器提供。窄屏截图均来自浏览器。复现脚本见 [Markdown 流程](../../tool/web_markdown_test.py) 和 [工作区](../../tool/web_app_test.py)。

@@ -1,3 +1,11 @@
+# 1.1.2+11 验收记录 · 2026-12-14
+
+[本版基线、开发记录与分项测试](release-1.1.2-progress.md) · [真实浏览器截图](screens/README.md) · [Android 验签和升级步骤](android-distribution.md) · [发布与构建证据](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.2)
+
+复现时用隔离浏览器配置和合成会议。构建 Web 后，指定 Chrome 或 Edge 的可执行文件为环境变量 BROWSER，依次运行 tool/web_onboarding_test.py、tool/web_download_test.py、tool/web_app_test.py、tool/web_markdown_test.py 和 tool/web_usage_test.py。再用 tool/web_usage_test.py --check-input 测试输入法组合事件和缩放。旧版本同源升级可通过给引导脚本传入 --previous 和解压后的 1.1.1 正式 Web 包目录复现。生产发布后用 tool/web_download_test.py --live 检查实际 GitHub 附件地址。
+
+[1.1.1 发布与验收记录](release-1.1.1-progress.md)
+
 # 1.1.0+9 验收记录 · 2026-12-14
 
 基线为 1.0.6+8 的 6afd955。下面仅列本次实际检查。旧版签名信息保留在后面的历史记录中，不能用于证明当前版本已签名。

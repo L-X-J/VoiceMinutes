@@ -17,7 +17,7 @@ npm run check:pages
 npm run preview:pages
 ```
 
-- `build:pages` 运行 `flutter build web --release --csp --no-web-resources-cdn --no-web-content-hash`。JS 入口与本地 CanvasKit 的文件名固定，以便部署脚本比对内容。Flutter 从 `pubspec.yaml` 生成 `build/web/version.json` 的版本和构建号，构建脚本再写入提交、关联标签及关键资源 SHA-256。发布 1.1.1 时应为 `version: 1.1.1`、`build_number: 10`、`tag: v1.1.1`。生产发布请在干净检出中重新构建，切换 JS/Wasm 时使用干净的输出目录。
+- `build:pages` 运行 `flutter build web --release --csp --no-web-resources-cdn --no-web-content-hash`。JS 入口与本地 CanvasKit 的文件名固定，以便部署脚本比对内容。Flutter 从 `pubspec.yaml` 生成 `build/web/version.json` 的版本和构建号，构建脚本再写入提交、关联标签及关键资源 SHA-256。发布 1.1.2 时应为 `version: 1.1.2`、`build_number: 11`、`tag: v1.1.2`。生产发布请在干净检出中重新构建，切换 JS/Wasm 时使用干净的输出目录。
 - `check:pages` 编译 Functions，并在回环地址 8788 端口启动临时 Wrangler 进程，核验版本、首页与资源字节、深链回退，以及无凭据 POST 的拒绝响应。该检查不向模型提供方发请求。`preview:pages` 用于之后的交互检查，地址为 <http://127.0.0.1:8788>。普通静态服务器没有 `/api/relay`。
 - Web 入口使用根路径。Pages 对没有根 `404.html` 的站点默认启用单页路由回退，禁止把 API 重写成首页。`web/_routes.json` 只让 `/api/*` 经过 Functions。静态文件允许浏览器缓存，但每次使用前须重新验证，避免固定文件名跨版混用。不要配置覆盖源站缓存策略的强缓存规则。切换版本前请保存会议并结束录音，再刷新页面。
 - Cloudflare 的文件和请求上限随产品及账户套餐而异。构建脚本在发布前检查单个静态文件最大 25 MiB 和条目数。提交的静态内容不能包含私人录音、密钥、配置备份或调试日志。
@@ -53,6 +53,9 @@ export BROWSER="$(command -v google-chrome)"
 python tool/web_storage_test.py --build build/web
 python tool/web_app_test.py --screenshots /tmp/voiceminutes-screens
 python tool/web_markdown_test.py --screenshots /tmp/voiceminutes-markdown
+python tool/web_onboarding_test.py
+python tool/web_download_test.py
+python tool/web_usage_test.py
 python tool/web_files_test.py
 python tool/web_audio_test.py
 python tool/web_ai_test.py

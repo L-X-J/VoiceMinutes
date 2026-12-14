@@ -16,6 +16,18 @@
 
 [更多界面预览](docs/screens/README.md)使用虚构数据渲染。移动端首次安装后会议库为空。
 
+## 1.1.2+11 · 桌面修订、导出与用量明细
+
+在会议里点「对话修订」，一边读原稿一边给出修改意见。确认应用前可以核对每轮草稿。点「导出与分享」，切换格式和内容时右侧会同步更新预览。手机继续使用全屏操作。
+
+![桌面修订窗口](docs/screens/1.1.2/markdown-revision.png)
+
+- **查看费用**。在会议详情点「用量与费用」查看每次调用。实际用量、参考费用和服务商扣费分开标注，未知金额不计入合计。历史按当时单价保留。[计算说明](docs/models-prices.md)
+- **第一次使用**。网页版增加四步引导，演示会议可保留或确认清除。首次成功生成正式会议纪要后，可从提示直接进入「纪要设置」。
+- **下载客户端**。网页版顶部可以获取 GitHub 最新正式版 Android 安装包。在「关于声笺」查看开发者、仓库、发布和问题反馈。
+
+[图文操作指南](docs/guide.md) · [界面截图](docs/screens/README.md) · [开发与验收](docs/release-1.1.2-progress.md)
+
 ## 1.1.1 · 同一场会议，两种纪要
 
 **结构化纪要**仍是默认选项。需要核对决议、追踪待办或按证据回听时，继续使用原来的流程。
@@ -84,15 +96,15 @@ npm run preview:pages
 
 ## 安装与更新
 
-从 [GitHub Release](https://github.com/L-X-J/VoiceMinutes/releases/latest) 下载签名 APK。较新的手机优先选 ARM64，其他设备或不确定时选通用版。升级前建议创建加密备份，保留旧版直接覆盖安装。
+在[网页版](https://voiceminutes.icxl.net)顶部点击「客户端下载」，或从 [GitHub Release](https://github.com/L-X-J/VoiceMinutes/releases/latest) 下载签名 APK。较新的手机优先选 ARM64，其他设备或不确定时选通用版。升级前建议创建加密备份，保留旧版直接覆盖安装。
 
-**[1.1.1（构建号 10）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.1)** 沿用之前的 Android 签名。可下载 [ARM64](https://github.com/L-X-J/VoiceMinutes/releases/download/v1.1.1/VoiceMinutes-1.1.1-arm64.apk) 或 [通用版](https://github.com/L-X-J/VoiceMinutes/releases/download/v1.1.1/VoiceMinutes-1.1.1.apk)。
+**[1.1.2（构建号 11）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.2)** 沿用之前的 Android 签名。可下载 [ARM64](https://github.com/L-X-J/VoiceMinutes/releases/download/v1.1.2/VoiceMinutes-1.1.2-arm64.apk) 或 [通用版](https://github.com/L-X-J/VoiceMinutes/releases/download/v1.1.2/VoiceMinutes-1.1.2.apk)。
 
 [1.0.3（构建号 5）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.3) 改进了常见 48 kHz 双声道 AAC-LC 录音的导入，减少了压缩时在 Flutter 和 Android 之间复制的音频数据。长逐字稿分批处理，每批最多 3,600 字符、72 句，再按时间顺序核对原文并汇总。详见[上传和纪要处理说明](docs/models.md)。
 
 若升级前选择的模型已不在内置兼容清单中，声笺会改用相应默认模型并关闭自动处理。请核对模型、权限和费用后再按需开启。
 
-从 1.0.1 起，声笺默认在启动时向 GitHub 查询最新正式版，在设备上比较版本号。可在设置中关闭自动检查或手动检查更新。安装由你确认。
+从 1.0.1 起，Android 版默认在启动时向 GitHub 查询最新正式版，在设备上比较版本号。可在设置中关闭自动检查或手动检查更新。安装由你确认。
 
 **从 1.0.0 升级**时，请先从发布页手动下载安装。原先开启的自动转写会暂停。请核对新模型、授权和价格，再按需重新开启。新版清除旧版在本机保存的声音识别模板，恢复旧备份时也会忽略这些模板。
 
