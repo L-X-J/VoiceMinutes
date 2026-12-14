@@ -55,6 +55,8 @@ python tool/web_ai_test.py
 
 仓库所有者可以在手动运行时勾选 `check_access`，只读核对账户及项目权限。同时勾选 `setup` 可检查首次配置所需的区域访问。预检不会部署或修改 DNS，也不能证明写权限可用。如遇 HTTP 403 或 10000，核查令牌有效期、目标账户、Pages 权限和来源限制。正式部署时取消勾选 `check_access`。
 
+预检显示 `Initial setup required` 表示此前的读取和冲突检查通过，尚未执行首次配置。如果 `GET dns_records` 返回 403，失败的是查询同名记录，未尝试写入。请在 Token 的 Zone Resources 中包含根区域 `icxl.net`，核对 Zone → DNS → Edit 及 DNS 记录读取能力。DNS Settings 是另一项权限。新建或轮换令牌后同步更新仓库的 `CLOUDFLARE_API_TOKEN`。
+
 ## 发布和回退
 
 - PR 和 main 推送只检查和上传静态构建产物。原仓库发布 GitHub Release（包括预发布）时用事件提交部署。手动触发仅 main 可部署。发布前请确认所选标签已通过移动端及浏览器验收。用默认 `GITHUB_TOKEN` 创建 Release 可能不触发后续事件，需要用发行者身份发布或手动运行工作流。

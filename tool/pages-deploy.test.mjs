@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { prepare, verify, hostname } from './pages-deploy.mjs'
+import { prepare, preflight, verify, hostname } from './pages-deploy.mjs'
 
 const id = 'a'.repeat(32)
 const site = { name: 'voiceminutes', subdomain: 'voiceminutes-123.pages.dev', production_branch: 'main' }
@@ -95,4 +95,27 @@ test('verification requires the matching release, real HTML and a protected API'
       verify(origin, expected, (url) => (url.endsWith(path) ? new Response('fallback') : send(url))),
     )
   }
+})
+
+test('first setup preflight checks the exact hostname and never writes', async () => {
+  const { state, cf } = mock()
+  assert.match(await preflight(cf, true, id), /Initial setup required/)
+  assert.equal(state.paths.at(-1), 'zones/z/dns_records?name=' + hostname)
+  assert.equal(state.site, undefined)
+  state.records = [{ type: 'A' }]
+  await assert.rejects(preflight(cf, true, id), /Domain already in use/)
+  await assert.rejects(preflight(path => {
+    if (path.includes('/dns_records')) throw Error('Cloudflare HTTP 403')
+    return cf(path)
+  }, true, id), /403/)
+  assert.deepEqual(state.writes, [])
+})
+
+test('read-only preflight distinguishes a configured site from a missing binding', async () => {
+  const { state, cf } = mock()
+  state.site = site
+  assert.match(await preflight(cf, true, id), /Initial setup required/)
+  state.domains.push({ name: hostname })
+  assert.match(await preflight(cf, false, id), /custom domain readable/)
+  assert.deepEqual(state.writes, [])
 })

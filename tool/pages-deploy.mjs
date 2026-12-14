@@ -33,7 +33,9 @@ async function cloudflare(path, body) {
   )
     return null
   const scope = path.includes('/dns_records')
-    ? 'Zone DNS Edit'
+    ? body
+      ? 'DNS record creation for icxl.net (Zone > DNS > Edit)'
+      : 'DNS record lookup for icxl.net (GET dns_records). Check Zone > DNS, zone scope and the Actions token'
     : path.includes('/pages/')
       ? 'Cloudflare Pages Edit'
       : path.startsWith('zones')
@@ -50,6 +52,22 @@ async function cloudflare(path, body) {
       '.',
   )
   return json.result
+}
+
+// Stop at the first *planned* write. All read failures and hostname
+// conflicts must still fail the preflight, including on a brand new site.
+export async function preflight(read, setup, accountId) {
+  const needsSetup = new Error('Setup required')
+  try {
+    await prepare((path, body) => {
+      if (body) throw needsSetup
+      return read(path)
+    }, setup, accountId)
+    return 'Pages project and custom domain readable. Write permissions have not been tested.'
+  } catch (error) {
+    if (error !== needsSetup) throw error
+    return 'Read checks passed. Initial setup required. No resources modified or write permissions tested.'
+  }
 }
 
 export async function prepare(cf, setup, accountId) {
@@ -189,11 +207,7 @@ export async function verify(origin, expected, send = fetch) {
 async function main() {
   if (process.argv.includes('--check-access')) {
     check(process.env.CLOUDFLARE_API_TOKEN, 'Missing CLOUDFLARE_API_TOKEN')
-    await prepare((path, body) => {
-      check(!body, 'Setup is still required. No changes made.')
-      return cloudflare(path)
-    }, process.env.SETUP === 'true', process.env.CLOUDFLARE_ACCOUNT_ID)
-    console.log('Pages project and custom domain readable. Write permissions have not been tested.')
+    console.log(await preflight(cloudflare, process.env.SETUP === 'true', process.env.CLOUDFLARE_ACCOUNT_ID))
     return
   }
   const expected = await inspectBuild()

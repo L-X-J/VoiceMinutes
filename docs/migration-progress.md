@@ -33,7 +33,7 @@
 | 5 响应式界面 | 按可用宽度重组会议库、逐字稿、纪要及播放器，保留手机导航，增加纪要历史版本 | [截图](screens/README.md)、[操作指南](guide.md) |
 | 6 迁移 | 同源复制和逐字节校验旧音频，原库保留，会议与迁移标记原子提交。Web Locks 阻止第二个页面干扰进行中的任务 | [迁移](data-migration.md)、[备份](web-files.md) |
 | 7 浏览器 | Chrome、Edge 均完成 JS 与 Wasm 交互、音频、模拟模型与迁移验证。选择 JS 作为生产包 | [验收记录](verification.md)、[长音频实测](audio-benchmarks.md) |
-| 8 部署 | 构建目录改为 build/web，根目录 functions 提供受限转发。Wrangler 本地验证通过。仓库凭据的[只读检查](https://github.com/L-X-J/VoiceMinutes/actions/runs/49201673349)在访问 Pages 时返回 HTTP 403、代码 10000 | [部署指南](web-deployment.md) |
+| 8 部署 | 构建目录改为 build/web，根目录 functions 提供受限转发。Wrangler 本地验证通过。[再次预检](https://github.com/L-X-J/VoiceMinutes/actions/runs/49207786474)已能查询 Pages，项目尚未创建。读取同名 DNS 记录时返回 HTTP 403、代码 10000 | [部署指南](web-deployment.md) |
 | 9–11 验收、移除与发布 | 生产环境尚未核验。原 webapp/ 只作替代比对和回退参考，新版的运行、测试和发布均不依赖此目录 | [签名说明](android-distribution.md)、[iOS](ios.md) |
 
 ### 最终代码核验
@@ -42,7 +42,7 @@
 
 ## 接续顺序
 
-1. 从本分支读取最新提交和检查结果。发布负责人需在 GitHub 配置有目标账户 Pages 编辑权限的令牌并核对账户 ID。首次建站还要有目标域的 Zone 读取和 DNS 编辑权限。先在 Actions 勾选 check_access 只读重查。不要把令牌或签名文件写入 Git、工单或日志。
+1. 从本分支读取最新提交和检查结果。查询 Pages 已通过，首次建站还需确认仓库令牌可以读取并编辑 icxl.net 的 DNS 记录。先在 Actions 勾选 check_access 只读重查。不要把令牌或签名文件写入 Git、工单或日志。
 2. 按部署指南执行受控部署。检查默认域名和自定义域名的提交、版本、首页、关键资源哈希、路由回退与 API 拒绝响应。在生产同源的测试配置文件中验证迁移和旧用户数据边界。付费模型须另获授权才可实测。
 3. 确认新版替代旧客户端后，单独提交删除 webapp/ 以及仅供旧工程使用的脚本与文档，保留根目录 functions、平台资源、许可与所有历史。回滚部署时保留两套浏览器数据库。
 4. 使用原签名证书构建通用与 ARM64 APK。使用 main 自带的 [android-release 工作流](../.github/workflows/android-release.yml)，该工作流曾[成功构建 1.0.6](https://github.com/L-X-J/VoiceMinutes/actions/runs/49203471873)。1.1.0 仍需单独构建和核验。核对 SHA256SUMS、包标识、签名、旧版覆盖安装及真机数据后，按同一提交发布 1.1.0 和产物，再查 Release 触发的生产站验证。
