@@ -105,11 +105,8 @@ class _FileTranscription {
         await report('整理发言人和时间戳', .97);
         try {
           final rows = bytes.length < 256 * 1024
-              ? _fileRows(bytes, durationMs)
-              : await _parseFile(
-                  TransferableTypedData.fromList([bytes]),
-                  durationMs,
-                );
+              ? _fileRows(durationMs, bytes)
+              : await processBytes(_fileRows, durationMs, bytes);
           check();
           await report('整场转写已完成', 1);
           return rows;
@@ -204,12 +201,7 @@ class _FileTranscription {
   }
 }
 
-Future<List<Map<String, dynamic>>> _parseFile(
-  TransferableTypedData data,
-  int duration,
-) => Isolate.run(() => _fileRows(data.materialize().asUint8List(), duration));
-
-List<Map<String, dynamic>> _fileRows(Uint8List bytes, int duration) {
+List<Map<String, dynamic>> _fileRows(int duration, Uint8List bytes) {
   final result = jsonDecode(utf8.decode(bytes));
   // We upload a single mono track. Reject unexpected channels rather than
   // flattening unrelated speaker IDs onto the same timeline.

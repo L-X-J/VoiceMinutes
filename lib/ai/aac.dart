@@ -2,7 +2,10 @@ import 'dart:math';
 
 import 'package:flutter/services.dart';
 
+import '../platforms/bridge.dart' show audio;
 import 'bailian.dart';
+
+const uploadCodec = 'aac';
 
 /// Compress the upload in memory, before asking for the short-lived policy.
 /// The Android encoder persists across reads to avoid gaps and repeated priming.
@@ -15,7 +18,6 @@ Future<List<Uint8List>> encodeMeeting({
   required void Function() check,
   required Future<void> Function(String label, double fraction) report,
 }) async {
-  const bridge = MethodChannel('vm/audio');
   final encoded = <Uint8List>[];
   try {
     await report('正在本机压缩录音 · 0%', 0);
@@ -35,7 +37,7 @@ Future<List<Uint8List>> encodeMeeting({
         }
         args['pcm'] = pcm;
       }
-      final frame = await bridge.invokeMethod<Uint8List>(
+      final frame = await audio.invokeMethod<Uint8List>(
         vaultDir == null ? 'encodeAac' : 'encodeVaultAac',
         args,
       );
@@ -52,7 +54,7 @@ Future<List<Uint8List>> encodeMeeting({
     throw const ProcessingFailure('系统音频编码器无法处理录音，请关闭其他录音应用后重试');
   } finally {
     try {
-      await bridge.invokeMethod<void>('closeAac');
+      await audio.invokeMethod<void>('closeAac');
     } on PlatformException {
       // The final frame also releases the encoder.
     }

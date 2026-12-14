@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
+
+import 'transport_native.dart'
+    if (dart.library.js_interop) 'transport_web.dart';
 
 import 'bailian.dart' show ProcessingFailure;
 
@@ -117,13 +118,7 @@ class ModelCatalog {
     final host = id.isEmpty
         ? 'dashscope.aliyuncs.com'
         : '$id.cn-beijing.maas.aliyuncs.com';
-    final transport =
-        client ??
-        IOClient(
-          HttpClient()
-            ..connectionTimeout = const Duration(seconds: 8)
-            ..findProxy = (_) => 'DIRECT',
-        );
+    final transport = client ?? cloudClient(8);
     try {
       final loader = _Loader(transport, key.trim(), host);
       final result = await loader.load().timeout(const Duration(seconds: 25));

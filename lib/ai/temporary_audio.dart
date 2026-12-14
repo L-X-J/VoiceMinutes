@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'aac.dart' if (dart.library.js_interop) 'mp3_web.dart' show uploadCodec;
 import 'bailian.dart' show ProcessingFailure;
 
 const _badPolicy = ProcessingFailure('百炼临时上传凭证无效，请检查模型及北京地域配置');
@@ -84,7 +85,7 @@ final class _OssRequest extends http.BaseRequest with http.Abortable {
     start.write(
       '--$boundary\r\n'
       'Content-Disposition: form-data; name="file"; filename="$filename"\r\n'
-      'Content-Type: audio/$codec\r\n\r\n',
+      'Content-Type: audio/${codec == "mp3" ? "mpeg" : codec}\r\n\r\n',
     );
     _head = ascii.encode(start.toString());
     _tail = ascii.encode('\r\n--$boundary--\r\n');
@@ -170,7 +171,7 @@ void _checkUpload(int status, Uint8List body) {
   throw ProcessingFailure('$reason（$diagnostic），未提交转写任务');
 }
 
-/// Upload a mono PCM16LE stream, or pre-encoded ADTS [aac] chunks. [read] takes millisecond
+/// Upload a mono PCM16LE stream, or pre-encoded [aac] chunks (MP3 on Web). [read] takes millisecond
 /// positions in the original recording, exclusive end, without WAV headers.
 /// The caller owns the direct IOClient and closes it on workflow cancellation.
 Future<String> uploadTemporaryAudio({
@@ -196,7 +197,7 @@ Future<String> uploadTemporaryAudio({
   if (!RegExp(r'^[!-~]{1,512}$').hasMatch(key)) {
     throw const ProcessingFailure('请检查百炼 API Key');
   }
-  final codec = aac == null ? 'wav' : 'aac';
+  final codec = aac == null ? 'wav' : uploadCodec;
   final fileSize =
       aac?.fold<int>(0, (sum, part) => sum + part.length) ??
       44 + durationMs * _bytesPerMs;
@@ -272,7 +273,7 @@ Future<String> uploadTemporaryAudio({
     Stream<List<int>> audio() async* {
       check();
       if (aac != null) {
-        // ADTS blocks already include their frame headers. Preserve byte order
+        // Compressed blocks already include their frame headers. Preserve byte order
         // and report by actual encoded length, not a fixed bitrate estimate.
         var sent = 0;
         var lastPercent = -1;
