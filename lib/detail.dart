@@ -8,6 +8,8 @@ import 'minute_editor.dart';
 import 'models.dart';
 import 'revision.dart';
 import 'store.dart';
+import 'platforms/bridge.dart' as bridge;
+import 'ui/split_view.dart';
 
 String _stamp(int ms) => durationLabel(ms);
 
@@ -20,7 +22,7 @@ Color _teal(BuildContext context) =>
 /// after a seek, otherwise the scrubber briefly jumps to the previous time.
 class _Audio extends ChangeNotifier {
   _Audio(this.dir, this.end, this.onError);
-  static const _channel = MethodChannel('vm/audio');
+  static const _channel = bridge.audio;
   final String dir;
   final int end;
   final void Function(String) onError;
@@ -129,6 +131,7 @@ class _PlayerBar extends StatefulWidget {
 
 class _PlayerBarState extends State<_PlayerBar> {
   double? _drag;
+  static double _volume = 1;
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -146,144 +149,174 @@ class _PlayerBarState extends State<_PlayerBar> {
               fontFeatures: const [FontFeature.tabularFigures()],
               color: cs.onSurfaceVariant,
             );
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+            final timeline = Row(
+              children: [
+                Text(_stamp(ms), style: small),
+                Expanded(
+                  child: Stack(
+                    alignment: Alignment.center,
                     children: [
-                      Text(_stamp(ms), style: small),
-                      Expanded(
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Slider(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 14,
-                              ),
-                              value: ms.toDouble(),
-                              max: audio.end > 0 ? audio.end.toDouble() : 1.0,
-                              activeColor: _teal(context),
-                              inactiveColor: cs.outlineVariant,
-                              onChanged: (v) => setState(() => _drag = v),
-                              onChangeEnd: (v) {
-                                unawaited(audio.seek(v.round()));
-                                setState(() => _drag = null);
-                              },
+                      Slider(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
+                        value: ms.toDouble(),
+                        max: audio.end > 0 ? audio.end.toDouble() : 1.0,
+                        activeColor: _teal(context),
+                        inactiveColor: cs.outlineVariant,
+                        onChanged: (v) => setState(() => _drag = v),
+                        onChangeEnd: (v) {
+                          unawaited(audio.seek(v.round()));
+                          setState(() => _drag = null);
+                        },
+                      ),
+                      if (widget.marks.isNotEmpty && audio.end > 0)
+                        Positioned.fill(
+                          left: 14,
+                          right: 14,
+                          child: IgnorePointer(
+                            child: Stack(
+                              children: [
+                                for (final mark in widget.marks)
+                                  Align(
+                                    alignment: Alignment(
+                                      (mark / audio.end).clamp(0, 1) * 2 - 1,
+                                      0,
+                                    ),
+                                    child: Container(
+                                      width: 3,
+                                      height: 10,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xffe6a340),
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                            if (widget.marks.isNotEmpty && audio.end > 0)
-                              Positioned.fill(
-                                left: 14,
-                                right: 14,
-                                child: IgnorePointer(
-                                  child: Stack(
-                                    children: [
-                                      for (final mark in widget.marks)
-                                        Align(
-                                          alignment: Alignment(
-                                            (mark / audio.end).clamp(0, 1) * 2 -
-                                                1,
-                                            0,
-                                          ),
-                                          child: Container(
-                                            width: 3,
-                                            height: 10,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xffe6a340),
-                                              borderRadius:
-                                                  BorderRadius.circular(2),
-                                            ),
-                                          ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Text(_stamp(audio.end), style: small),
+              ],
+            );
+            final controls = Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                PopupMenuButton<double>(
+                  tooltip: '播放速度',
+                  initialValue: audio.speed,
+                  onSelected: audio.setSpeed,
+                  itemBuilder: (_) => [
+                    for (final speed in const [0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+                      PopupMenuItem(value: speed, child: Text('$speed 倍速')),
+                  ],
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    child: Center(
+                      child: Text(
+                        '${audio.speed}×',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '后退 10 秒',
+                  onPressed: () => audio.seek(ms - 10000),
+                  icon: const Icon(Icons.replay_10_rounded),
+                ),
+                IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: cs.onSurface,
+                    foregroundColor: cs.surface,
+                    minimumSize: const Size.square(50),
+                  ),
+                  tooltip: audio.playing ? '暂停' : '播放',
+                  onPressed: audio.toggle,
+                  icon: Icon(
+                    audio.playing
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    size: 30,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '快进 10 秒',
+                  onPressed: () => audio.seek(ms + 10000),
+                  icon: const Icon(Icons.forward_10_rounded),
+                ),
+                IconButton(
+                  tooltip: '轻触添加标记，长按查看',
+                  onLongPress: widget.onShowMarks,
+                  onPressed: widget.onMark,
+                  icon: Badge.count(
+                    count: widget.marks.length,
+                    isLabelVisible: widget.marks.isNotEmpty,
+                    backgroundColor: _teal(context),
+                    textColor: cs.surface,
+                    child: const Icon(Icons.bookmark_add_outlined),
+                  ),
+                ),
+              ],
+            );
+            return LayoutBuilder(
+              builder: (context, size) {
+                final wide = size.maxWidth >= 720;
+                return Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: wide ? 20 : 16,
+                    vertical: wide ? 12 : 6,
+                  ),
+                  child: wide
+                      ? SizedBox(
+                          height: 56,
+                          child: Row(
+                            children: [
+                              SizedBox(width: 290, child: controls),
+                              const SizedBox(width: 18),
+                              Expanded(child: timeline),
+                              if (bridge.isBrowser) ...[
+                                const SizedBox(width: 20),
+                                Icon(
+                                  _volume == 0
+                                      ? Icons.volume_off_rounded
+                                      : Icons.volume_up_rounded,
+                                  size: 20,
+                                ),
+                                SizedBox(
+                                  width: 108,
+                                  child: Slider(
+                                    value: _volume,
+                                    semanticFormatterCallback: (v) =>
+                                        '音量 ${(v * 100).round()}%',
+                                    onChanged: (v) {
+                                      setState(() => _volume = v);
+                                      unawaited(
+                                        bridge.audio.invokeMethod<void>(
+                                          'volume',
+                                          {'volume': v},
                                         ),
-                                    ],
+                                      );
+                                    },
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Text(_stamp(audio.end), style: small),
-                    ],
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      PopupMenuButton<double>(
-                        tooltip: '播放速度',
-                        initialValue: audio.speed,
-                        onSelected: audio.setSpeed,
-                        itemBuilder: (_) => [
-                          for (final speed in const [
-                            0.75,
-                            1.0,
-                            1.25,
-                            1.5,
-                            1.75,
-                            2.0,
-                          ])
-                            PopupMenuItem(
-                              value: speed,
-                              child: Text('$speed 倍速'),
-                            ),
-                        ],
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
+                              ],
+                            ],
                           ),
-                          child: Center(
-                            child: Text(
-                              '${audio.speed}×',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [timeline, controls],
                         ),
-                      ),
-                      IconButton(
-                        tooltip: '后退 10 秒',
-                        onPressed: () => audio.seek(ms - 10000),
-                        icon: const Icon(Icons.replay_10_rounded),
-                      ),
-                      IconButton.filled(
-                        style: IconButton.styleFrom(
-                          backgroundColor: cs.onSurface,
-                          foregroundColor: cs.surface,
-                          minimumSize: const Size.square(50),
-                        ),
-                        tooltip: audio.playing ? '暂停' : '播放',
-                        onPressed: audio.toggle,
-                        icon: Icon(
-                          audio.playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 30,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: '快进 10 秒',
-                        onPressed: () => audio.seek(ms + 10000),
-                        icon: const Icon(Icons.forward_10_rounded),
-                      ),
-                      IconButton(
-                        tooltip: '轻触添加标记，长按查看',
-                        onLongPress: widget.onShowMarks,
-                        onPressed: widget.onMark,
-                        icon: Badge.count(
-                          count: widget.marks.length,
-                          isLabelVisible: widget.marks.isNotEmpty,
-                          backgroundColor: _teal(context),
-                          textColor: cs.surface,
-                          child: const Icon(Icons.bookmark_add_outlined),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                );
+              },
             );
           },
         ),
@@ -293,7 +326,15 @@ class _PlayerBarState extends State<_PlayerBar> {
 }
 
 class DetailPage extends StatefulWidget {
-  const DetailPage(this.meeting, {super.key, this.processOnOpen = false});
+  const DetailPage(
+    this.meeting, {
+    super.key,
+    this.processOnOpen = false,
+    this.embedded = false,
+    this.onClose,
+  });
+  final bool embedded;
+  final VoidCallback? onClose;
   final bool processOnOpen;
   final Meeting meeting;
 
@@ -304,6 +345,52 @@ class DetailPage extends StatefulWidget {
 class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   Meeting get m => widget.meeting;
   late final _Audio audio;
+  final _transcriptKey = GlobalKey<_TranscriptState>();
+  final _tabs = GlobalKey();
+  bool _sideBySide = false;
+
+  void _listenAt(int ms) {
+    unawaited(audio.listenAt(ms));
+    if (_sideBySide) {
+      final target = _tabs.currentContext;
+      if (target != null) DefaultTabController.of(target).animateTo(0);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _transcriptKey.currentState?._refresh(locate: true),
+      );
+    }
+  }
+
+  bool _handleKey(KeyEvent event) {
+    if (!mounted ||
+        event is! KeyDownEvent ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
+      return false;
+    }
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorWidgetOfExactType<EditableText>() != null ||
+        focus?.findAncestorWidgetOfExactType<Slider>() != null) {
+      return false;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.space:
+        unawaited(audio.toggle());
+      case LogicalKeyboardKey.arrowLeft:
+        unawaited(audio.seek(audio.ms - 10000));
+      case LogicalKeyboardKey.arrowRight:
+        unawaited(audio.seek(audio.ms + 10000));
+      default:
+        return false;
+    }
+    return true;
+  }
+
   bool _savingAction = false;
   bool get _processing => m.status == 'processing';
   bool get _editable => m.status == 'ready';
@@ -327,6 +414,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     audio = _Audio(m.dir, m.ms, _notify);
+    HardwareKeyboard.instance.addHandler(_handleKey);
     WidgetsBinding.instance.addObserver(this);
     // A model change or a duration limit can still require consent. Show the
     // dialog above this page rather than behind the newly pushed route.
@@ -347,6 +435,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_handleKey);
     audio.dispose();
     super.dispose();
   }
@@ -512,6 +601,20 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     switch (action) {
       case 'rename':
         return _rename();
+      case 'notes':
+        final text = await _edit(
+          '会议笔记',
+          m.notes,
+          multi: true,
+          allowEmpty: true,
+          helper: '笔记仅用于本地记录，重新生成纪要时仍会保留。',
+        );
+        if (text == null || !mounted) return;
+        m.notes = text;
+        await _save();
+      case 'archive':
+        m.archived = !m.archived;
+        await _save();
       case 'marks':
         return _showMarks();
       case 'tags':
@@ -542,7 +645,12 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
           await audio.pause();
           try {
             await store.delete(m);
-            if (mounted) Navigator.pop(context);
+            if (!mounted) return;
+            if (widget.onClose case final close?) {
+              close();
+            } else {
+              Navigator.pop(context);
+            }
           } catch (_) {
             _notify('删除未成功，请稍后重试');
           }
@@ -666,145 +774,231 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) {
-        final cs = Theme.of(context).colorScheme;
-        final date = m.created.toLocal();
-        return DefaultTabController(
-          length: 3,
-          child: Scaffold(
-            appBar: AppBar(
-              titleSpacing: 0,
-              title: InkWell(
-                onTap: _rename,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      m.title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 17,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, size) {
+          final cs = Theme.of(context).colorScheme;
+          _sideBySide =
+              size.maxWidth >= (widget.embedded ? 736 : 850) &&
+              size.maxHeight >= 410;
+          final date = m.created.toLocal();
+          return DefaultTabController(
+            length: _sideBySide ? 2 : 3,
+            child: Scaffold(
+              appBar: AppBar(
+                automaticallyImplyLeading: !widget.embedded,
+                leading: widget.embedded || widget.onClose == null
+                    ? null
+                    : BackButton(onPressed: widget.onClose),
+                toolbarHeight: _sideBySide ? 76 : null,
+                titleSpacing: widget.embedded ? 22 : 0,
+                title: InkWell(
+                  onTap: _rename,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        m.title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: _sideBySide ? 23 : 17,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '${date.month}月${date.day}日 ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: cs.onSurfaceVariant,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '${date.month}月${date.day}日 ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          m.audioEncrypted
-                              ? Icons.lock_outline_rounded
-                              : Icons.lock_open_rounded,
-                          size: 12,
-                          color: m.audioEncrypted
-                              ? cs.primary
-                              : cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          m.audioEncrypted ? '已加密' : '未加密',
-                          style: TextStyle(
-                            fontSize: 12,
+                          const SizedBox(width: 6),
+                          Icon(
+                            m.audioEncrypted
+                                ? Icons.lock_outline_rounded
+                                : Icons.lock_open_rounded,
+                            size: 12,
                             color: m.audioEncrypted
                                 ? cs.primary
                                 : cs.onSurfaceVariant,
                           ),
+                          const SizedBox(width: 2),
+                          Text(
+                            m.audioEncrypted ? '已加密' : '未加密',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: m.audioEncrypted
+                                  ? cs.primary
+                                  : cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  if (_sideBySide)
+                    TextButton.icon(
+                      icon: const Icon(Icons.edit_note_rounded),
+                      label: const Text('笔记'),
+                      onPressed: () => _more('notes'),
+                    ),
+                  IconButton(
+                    tooltip: m.favorite ? '取消收藏' : '收藏',
+                    icon: Icon(
+                      m.favorite
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      color: m.favorite ? const Color(0xffe6a340) : null,
+                    ),
+                    onPressed: () {
+                      m.favorite = !m.favorite;
+                      _save();
+                    },
+                  ),
+                  IconButton(
+                    tooltip: '导出与分享',
+                    onPressed:
+                        !_processing &&
+                            (bridge.isBrowser ||
+                                m.segments.isNotEmpty ||
+                                m.minutes.isNotEmpty ||
+                                m.notes.isNotEmpty)
+                        ? () => showExportPreview(context, m)
+                        : null,
+                    icon: const Icon(Icons.ios_share_rounded, size: 21),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: '更多操作',
+                    onSelected: _more,
+                    itemBuilder: (ctx) => [
+                      const PopupMenuItem(value: 'rename', child: Text('重命名')),
+                      const PopupMenuItem(value: 'tags', child: Text('编辑标签')),
+                      const PopupMenuItem(value: 'notes', child: Text('会议笔记')),
+                      if (!_processing)
+                        PopupMenuItem(
+                          value: 'archive',
+                          child: Text(m.archived ? '移出存档' : '存档'),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                IconButton(
-                  tooltip: m.favorite ? '取消收藏' : '收藏',
-                  icon: Icon(
-                    m.favorite
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    color: m.favorite ? const Color(0xffe6a340) : null,
-                  ),
-                  onPressed: () {
-                    m.favorite = !m.favorite;
-                    _save();
-                  },
-                ),
-                IconButton(
-                  tooltip: '导出与分享',
-                  onPressed:
-                      !_processing &&
-                          (m.segments.isNotEmpty || m.minutes.isNotEmpty)
-                      ? () => showExportPreview(context, m)
-                      : null,
-                  icon: const Icon(Icons.ios_share_rounded, size: 21),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: '更多操作',
-                  onSelected: _more,
-                  itemBuilder: (ctx) => [
-                    const PopupMenuItem(value: 'rename', child: Text('重命名')),
-                    const PopupMenuItem(value: 'tags', child: Text('编辑标签')),
-                    PopupMenuItem(
-                      value: 'marks',
-                      child: Text('重点标记（${m.marks.length}）'),
-                    ),
-                    if (_editable && m.segments.isNotEmpty)
-                      const PopupMenuItem(
-                        value: 'regenerate',
-                        child: Text('重新生成纪要'),
-                      ),
-                    if (!_processing)
                       PopupMenuItem(
-                        value: 'delete',
-                        child: Text('删除会议', style: TextStyle(color: cs.error)),
+                        value: 'marks',
+                        child: Text('重点标记（${m.marks.length}）'),
                       ),
-                  ],
-                ),
-              ],
-              bottom: TabBar(
-                labelStyle: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-                indicatorColor: _teal(context),
-                labelColor: _teal(context),
-                unselectedLabelColor: cs.onSurfaceVariant,
-                dividerColor: cs.outlineVariant,
-                tabs: const [
-                  Tab(text: '纪要'),
-                  Tab(text: '逐字稿'),
-                  Tab(text: '发言人'),
-                ],
-              ),
-            ),
-            body: SafeArea(
-              bottom: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 780),
-                  child: TabBarView(
-                    children: [_minutes(), _Transcript(this), _participants()],
+                      if (_editable && m.segments.isNotEmpty)
+                        const PopupMenuItem(
+                          value: 'regenerate',
+                          child: Text('重新生成纪要'),
+                        ),
+                      if (!_processing)
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text(
+                            '删除会议',
+                            style: TextStyle(color: cs.error),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
+                ],
+                bottom: _sideBySide
+                    ? null
+                    : TabBar(
+                        labelStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        indicatorColor: _teal(context),
+                        labelColor: _teal(context),
+                        unselectedLabelColor: cs.onSurfaceVariant,
+                        dividerColor: cs.outlineVariant,
+                        tabs: const [
+                          Tab(text: '纪要'),
+                          Tab(text: '逐字稿'),
+                          Tab(text: '发言人'),
+                        ],
+                      ),
               ),
+              body: SafeArea(
+                bottom: false,
+                child: _sideBySide
+                    ? SplitView(
+                        label: '调整逐字稿和纪要宽度',
+                        minLeft: 318,
+                        minRight: 355,
+                        left: Column(
+                          children: [
+                            TabBar(
+                              key: _tabs,
+                              tabs: const [
+                                Tab(text: '会议逐字稿'),
+                                Tab(text: '发言人'),
+                              ],
+                            ),
+                            Expanded(
+                              child: TabBarView(
+                                children: [
+                                  _Transcript(this, key: _transcriptKey),
+                                  _participants(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        right: Column(
+                          children: [
+                            SizedBox(
+                              height: 48,
+                              child: Row(
+                                children: [
+                                  const SizedBox(width: 20),
+                                  Icon(
+                                    Icons.auto_awesome_outlined,
+                                    color: cs.primary,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Text(
+                                    'AI 会议纪要',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            Expanded(child: _minutes()),
+                          ],
+                        ),
+                      )
+                    : Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 780),
+                          child: TabBarView(
+                            children: [
+                              _minutes(),
+                              _Transcript(this),
+                              _participants(),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
+              bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+                  ? null
+                  : _PlayerBar(audio, m.marks, _mark, _showMarks),
             ),
-            bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-                ? null
-                : _PlayerBar(audio, m.marks, _mark, _showMarks),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -880,7 +1074,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.only(bottom: 10),
               child: Builder(
                 builder: (ctx) => OutlinedButton.icon(
-                  onPressed: () => DefaultTabController.of(ctx).animateTo(2),
+                  onPressed: () =>
+                      DefaultTabController.of(ctx)
+                          .animateTo(_sideBySide ? 1 : 2),
                   icon: const Icon(Icons.people_outline_rounded, size: 19),
                   label: const Text('核对发言人'),
                 ),
@@ -941,6 +1137,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     final summary = m.minutes['summary']?.toString() ?? '';
     final localNotes = m.status == 'local' && m.minutes.isNotEmpty;
     return ListView(
+      primary: false,
       padding: const EdgeInsets.all(16),
       children: [
         if (!_editable && !localNotes) _status(),
@@ -1043,6 +1240,33 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       ),
                   ],
                 ),
+              ],
+            ),
+          ),
+        if (m.notes.isNotEmpty)
+          _block(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '会议笔记',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '编辑笔记',
+                      onPressed: () => _more('notes'),
+                      icon: const Icon(Icons.edit_outlined, size: 19),
+                    ),
+                  ],
+                ),
+                SelectableText(m.notes, style: const TextStyle(height: 1.6)),
               ],
             ),
           ),
@@ -1175,7 +1399,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                             padding: const EdgeInsets.symmetric(horizontal: 6),
                             visualDensity: VisualDensity.compact,
                           ),
-                          onPressed: () => audio.listenAt(s.start),
+                          onPressed: () => _listenAt(s.start),
                           icon: const Icon(
                             Icons.play_circle_outline_rounded,
                             size: 16,
@@ -1278,6 +1502,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     }
     final cs = Theme.of(context).colorScheme;
     return ListView(
+      primary: false,
       padding: const EdgeInsets.all(16),
       children: [
         if (!_canEditTurns && !_editable) _status(),
@@ -1547,7 +1772,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
 }
 
 class _Transcript extends StatefulWidget {
-  const _Transcript(this.detail);
+  const _Transcript(this.detail, {super.key});
   final _DetailState detail;
 
   @override
@@ -1593,7 +1818,16 @@ class _TranscriptState extends State<_Transcript> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (!page._editable) page._status() else const Text('暂无可用文字'),
+          if (!page._editable && !page._sideBySide)
+            page._status()
+          else
+            const Padding(
+              padding: EdgeInsets.all(28),
+              child: Text(
+                '转写完成后，可在这里搜索发言、修改姓名并回听原音。',
+                textAlign: TextAlign.center,
+              ),
+            ),
         ],
       );
     }
@@ -1760,17 +1994,22 @@ class _TranscriptState extends State<_Transcript> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  s.overlap && page._hasLabel(s)
-                      ? '${page._from(s.speaker)} · 重叠'
-                      : page._from(s.speaker),
-                  style: TextStyle(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
+                child: InkWell(
+                  onTap: editable && page._hasLabel(s)
+                      ? () => page._renameSpeaker(s.speaker)
+                      : null,
+                  child: Text(
+                    s.overlap && page._hasLabel(s)
+                        ? '${page._from(s.speaker)} · 重叠'
+                        : page._from(s.speaker),
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (editable)
@@ -1801,7 +2040,15 @@ class _TranscriptState extends State<_Transcript> {
                 const SizedBox(height: 42),
             ],
           ),
-          Text(_text(s), style: const TextStyle(fontSize: 16, height: 1.58)),
+          if (bridge.isBrowser || page._sideBySide)
+            SelectionArea(
+              child: Text(
+                _text(s),
+                style: const TextStyle(fontSize: 16, height: 1.58),
+              ),
+            )
+          else
+            Text(_text(s), style: const TextStyle(fontSize: 16, height: 1.58)),
         ],
       ),
     );

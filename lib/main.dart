@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:io';
+
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -16,11 +17,17 @@ import 'models.dart';
 import 'recorder.dart';
 import 'settings.dart';
 import 'store.dart';
+import 'platforms/bridge.dart' hide audio;
+import 'ui/split_view.dart';
+
+part 'ui/workspace.dart';
+part 'ui/browser_routes.dart';
 
 final _state = ChangeNotifierProvider<Store>((ref) => store);
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
+    if (isBrowser) await BrowserContextMenu.disableContextMenu();
     await store.init();
     runApp(const ProviderScope(child: VoiceMinutes()));
   } catch (_) {
@@ -32,7 +39,10 @@ void main() async {
               child: Padding(
                 padding: const EdgeInsets.all(36),
                 child: Text(
-                  '无法打开本地资料库\n\n请先解锁设备，检查剩余空间后重新启动声笺。请勿卸载或清除数据，以免录音丢失。',
+                  isBrowser
+                      ? '无法打开本地资料库\n\n请检查浏览器是否允许站点存储、剩余空间和网络。如有其他声笺页面，请先关闭再重试。请勿清理站点数据，原有录音可能无法恢复。'
+                      : '无法打开本地资料库\n\n请先解锁设备，检查剩余空间后重新启动声笺。请勿卸载或清除数据，以免录音丢失。',
+                  style: TextStyle(fontFamily: isBrowser ? 'VM Sans' : null),
                 ),
               ),
             ),
@@ -62,7 +72,11 @@ ThemeData appTheme(Brightness b) {
             : const Color(0xff616764),
         outlineVariant: dark ? Colors.white12 : const Color(0xffe6e8e6),
       );
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+  final base = ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    fontFamily: isBrowser ? 'VM Sans' : null,
+  );
   final bg = dark ? const Color(0xff141615) : const Color(0xfff6f6f5);
   return base.copyWith(
     pageTransitionsTheme: appPageTransitions,
@@ -72,6 +86,7 @@ ThemeData appTheme(Brightness b) {
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
       titleTextStyle: TextStyle(
+        fontFamily: isBrowser ? 'VM Sans' : null,
         fontSize: 21,
         fontWeight: FontWeight.w700,
         color: scheme.onSurface,
@@ -112,21 +127,34 @@ ThemeData appTheme(Brightness b) {
 class VoiceMinutes extends ConsumerWidget {
   const VoiceMinutes({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => MaterialApp(
-    title: '声笺',
-    debugShowCheckedModeBanner: false,
-    themeMode: ref.watch(_state.select((s) => s.theme)),
-    theme: appTheme(Brightness.light),
-    darkTheme: appTheme(Brightness.dark),
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    supportedLocales: const [Locale('zh', 'CN')],
-    locale: const Locale('zh', 'CN'),
-    routes: {
-      '/key': (_) => const KeyPage(),
-      '/settings': (_) => const SettingsPage(),
-    },
-    home: const _EntryPage(),
-  );
+  Widget build(BuildContext context, WidgetRef ref) => isBrowser
+      ? MaterialApp.router(
+          title: '声笺 VoiceMinutes',
+          debugShowCheckedModeBanner: false,
+          themeMode: ref.watch(_state.select((s) => s.theme)),
+          theme: appTheme(Brightness.light),
+          darkTheme: appTheme(Brightness.dark),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('zh', 'CN')],
+          locale: const Locale('zh', 'CN'),
+          routerDelegate: _routes,
+          routeInformationParser: const _LocationParser(),
+        )
+      : MaterialApp(
+          title: '声笺',
+          debugShowCheckedModeBanner: false,
+          themeMode: ref.watch(_state.select((s) => s.theme)),
+          theme: appTheme(Brightness.light),
+          darkTheme: appTheme(Brightness.dark),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('zh', 'CN')],
+          locale: const Locale('zh', 'CN'),
+          routes: {
+            '/key': (_) => const KeyPage(),
+            '/settings': (_) => const SettingsPage(),
+          },
+          home: const _EntryPage(),
+        );
 }
 
 class _EntryPage extends StatefulWidget {
@@ -162,6 +190,13 @@ class LibraryPage extends StatefulWidget {
 }
 
 class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
+  void _update(VoidCallback callback) => setState(callback);
+  final _searchFocus = FocusNode();
+  StreamSubscription<void>? _drops;
+  String? _selected;
+  bool _collapsed = false;
+  bool _desktop(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= 750;
   bool library = false, sharedBusy = false, recorderOpen = false;
   final query = TextEditingController();
   String filter = '全部';
@@ -172,6 +207,22 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (isBrowser) {
+      _routes.addListener(_onRoute);
+      _onRoute();
+      _drops = fileDrops.listen((_) {
+        if (!mounted) return;
+        if (ModalRoute.of(context)?.isCurrent != true ||
+            store.running ||
+            store.busy ||
+            store.recording != null) {
+          unawaited(audio.invokeMethod<void>('discardShare'));
+          toast(context, '请先回到会议库并结束当前任务，再拖入文件');
+        } else {
+          unawaited(incoming());
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (mounted) {
         if (store.recording != null) {
@@ -186,7 +237,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
             return;
           }
           await incoming();
-          if (Platform.isAndroid &&
+          if (isAndroid &&
               mounted &&
               store.autoUpdateCheck &&
               ModalRoute.of(context)?.isCurrent == true) {
@@ -219,6 +270,9 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    if (isBrowser) _routes.removeListener(_onRoute);
+    _drops?.cancel();
+    _searchFocus.dispose();
     query.dispose();
     super.dispose();
   }
@@ -254,7 +308,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Future<void> incoming() async {
-    if ((!Platform.isAndroid && !Platform.isIOS) ||
+    if (!supportsAudio ||
         reviewing ||
         sharedBusy ||
         store.running ||
@@ -285,6 +339,18 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
+  void _onRoute() {
+    if (mounted) setState(() => _selected = _routes.selected);
+  }
+
+  void _select(String? id) {
+    if (isBrowser) {
+      _routes.select(id);
+    } else {
+      setState(() => _selected = id);
+    }
+  }
+
   void open(Meeting m, {bool fresh = false}) {
     if (m.status == 'recording') {
       record();
@@ -300,6 +366,11 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
         !store.running &&
         !m.quiet &&
         !m.archived;
+    if (isBrowser || _desktop(context)) {
+      _select(m.id);
+      if (automatic) unawaited(store.process(context, m, automatic: true));
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -310,7 +381,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
 
   Future<void> pick({bool shared = false, bool? encrypted}) async {
     if (reviewing) return;
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (!supportsAudio) {
       toast(context, '请在 Android 或 iOS 设备上导入');
       return;
     }
@@ -334,7 +405,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Future<void> record() async {
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (!supportsAudio) {
       toast(context, '请在 Android 或 iOS 设备上录音');
       return;
     }
@@ -347,8 +418,10 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
           if (!await confirm(
             context,
             '开始前请告知参会人',
-            '请确认已获同意。${encrypted ? '录音会加密保存在本机。' : '录音将以明文保存在本机应用私有目录。'}'
-                '锁屏或切换应用后仍会继续录音。${Platform.isIOS ? '来电可能中断录音，请返回应用继续。' : '允许通知可在锁屏时控制录音。'}',
+            isBrowser
+                ? '请确认已取得录音授权。录音将保存在本浏览器。保持页面打开并避免锁屏或休眠，否则录音可能中断。'
+                : '请确认已获同意。${encrypted ? '录音会加密保存在本机。' : '录音将以明文保存在本机应用私有目录。'}'
+                      '锁屏或切换应用后仍会继续录音。${isIOS ? '来电可能中断录音，请返回应用继续。' : '允许通知可在锁屏时控制录音。'}',
             '已获同意，开始录音',
           )) {
             return;
@@ -373,11 +446,17 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
-  List<Meeting> visible() {
+  List<Meeting> visible({bool all = false}) {
     final q = query.text.toLowerCase().trim();
     return store.meetings.where((m) {
       if (m.status == 'recording') return false;
-      if (!library) return !m.archived;
+      if (!library && !all) return !m.archived;
+      if (filter == '待办事项' &&
+          !(m.minutes['actions'] as List? ?? []).whereType<Map>().any(
+            (item) => item['done'] != true,
+          )) {
+        return false;
+      }
       if (filter == '收藏' && !m.favorite ||
           filter == '已有纪要' && m.minutes.isEmpty ||
           filter == '待处理' && (m.minutes.isNotEmpty || m.archived) ||
@@ -388,6 +467,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
       return q.isEmpty ||
           [
             m.title,
+            m.notes,
             ...m.tags,
             ...m.names.values,
             m.minutes.toString(),
@@ -411,6 +491,22 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     listenable: store,
     builder: (context, _) {
       final scheme = Theme.of(context).colorScheme;
+      final current = store.meetings
+          .where(
+            (m) =>
+                m.id == _selected &&
+                m.status != 'recording' &&
+                !m.pendingReview,
+          )
+          .firstOrNull;
+      if (_desktop(context)) return _workspace(context, current);
+      if (isBrowser && current != null) {
+        return DetailPage(
+          current,
+          key: ValueKey(current.id),
+          onClose: () => _select(null),
+        );
+      }
       final data = visible();
       final n = library ? data.length : data.length.clamp(0, 5);
       return PopScope(
@@ -478,8 +574,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                                   ),
                                 IconButton(
                                   tooltip: '设置',
-                                  onPressed: () =>
-                                      Navigator.pushNamed(context, '/settings'),
+                                  onPressed: () => _settings(),
                                   icon: const Icon(Icons.tune_rounded),
                                 ),
                               ],
@@ -545,6 +640,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                             ] else ...[
                               TextField(
                                 controller: query,
+                                focusNode: _searchFocus,
                                 onChanged: (_) => setState(() {}),
                                 decoration: InputDecoration(
                                   hintText: '搜索标题、发言、标签或参会人',
@@ -925,7 +1021,9 @@ class ImportPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final value = progress.fraction;
-    final status = progress.background
+    final status = isBrowser
+        ? '请保持页面打开，关闭或刷新会中断导入。'
+        : progress.background
         ? '可切换到其他应用，通知栏可查看进度。请勿强制停止声笺。'
         : '后台服务尚未启用，请保持应用在前台。';
     return Semantics(
