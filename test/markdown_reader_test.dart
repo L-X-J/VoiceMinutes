@@ -46,8 +46,8 @@ void main() {
         });
   });
 
-  Future<void> openMeeting(WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(home: DetailPage(m)));
+  Future<void> openMeeting(WidgetTester tester, {ThemeData? theme}) async {
+    await tester.pumpWidget(MaterialApp(theme: theme, home: DetailPage(m)));
     // Disposing the previous test's player may send stopPlayer when a
     // previous assertion failed. Only record effects of this interaction.
     calls.clear();
@@ -187,7 +187,13 @@ print("code");
       tester.view.physicalSize = const Size(1280, 720);
       addTearDown(tester.view.reset);
       final original = jsonEncode(m);
-      await openMeeting(tester);
+      await openMeeting(tester, theme: ThemeData(fontFamily: 'VM Sans'));
+      for (final mode in MinuteMode.values) {
+        final button = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, mode.label),
+        );
+        expect(button.style?.textStyle?.resolve({})?.fontFamily, 'VM Sans');
+      }
       expect(find.text('验收结果'), findsOneWidget);
       await tap(tester, find.text('自由 Markdown'));
       expect(find.text('周一验收'), findsOneWidget);
@@ -195,6 +201,13 @@ print("code");
       expect(find.text('会议摘要'), findsNothing);
       await tap(tester, find.text('源码'));
       expect(find.text(document), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(find.text(document))
+            .style
+            .fontFamilyFallback,
+        contains('VM Sans'),
+      );
       await tap(tester, find.text('预览'));
       await tap(tester, find.byTooltip('展开阅读'));
       expect(find.byType(SafeMarkdown), findsNWidgets(2));
@@ -304,8 +317,17 @@ print("code");
         },
       );
       await openMeeting(tester);
-      await tap(tester, find.byTooltip('Markdown 操作'));
-      await tap(tester, find.text(label));
+      // The toolbar is already visible. ensureVisible would also scroll the
+      // surrounding horizontal TabBarView and dispose the menu's owning tab.
+      await tester.tap(find.byTooltip('Markdown 操作'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SafeMarkdown), findsOneWidget);
+      final item = find.widgetWithText(PopupMenuItem<String>, label);
+      expect(item.hitTestable(), findsOneWidget);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(item, findsNothing);
+      expect(find.text('已$label'), findsOneWidget);
       if (plain) {
         expect(copied.single, contains('保留原文。'));
         expect(copied.single, isNot(contains('**')));

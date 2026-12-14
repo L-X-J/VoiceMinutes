@@ -3,6 +3,7 @@ import os
 from playwright.sync_api import sync_playwright
 from web_storage_test import run_app
 from web_app_test import exercise
+from web_markdown_test import exercise as exercise_markdown
 
 
 def main():
@@ -15,6 +16,8 @@ def main():
         page = browser.new_page(viewport={"width": 1440, "height": 960}, locale="zh-CN", service_workers="block",
                                 permissions=["microphone"])
         exercise(page, origin, None)
+        doc = browser.new_page(viewport={"width": 1440, "height": 900}, locale="zh-CN", service_workers="block")
+        exercise_markdown(doc, origin, None)
         browser.close()
 
 
