@@ -1,4 +1,4 @@
-# 声笺 1.1.0 候选版 · 浏览器截图
+# 声笺 1.1.0 · 浏览器截图
 
 使用本地 Flutter JavaScript release 构建、Chrome 和应用内的合成会议示例。下方窄屏来自改变浏览器窗口尺寸。可用 [web_app_test.py](../../tool/web_app_test.py) 的 `--screenshots` 参数复现。
 

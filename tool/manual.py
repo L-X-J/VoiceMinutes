@@ -21,6 +21,9 @@ def article(name):
     source=source.replace('(models-prices.md)', '('+pricing_href+')')
     source=source.replace('(models.md)', '(#models)')
     source=source.replace('(privacy.md)','(#privacy)').replace('src="key-guide.svg"', 'src="'+asset('docs/key-guide.svg')+'"')
+    source=source.replace('(models.md#', '(#').replace('(models-prices.md#', '(#')
+    for link in ('web-files.md','data-migration.md','web-ai.md'):
+        source=source.replace(']('+link+')', ']('+docs_url+link+')')
     return subprocess.check_output(['pandoc','-f','gfm','-t','html5','--wrap=none'],input=source.encode()).decode()
 
 pricing='<article id="pricing">'+article('models-prices.md')+'</article>' if has_pricing else ''
@@ -40,9 +43,10 @@ gallery = ''.join(
 page="""<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>声笺 · 使用指南</title>
 <style>
 *{box-sizing:border-box}body{background:#f6f6f5;color:#192824;font:16px/1.8 system-ui,sans-serif;max-width:994px;margin:0 auto;padding:3vw}header{display:flex;align-items:center;gap:12px;padding:12px 0;font-size:18px}header img{width:44px}header small{margin-left:auto}a,h2{color:#00675d}nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:18px}main{padding:3vw;background:white;border:1px solid #e4e7e6;border-radius:24px}section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}figure{margin:0;text-align:center;color:#405d55;font-size:14px}figure img{border-radius:16px;border:1px solid #dde5e3}img{max-width:100%;height:auto}td,th{border-bottom:1px solid #dde5e3;padding:10px;text-align:left;vertical-align:top}th{color:#00675d}table{border-collapse:collapse;width:100%}h2{margin-top:2em;font-size:20px}h1{font-size:26px}#privacy{margin-top:40px}body,td{overflow-wrap:anywhere}@media(max-width:610px){body{font-size:15px}section{grid-template-columns:repeat(2,minmax(0,1fr))}header small{font-size:12px}td,th{padding:6px}main{padding:4vw}}@media print{#privacy{break-before:page}figure,tr{break-inside:avoid}}
-</style><header><img src="__icon__"><b>声笺</b> VoiceMinutes <small>Android · __version__</small></header>
+</style><header><img src="__icon__"><b>声笺</b> VoiceMinutes <small>Web · Android · iOS · __version__</small></header>
 <main>
 <nav><a href="#guide">跳到使用步骤</a><a href="#models">转写与发言人</a><a href="#privacy">隐私与数据</a></nav>
-<p><small>下图使用虚构会议和模拟修订回复。首次打开时会议库为空。完整设置页和长列表可在手机上滚动查看。</small></p>
+<p><small>下图使用虚构会议和模拟修订回复。移动端首次打开时会议库为空，网页版提供合成示例。完整设置页和长列表可在手机上滚动查看。</small></p>
+<figure><img alt="声笺网页版" src="__desktop__"></figure>
 <section>"""+gallery+"""</section><article id="guide">"""+article('guide.md')+'</article>'+'<article id="models">'+article('models.md')+'</article>'+pricing+'<article id="privacy">'+article('privacy.md')+'</article></main></html>'
-Path(sys.argv[1]).write_text(page.replace("__version__", html.escape(version)).replace("__icon__", asset("assets/branding/icon-rounded.png")))
+Path(sys.argv[1]).write_text(page.replace("__version__", html.escape(version)).replace("__desktop__", asset("docs/screens/1.1/desktop.png")).replace("__icon__", asset("assets/branding/icon-rounded.png")))

@@ -5,7 +5,7 @@
 
 录下讨论，回听证据，把决议和待办整理到一起。
 
-**[网页版使用与部署](docs/web-deployment.md)** · [iOS 构建与验收](docs/ios.md) · **[下载 Android 最新版](https://github.com/L-X-J/VoiceMinutes/releases/latest)** · [安装与使用](docs/guide.md) · [配置百炼](docs/key-guide.svg) · [模型与费用](docs/models-prices.md)
+**[打开网页版](https://voiceminutes.icxl.net)** · [Web 部署](docs/web-deployment.md) · [iOS 构建与验收](docs/ios.md) · **[下载 Android 最新版](https://github.com/L-X-J/VoiceMinutes/releases/latest)** · [安装与使用](docs/guide.md) · [配置百炼](docs/key-guide.svg) · [模型与费用](docs/models-prices.md)
 
 [录音到纪要的流程图与时序图](docs/recording-flow.md) · [旧版流程图（1.0.2）](https://github.com/L-X-J/VoiceMinutes/blob/f7522a9fe87d6a1961f72e8c052512128236822f/docs/recording-flow.md) · [隐私说明](docs/privacy.md) · [云端转写与发言人](docs/models.md) · [版本记录](CHANGELOG.md) · [验证记录](docs/verification.md)
 </div>
@@ -16,9 +16,9 @@
 
 [更多界面预览](docs/screens/README.md)使用虚构数据渲染。移动端首次安装后会议库为空。
 
-## 1.1.0 候选版 · 在电脑和手机上使用声笺
+## 1.1.0 · 在电脑和手机上使用声笺
 
-Android、iOS 和 Web 从同一份 Flutter 工程启动。正式下载链接仍指向已发布版本，下面的功能与命令适用于本分支。线上替代和原签名升级验收见[迁移进度](docs/migration-progress.md)。
+Android、iOS 和 Web 从同一份 Flutter 工程启动。网页版现已上线，手机可直接安装 Android 签名包，iOS 提供可编译工程。各平台验收情况见[迁移进度](docs/migration-progress.md)。
 
 ![声笺桌面版的会议库、逐字稿、纪要及证据回听](docs/screens/1.1/desktop.png)
 
@@ -72,7 +72,7 @@ npm run preview:pages
 
 从 [GitHub Release](https://github.com/L-X-J/VoiceMinutes/releases/latest) 下载签名 APK。较新的手机优先选 ARM64，其他设备或不确定时选通用版。升级前建议创建加密备份，保留旧版直接覆盖安装。
 
-**[1.0.6（构建号 8）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.6)** 沿用之前的 Android 签名。
+**[1.1.0（构建号 9）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.0)** 沿用之前的 Android 签名。
 
 [1.0.3（构建号 5）](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.3) 改进了常见 48 kHz 双声道 AAC-LC 录音的导入，减少了压缩时在 Flutter 和 Android 之间复制的音频数据。长逐字稿分批处理，每批最多 3,600 字符、72 句，再按时间顺序核对原文并汇总。详见[上传和纪要处理说明](docs/models.md)。
 

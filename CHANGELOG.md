@@ -1,12 +1,12 @@
 # 版本记录
 
-## 1.1.0+9 · 候选版，尚未发布
+## [1.1.0+9](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.0)
 
 - Android、iOS、Web 共用 Flutter 界面、会议模型、转写及纪要工作流。宽屏支持调整栏宽、折叠、快捷键和浏览器导航。
 - 在网页录音、导入音频、核对发言人、点击证据回听。纪要可保留并恢复最近十个历史版本。
 - 网页按同源迁移原会议和音频，保留旧库。新增加密分块、VMB1 备份与恢复。浏览器密钥仅在当前页面有效。
-- Pages 改用 Flutter 构建，代理只转发限定的百炼与临时文件请求。自定义文字服务须支持 HTTPS 和 CORS。
-- 移动端保留包标识、原生音频通道、数据格式和签名要求。发布条件见[迁移记录](docs/migration-progress.md)。
+- 移除独立 React 工程，Pages 改用 Flutter 构建，代理只转发限定的百炼与临时文件请求。自定义文字服务须支持 HTTPS 和 CORS。
+- 移动端保留包标识、原生音频通道、数据格式和签名要求。迁移和验收情况见[迁移记录](docs/migration-progress.md)。
 
 ## [1.0.6+8](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.0.6)
 

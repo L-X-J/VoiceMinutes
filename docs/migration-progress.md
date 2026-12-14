@@ -20,12 +20,12 @@
 - [x] 复用 Flutter 文件转写及纪要流程，兼容旧 Web 任务和时间单位，覆盖百炼、DeepSeek、自定义服务、推理强度、估价、编辑和证据回听。
 - [x] 迁移原网页的示例、搜索、收藏、归档、笔记、任务、说话人筛选、快捷键、可调阅读区、原件及 Markdown/TXT/SRT 导出，保留移动导出预览与分享。
 - [x] 验证同源旧库、配额故障注入、刷新、备份、浏览器交互、30 秒至 120 分钟样本、JS/Wasm 与本地 Pages。
-- [ ] 生产 Pages 及自定义域名验证、移动真机及原签名升级验收。
-- [ ] 替代验收后移除旧客户端，核验正式签名和发布产物，再发布正式版。
+- [x] [生产部署和域名验证](https://github.com/L-X-J/VoiceMinutes/actions/runs/49208686259)。通过后移除旧客户端，保留历史及数据迁移入口。
+- [ ] 实体设备上的历史会议、录音中断、长时间锁屏、系统分享与跨端数据恢复仍需实测。
 
 ## 进度快照 · 2026-12-14
 
-当前为 1.1.0+9 候选版。[草稿 PR #1](https://github.com/L-X-J/VoiceMinutes/pull/1) 的分支是 `refactor/flutter-unified-1.1`。基线审计先于实现提交，见 995fcd0。正式版仍为 1.0.6。未向生产域名推送或发布新 Release。
+1.1.0+9 的[统一工程 PR #1](https://github.com/L-X-J/VoiceMinutes/pull/1) 合入 main，合并提交为 089e8b9。修改前的审计记录见 995fcd0。
 
 | 阶段 | 已提交的工作 | 入口 |
 |---|---|---|
@@ -33,16 +33,15 @@
 | 5 响应式界面 | 按可用宽度重组会议库、逐字稿、纪要及播放器，保留手机导航，增加纪要历史版本 | [截图](screens/README.md)、[操作指南](guide.md) |
 | 6 迁移 | 同源复制和逐字节校验旧音频，原库保留，会议与迁移标记原子提交。Web Locks 阻止第二个页面干扰进行中的任务 | [迁移](data-migration.md)、[备份](web-files.md) |
 | 7 浏览器 | Chrome、Edge 均完成 JS 与 Wasm 交互、音频、模拟模型与迁移验证。选择 JS 作为生产包 | [验收记录](verification.md)、[长音频实测](audio-benchmarks.md) |
-| 8 部署 | 构建目录改为 build/web，根目录 functions 提供受限转发。Wrangler 本地验证通过。[再次预检](https://github.com/L-X-J/VoiceMinutes/actions/runs/49207786474)已能查询 Pages，项目尚未创建。读取同名 DNS 记录时返回 HTTP 403、代码 10000 | [部署指南](web-deployment.md) |
-| 9–11 验收、移除与发布 | 生产环境尚未核验。原 webapp/ 只作替代比对和回退参考，新版的运行、测试和发布均不依赖此目录 | [签名说明](android-distribution.md)、[iOS](ios.md) |
+| 8 部署 | 区域 DNS 授权后[预检通过](https://github.com/L-X-J/VoiceMinutes/actions/runs/49208231371)。[首次部署](https://github.com/L-X-J/VoiceMinutes/actions/runs/49208686259)完成项目创建、域名绑定和代理 CNAME 校验。默认域名和自定义域名均核对了版本、提交、20 项资源、路由回退和 API 拒绝响应 | [部署指南](web-deployment.md) |
+| 9–11 验收、移除与发布 | 完成旧版功能比对，删除独立 webapp/、旧构建及代理代码。保留 Flutter 桥接、许可、示例与根目录 functions。正式包由独立签名工作流生成 | [签名说明](android-distribution.md)、[iOS](ios.md)、[1.1.0 发行页](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.0) |
 
 ### 最终代码核验
 
-提交 9a206e2 的应用已用不含 webapp/ 的源码副本独立构建，182 项 Flutter 测试及 Chrome 回归通过。Node 12 项通过。Android 调试构建、原生测试、模拟器启动通过。iOS 模拟器在禁用签名时出现钥匙串 -34018，恢复 Xcode 模拟器本地签名后首次启动和重启均通过。详见[验证记录](verification.md)与[截图](screens/README.md)。两小时测试使用合成音频与模拟服务，未发送真实会议或调用计费接口。
+提交 9a206e2 的应用已用不含 webapp/ 的源码副本独立构建，182 项 Flutter 测试及 Chrome 回归通过。新增备份及纪要回归后，184 项 Flutter 和 14 项 Node 测试通过。Chrome 与 Edge 在生产站通过合成旧库及界面回归，随后由 e03508f 移除旧工程。Android 调试构建、原生测试、模拟器启动通过。iOS 模拟器在禁用签名时出现钥匙串 -34018，恢复 Xcode 模拟器本地签名后首次启动和重启均通过。详见[验证记录](verification.md)与[截图](screens/README.md)。两小时测试使用合成音频与模拟服务，未发送真实会议或调用计费接口。
 
-## 接续顺序
+## 发布与回滚
 
-1. 从本分支读取最新提交和检查结果。查询 Pages 已通过，首次建站还需确认仓库令牌可以读取并编辑 icxl.net 的 DNS 记录。先在 Actions 勾选 check_access 只读重查。不要把令牌或签名文件写入 Git、工单或日志。
-2. 按部署指南执行受控部署。检查默认域名和自定义域名的提交、版本、首页、关键资源哈希、路由回退与 API 拒绝响应。在生产同源的测试配置文件中验证迁移和旧用户数据边界。付费模型须另获授权才可实测。
-3. 确认新版替代旧客户端后，单独提交删除 webapp/ 以及仅供旧工程使用的脚本与文档，保留根目录 functions、平台资源、许可与所有历史。回滚部署时保留两套浏览器数据库。
-4. 使用原签名证书构建通用与 ARM64 APK。使用 main 自带的 [android-release 工作流](../.github/workflows/android-release.yml)，该工作流曾[成功构建 1.0.6](https://github.com/L-X-J/VoiceMinutes/actions/runs/49203471873)。1.1.0 仍需单独构建和核验。核对 SHA256SUMS、包标识、签名、旧版覆盖安装及真机数据后，按同一提交发布 1.1.0 和产物，再查 Release 触发的生产站验证。
+从同一 main 提交生成签名包和 Web 构建。核对 APK 证书、校验和及覆盖安装测试后发布对应标签。Release 再次触发 [Pages 验证](https://github.com/L-X-J/VoiceMinutes/actions/workflows/cloudflare-pages.yml)。日常更新无需 DNS 编辑权限。线上版本见 [version.json](https://voiceminutes.icxl.net/version.json)。
+
+需要回滚 Web 时从 Pages 选择已验证的部署。旧工程可从 089e8b9 的 webapp/ 检出。保留新旧数据库和加密备份，旧客户端看不到新版新增或更改的内容。禁止卸载手机应用来解决迁移问题。

@@ -1,18 +1,18 @@
-# 1.1.0+9 候选版验收记录 · 2026-12-14
+# 1.1.0+9 验收记录 · 2026-12-14
 
-基线为 1.0.6+8 的 6afd955。下面仅列本次实际检查。旧版签名信息保留在后面的历史记录中，不能用于证明当前候选版已签名。
+基线为 1.0.6+8 的 6afd955。下面仅列本次实际检查。旧版签名信息保留在后面的历史记录中，不能用于证明当前版本已签名。
 
 ## 自动化验证
 
 | 项目 | 结果与边界 |
 |---|---|
-| Flutter 3.50.3 / Dart 3.14.3 | `flutter analyze --no-pub` 无问题，`flutter test --no-pub` 182 项通过，含 Widget、ADK、原文证据、分批、停止与恢复、发言人核对、导出、旧数据映射、修订回滚 |
-| Node 24 | `npm test` 12 项通过，覆盖加密备份、恢复失败回滚、Pages 配置、限定代理、空请求流和拒绝转发。工作流通过 actionlint |
+| Flutter 3.50.3 / Dart 3.14.3 | `flutter analyze --no-pub` 无问题，`flutter test --no-pub` 184 项通过，含 Widget、ADK、原文证据、分批、停止与恢复、发言人核对、导出、旧数据映射、修订回滚 |
+| Node 24 | `npm test` 14 项通过，覆盖加密备份、恢复失败回滚、Pages 配置、限定代理、空请求流和拒绝转发。工作流通过 actionlint |
 | JavaScript release | 生产方案使用本地 CanvasKit、Noto Sans SC、音频 Worker。构建目录约 57 MiB。普通静态服务器不含 API |
 | Wasm release | 构建目录约 61 MiB，含 JS 回退。两款浏览器均已运行 Wasm 交互与单独 Dart Wasm 探针。未测试跨源隔离和多线程部署 |
-| Android | [ARM64 调试构建及原生测试](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200591467)通过。含 JVM 及 C++ ASan、UBSan。未生成原证书正式包 |
+| Android | [ARM64 调试构建及原生测试](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200591467)通过。含 JVM 及 C++ ASan、UBSan。发行包签名与更新验证见[独立工作流](https://github.com/L-X-J/VoiceMinutes/actions/workflows/android-release.yml) |
 | iOS | [模拟器编译、应用标识和原生测试](https://github.com/L-X-J/VoiceMinutes/actions/runs/49195131387)通过，6 项 XCTest 无失败。启动核验单列如下 |
-| Pages | [分支构建与本地验证](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200591476)通过，未执行生产发布。使用 Wrangler 校验版本、提交、首页、资源 SHA-256、SPA 路由、无凭据请求拒绝与缓存策略 |
+| Pages | [分支构建与本地验证](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200591476)通过。使用 Wrangler 校验版本、提交、首页、资源 SHA-256、SPA 路由、无凭据请求拒绝与缓存策略 |
 
 ### 脱离旧客户端检查
 
@@ -33,10 +33,13 @@
 - [Android 模拟器](https://github.com/L-X-J/VoiceMinutes/actions/runs/49196310959)安装 x86_64 调试包并启动，确认焦点归属后重新截图，看到首次引导。第一轮被系统启动器的无响应提示遮挡，未采用该截图。
 - [iOS 首次启动](https://github.com/L-X-J/VoiceMinutes/actions/runs/49196899149)独立于 XCTest 运行，发现无法打开资料库。诊断结果为 Keychain -34018。此前使用 --no-codesign 禁用了模拟器安装包的签名。改用 Xcode 本地签名并保留原权限组后，[首次写入和再次启动](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200584783)均通过，截图显示正常引导页。启动检查要求两次均完成 Store.init，并检查 v1.db 存在。调试标记只在模拟器验收构建启用。
 
-## 发布前仍需验证
+## 生产站与验证边界
 
-- [Cloudflare 只读预检](https://github.com/L-X-J/VoiceMinutes/actions/runs/49201673349)访问 Pages 返回 403 (10000)。本轮未创建或更新生产资源，未验证默认域名、自定义域名、TLS、线上版本及真实转发。Web 发布条件见[部署指南](web-deployment.md)。
-- 无原签名私钥可用。未验证原签名 APK 覆盖安装、实体设备麦克风与锁屏、移动系统分享、iOS 签名、Android 与 iOS 跨端实际数据升级、真实会议转写或计费。Safari、Firefox 及手机浏览器未实测。Web 存储与音频兼容性依赖浏览器和设备资源。
+- Chrome 159 和 Edge 159 均通过 [生产页面回归](../tool/web_deployed_test.py)。从 089e8b9 的生产站加载静态资源，在独立配置文件迁移两场合成会议，校验断点、刷新、互斥与接管。另用空白配置文件验证三栏、平板和窄屏、证据回放、发言人、摘要、下载、临时密钥、模型切换、模拟对话、虚拟录音和文件选择。首次域名激活时短暂出现 522，随后通过。测试工具在单独打开 JS 时显式使用 UTF-8 模块，避免无 charset 的文档影响中文报错断言。
+- 合并后新增两项 Dart 测试，验证恢复历史纪要后的发言人修改不会污染快照，及恢复备份时元数据写入失败可以重新执行。Chrome 和 Edge 本地音频回归还验证了写入期间删除会议能等待解码中止，清除分块。
+
+- 区域权限补齐后，[只读预检](https://github.com/L-X-J/VoiceMinutes/actions/runs/49208231371)及[首次部署](https://github.com/L-X-J/VoiceMinutes/actions/runs/49208686259)通过。两处 HTTPS 域名均验证版本、提交、20 项资源哈希、深层链接和 /api/relay 无凭据请求的 403 及 no-store 响应。未使用付费服务核验线上转发。
+- 未验证实体设备麦克风与锁屏、移动系统分享、iOS 发行签名、Android 与 iOS 实体设备的历史会议升级、真实会议转写或计费。Safari、Firefox 及手机浏览器未实测。Web 存储与音频兼容性依赖浏览器和设备资源。
 
 ---
 
