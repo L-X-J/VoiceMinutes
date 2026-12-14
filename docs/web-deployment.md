@@ -22,6 +22,17 @@ npm run preview:pages
 - Web 入口使用根路径。Pages 对没有根 `404.html` 的站点默认启用单页路由回退，禁止把 API 重写成首页。`web/_routes.json` 只让 `/api/*` 经过 Functions。静态文件允许浏览器缓存，但每次使用前须重新验证，避免固定文件名跨版混用。不要配置覆盖源站缓存策略的强缓存规则。切换版本前请保存会议并结束录音，再刷新页面。
 - Cloudflare 的文件和请求上限随产品及账户套餐而异。构建脚本在发布前检查单个静态文件最大 25 MiB 和条目数。提交的静态内容不能包含私人录音、密钥、配置备份或调试日志。
 
+### 使用下载的源码包
+
+带提交标记的构建和部署命令需要 Git 检出。若使用不含 .git 的 Flutter 源码 ZIP，可在解压后的工程根目录运行以下本地命令。可直接将已构建的静态 ZIP 解压到空的 build/web 后跳过 Flutter 构建。通过 Wrangler 启动才能访问同源 Functions。生产发布请从已核验提交检出，避免部署缺少提交身份的临时文件。
+
+```sh
+flutter pub get --enforce-lockfile
+flutter build web --release --csp --no-web-resources-cdn --no-web-content-hash
+npm ci --ignore-scripts
+npm run preview:pages
+```
+
 ## 浏览器回归
 
 CI 另在 Chrome 中运行 IndexedDB 迁移、文件下载及备份恢复、音频桥接和模拟 HTTP 的 AI 测试。手工复现可用 Python 3.12 在虚拟环境中执行以下命令。测试使用合成音频和虚拟麦克风。如需运行至两小时的合成导入测试，给音频脚本追加 `--long`。
