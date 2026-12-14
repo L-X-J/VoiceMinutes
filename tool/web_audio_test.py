@@ -180,6 +180,24 @@ def import_edges(page):
     print("Drop, cancellation and malformed input passed.", flush=True)
 
 
+def denied_microphone(browser, root):
+    # An empty permission allowlist explicitly denies microphone access in
+    # this separate profile. No navigator API is replaced by a test stub.
+    context = browser.new_context()
+    context.grant_permissions([], origin=root)
+    page = context.new_page()
+    load(page, root)
+    assert page.evaluate("""async () => {
+      if ((await navigator.permissions.query({name:'microphone'})).state !== 'denied') return false;
+      try { await vmAudio.call('start', {dir:'denied'}); return false; }
+      catch {
+        return (await vmAudio.call('status')).state === 'idle' && !(await vmDB.getInfo('denied'));
+      }
+    }""")
+    context.close()
+    print("Denied microphone left no capture or audio record.", flush=True)
+
+
 def playback_and_record(page, root):
     page.evaluate("() => vmDB.migrateAudio('demo0','demo0.mp3',141520,true)")
     page.evaluate("() => vmAudio.call('play',{dir:'demo0',ms:41000,speed:1.5})")
@@ -235,13 +253,14 @@ if __name__ == "__main__":
                 make_audio(file, seconds)
                 with pw.chromium.launch(
                     executable_path=EXE, headless=True,
-                    args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+                    args=["--use-fake-device-for-media-stream"],
                 ) as browser:
-                    page = browser.new_page()
+                    page = browser.new_page(permissions=["microphone"])
                     imported(page, root, file, seconds, browser)
                     if seconds == 30:
                         if args.formats:
                             formats(page, td)
                         import_edges(page)
+                        denied_microphone(browser, root)
                         playback_and_record(page, root)
         srv.shutdown()

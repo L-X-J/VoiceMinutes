@@ -11,7 +11,10 @@ Future<void> main() async {
       web.document.title != 'vm-mock') {
     throw StateError('Use tool/web_ai_test.py');
   }
-  const ms = 300000;
+  final ms = web.window.location.search == '?long' ? 7200000 : 300000;
+  final tone = Int16List.fromList([
+    for (var i = 0; i < 80000; i++) (i % 40 - 20) * 400,
+  ]);
   var reads = 0;
   final blocks = await encodeMeeting(
     start: 0,
@@ -19,12 +22,12 @@ Future<void> main() async {
     read: (a, b) async {
       if (b - a > 5000) throw StateError('PCM window too large');
       reads++;
-      return Uint8List((b - a) * 32);
+      return Uint8List.view(tone.buffer, 0, (b - a) * 32);
     },
     report: (_, _) async {},
     check: () {},
   );
-  if (reads != 60) throw StateError('incomplete audio');
+  if (reads != ms ~/ 5000) throw StateError('incomplete audio');
   final service = Bailian('mock', '', asrModel: Bailian.fileModel);
   String? id;
   Future<void> process() async {
