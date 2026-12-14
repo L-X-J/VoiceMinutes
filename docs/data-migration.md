@@ -35,3 +35,7 @@ python tool/web_storage_test.py --build build/web
 ```
 
 2026-12-14 在 Linux 无头 Google Chrome 159.0.8154.58、Microsoft Edge 159.0.4402.55 上对 JS release 构建运行了上述浏览器检查。两者均通过。用合成的同源旧库实际启动 Flutter，两次打开后都保留两场会议、原件、笔记、收藏、证据引用和待查询任务编号。另在浏览器验证分块重放与明文替换被拒、关闭暂存标签后清理、并发写冲突和丢失密钥保护。配额测试是在最后一块写入时注入 QuotaExceededError，再验证旧库可读且能重试，未填满真实磁盘。四项 Dart 映射测试通过。以上未访问真实云端转写服务。
+
+### 移动端既有数据库
+
+`flutter test test/native_upgrade_test.dart` 通过独立 SQLite 写入器生成旧版表结构及认证加密行，实际在临时磁盘打开、修改、关闭和重开。缺失密钥时打开失败，数据库字节保持不变，未擅自创建替代密钥。用原密钥恢复后保留发言人、任务编号、设置和纪要，新增修订历史可再次读取。此用例在 Linux 执行，使用模拟安全存储，不能证明真机 Keystore 或 Keychain 及覆盖安装正常。
