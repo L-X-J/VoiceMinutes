@@ -24,12 +24,13 @@ npm run preview:pages
 
 ## 浏览器回归
 
-CI 另在 Chrome 中运行 IndexedDB 迁移、音频桥接和模拟 HTTP 的 AI 测试。手工复现可用 Python 3.12 在虚拟环境中执行以下命令。测试使用合成音频和虚拟麦克风。如需运行至两小时的合成导入测试，给音频脚本追加 `--long`。
+CI 另在 Chrome 中运行 IndexedDB 迁移、文件下载及备份恢复、音频桥接和模拟 HTTP 的 AI 测试。手工复现可用 Python 3.12 在虚拟环境中执行以下命令。测试使用合成音频和虚拟麦克风。如需运行至两小时的合成导入测试，给音频脚本追加 `--long`。
 
 ```sh
 python -m pip install playwright==1.62.0 psutil==7.2.2
 export BROWSER="$(command -v google-chrome)"
 python tool/web_storage_test.py
+python tool/web_files_test.py
 python tool/web_audio_test.py
 python tool/web_ai_test.py
 ```

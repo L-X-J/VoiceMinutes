@@ -51,6 +51,7 @@ jobs:
           BROWSER=$(command -v google-chrome)
           export BROWSER
           python tool/web_storage_test.py
+          python tool/web_files_test.py
           python tool/web_audio_test.py
           python tool/web_ai_test.py
       - run: npm run build:pages
