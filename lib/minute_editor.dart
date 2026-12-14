@@ -242,8 +242,9 @@ class _MinuteEditorState extends State<_MinuteEditor> {
           '这会替换整份纪要及待办完成状态，放弃当前编辑草稿。录音和逐字稿不受影响。',
           '确认恢复',
         ) ||
-        !mounted)
+        !mounted) {
       return;
+    }
     if (!identical(original, _meeting.minutes)) {
       toast(context, '纪要已变更，请重新打开');
       return;
@@ -253,11 +254,12 @@ class _MinuteEditorState extends State<_MinuteEditor> {
       await store.replaceMinutes(_meeting, selected);
       if (mounted) Navigator.pop(context);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _saving = false;
           _error = '恢复失败，请检查本地存储。';
         });
+      }
     }
   }
 

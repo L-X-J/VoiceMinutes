@@ -37,7 +37,14 @@ class BrowserAudio {
       final result =
           await (files ? _file(action, payload) : _audio(action, payload))
               .toDart;
-      return result.dartify() as T?;
+      // Wasm dartifies every JS Number as double. Keep the same integer
+      // millisecond contract used by StandardMessageCodec on mobile.
+      final value = result.dartify();
+      if (method == 'recover' && value is num) return value.toInt() as T;
+      if (value is Map && value['ms'] is num) {
+        value['ms'] = (value['ms'] as num).toInt();
+      }
+      return value as T?;
     } catch (error) {
       final text = error.toString().replaceFirst(RegExp(r'^\w*Error: '), '');
       throw PlatformException(
