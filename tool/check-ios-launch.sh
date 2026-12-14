@@ -4,15 +4,15 @@
 set -euo pipefail
 app=net.icxl.app.voiceminutes
 if [[ ${1:-} == --boot ]]; then
-id=$(xcrun simctl list devices -j available | python3 -c '
+  id=$(xcrun simctl list devices -j available | python3 -c '
 import json, sys
 runtimes = json.load(sys.stdin)["devices"]
 print(next(device["udid"] for os in sorted(runtimes, reverse=True)
     if "iOS" in os for device in runtimes[os] if device["name"].startswith("iPhone")))
 ')
-echo "SIMULATOR_ID=$id" >> "$GITHUB_ENV"
-xcrun simctl boot "$id"
-exit 0
+  echo "SIMULATOR_ID=$id" >> "$GITHUB_ENV"
+  xcrun simctl boot "$id"
+  exit 0
 fi
 id=$SIMULATOR_ID
 xcrun simctl bootstatus "$id" -b
