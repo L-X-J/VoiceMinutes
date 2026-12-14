@@ -122,7 +122,7 @@ export ANDROID_HOME=/path/to/android-sdk
 bash tool/release.sh
 ```
 
-脚本输出通用 APK、ARM64 APK、AAB 和校验和。常规 CI 只用调试签名。发行者可启动[受保护的正式签名工作流](docs/android-distribution.md)。Android 商店上架还需发行方完成政策审核、隐私披露、设备兼容性和真实计费验证。
+脚本输出通用 APK、ARM64 APK、AAB 和校验和。常规 Android CI 只测试和构建调试包。通过 [Android signed release](https://github.com/L-X-J/VoiceMinutes/actions/workflows/android-release.yml) 选择 `main` 并点 Run workflow 可手动打包。该任务从 `android-release` 环境读取 `VM_KEYSTORE_BASE64` 和 `VM_KEYSTORE_PASSWORD`，核对原始发行证书后构建。将该环境的部署分支限制为 `main`，仅在审核过的代码上运行。签名产物保存在 Actions 的 `VoiceMinutes-signed` 中 7 天，不自动发布 Release。详见[签名和验收步骤](docs/android-distribution.md)。Android 商店上架还需发行方完成政策审核、隐私披露、设备兼容性和真实计费验证。
 
 ## 许可
 
