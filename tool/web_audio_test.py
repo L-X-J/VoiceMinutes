@@ -10,6 +10,7 @@ import math
 import os
 import shutil
 import struct
+import subprocess
 import tempfile
 import wave
 from functools import partial
@@ -135,6 +136,50 @@ def imported(page, root, file, seconds, browser):
     )), flush=True)
 
 
+def formats(page, directory):
+    for extension in ("wav", "m4a", "mp3", "ogg", "webm", "flac"):
+        path = Path(directory) / ("stereo." + extension)
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+            "-i", "sine=frequency=800:sample_rate=48000:duration=12", "-ac", "2", str(path),
+        ], check=True)
+        with page.expect_file_chooser() as pick:
+            page.evaluate("ext=>{window.p=vmAudio.call('pick',{dir:ext,encrypted:true})}", extension)
+        pick.value.set_files(str(path))
+        info = page.evaluate("()=>window.p")
+        crossings = page.evaluate("""async dir=>{
+            const pcm = new Int16Array((await vmAudio.call("read",{dir,start:1000,end:11000})).buffer);
+            return pcm.reduce((n,x,i)=> i && x>=0 && pcm[i-1]<0 ? n+1:n,0);
+        }""", extension)
+        print(extension, info["ms"], crossings)
+        assert abs(info["ms"]-12000) < 100 and abs(crossings-8000) <= 1
+
+
+def import_edges(page):
+    page.evaluate("""async () => {
+      // Simulate a browser drop with a synthetic MP3 from the app bundle.
+      const blob = await (await fetch('demo/demo1.mp3')).blob();
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], 'drop.mp3', {type:'audio/mpeg'}));
+      let event = false;
+      addEventListener('vm-drop', () => { event = true; }, {once:true});
+      dispatchEvent(new DragEvent('drop', {dataTransfer:transfer}));
+      if (!event || !(await vmAudio.call('hasShare'))) throw Error('drop not received');
+      const dir = 'browser/.importing/drop';
+      const imported = await vmAudio.call('importShare', {dir, encrypted:true});
+      if (imported.name !== 'drop.mp3' || !imported.ms) throw Error('drop failed');
+      if (await vmAudio.call('hasShare')) throw Error('duplicate share');
+      await vmDB.remove(dir);
+      const pending = vmAudio.importBlob(dir,blob,true);
+      await vmAudio.call('cancelImport');
+      if ((await pending) || await vmDB.getInfo(dir)) throw Error('cancel failed');
+      const invalid = await vmAudio.importBlob(dir,new Blob(['invalid']),true)
+        .then(() => false, () => true);
+      if (!invalid || await vmDB.getInfo(dir)) throw Error('malformed audio accepted');
+    }""")
+    print("Drop, cancellation and malformed input passed.", flush=True)
+
+
 def playback_and_record(page, root):
     page.evaluate("() => vmDB.migrateAudio('demo0','demo0.mp3',141520,true)")
     page.evaluate("() => vmAudio.call('play',{dir:'demo0',ms:41000,speed:1.5})")
@@ -157,7 +202,6 @@ def playback_and_record(page, root):
     page.evaluate("() => vmAudio.call('resume')")
     page.wait_for_timeout(500)
     stopped = page.evaluate("() => vmAudio.call('stop')")
-    print("Capture",paused, stopped, flush=True)
     assert stopped["state"] == "idle" and stopped["ms"] > paused["ms"]
     page.evaluate("() => vmAudio.call('ack')")
     load(page, root)
@@ -166,12 +210,21 @@ def playback_and_record(page, root):
        const pcm = await vmAudio.call('read',{dir:'mic',start:0,end:5500});
        if (!pcm.some(x=>x)) throw Error('no signal');
     }""")
-    print("MP3 lazy decode, seek, pause, virtual microphone, encrypted recovery passed.", flush=True)
+    # Simulate abrupt navigation. Only fully committed blocks are durable.
+    page.evaluate("() => vmAudio.call('start',{dir:'interrupted'})")
+    deadline = monotonic() + 30
+    while page.evaluate("() => vmAudio.call('recover',{dir:'interrupted'})") < 5000:
+        assert monotonic() < deadline, "No durable microphone chunk"
+        page.wait_for_timeout(150)
+    load(page, root)
+    assert page.evaluate("() => vmAudio.call('recover',{dir:'interrupted'})") >= 5000
+    print("MP3 lazy decode, seek, pause, virtual mic, recovery after reload passed.", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--long", action="store_true")
+    parser.add_argument("--formats", action="store_true", help="Also test six stereo codecs via ffmpeg")
     args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Assets, directory=WEB)) as srv:
         root = "http://127.0.0.1:" + str(srv.server_port)
@@ -187,5 +240,8 @@ if __name__ == "__main__":
                     page = browser.new_page()
                     imported(page, root, file, seconds, browser)
                     if seconds == 30:
+                        if args.formats:
+                            formats(page, td)
+                        import_edges(page)
                         playback_and_record(page, root)
         srv.shutdown()
