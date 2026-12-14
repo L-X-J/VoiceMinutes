@@ -138,3 +138,15 @@ test('download uses original bytes for imports and PCM WAV for recordings', asyn
   assert.equal(wav.readUInt32LE(40), samples.length)
   assert.deepEqual(new Uint8Array(wav.subarray(44)), samples)
 })
+
+test('encrypted VMB1 preserves Markdown preferences, independent history and exact source', async () => {
+  const minuteSettings = { defaultMinuteMode: 'markdown', markdownPrompt: 'synthetic offline instructions' }
+  const updated = { ...meeting, markdown: '## 原文\r\n  ', markdownRevisions: [{ markdown: '# draft', savedAt: '2026-01-01T00:00:00Z' }] }
+  const data = { version: 1, meetings: [updated], minuteSettings }
+  await vmFiles.call('backup', { ...backups, metadata: JSON.stringify(data) })
+  const bytes = Buffer.from(await file.arrayBuffer())
+  assert.equal(bytes.includes(Buffer.from(minuteSettings.markdownPrompt)), false)
+  assert.equal(bytes.includes(Buffer.from(updated.markdown)), false)
+  assert.deepEqual(JSON.parse(await restore()), { ...data, meetings: [{ ...updated, audioEncrypted: true }] })
+  await finish(false)
+})

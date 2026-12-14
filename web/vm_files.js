@@ -236,7 +236,9 @@
         check(size >= 16 && size <= limit + 16)
         return crypt('decrypt', await take(size))
       }
-      const records = parseMetadata(decoder.decode(await frame(maxMetadata)))
+      const metadata = decoder.decode(await frame(maxMetadata))
+      const records = parseMetadata(metadata)
+      const { minuteSettings } = JSON.parse(metadata)
       check(view(await frame(4)).getUint32(0) === records.size)
       const skip = new Set(existing)
       const meetings = []
@@ -264,7 +266,7 @@
         }
       }
       check(decoder.decode(await frame(4)) === 'done' && offset === file.size)
-      return JSON.stringify({ version: 1, meetings })
+      return JSON.stringify({ version: 1, meetings, minuteSettings })
     } catch (err) {
       await finishRestore({ commit: false })
       throw err
