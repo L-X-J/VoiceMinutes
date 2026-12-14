@@ -29,7 +29,8 @@ CI 另在 Chrome 中运行 IndexedDB 迁移、文件下载及备份恢复、音�
 ```sh
 python -m pip install playwright==1.62.0 psutil==7.2.2
 export BROWSER="$(command -v google-chrome)"
-python tool/web_storage_test.py
+python tool/web_storage_test.py --build build/web
+python tool/web_app_test.py --screenshots /tmp/voiceminutes-screens
 python tool/web_files_test.py
 python tool/web_audio_test.py
 python tool/web_ai_test.py
@@ -40,6 +41,8 @@ python tool/web_ai_test.py
 1. 在 [Actions Secrets](https://github.com/L-X-J/VoiceMinutes/settings/secrets/actions) 配置 `CLOUDFLARE_API_TOKEN`。日常令牌只需目标账户 Cloudflare Pages 编辑权限。用仓库变量或 Secret 指定 `CLOUDFLARE_ACCOUNT_ID`。若省略账户 ID，令牌须能读取唯一可见账户。
 2. 首次创建才需要限定在 `icxl.net` 的 Zone 读取和 DNS 编辑权限。在 [Pages 工作流](https://github.com/L-X-J/VoiceMinutes/actions/workflows/cloudflare-pages.yml) 手动选择 main 并勾选 setup。已有站点日常更新无需勾选。也可以在本机通过安全凭据工具注入环境变量，完成上述检查后运行 `npm run deploy:pages -- --setup`。
 3. 脚本核对账户、站点归属、分支和同名记录，只会为 `voiceminutes.icxl.net` 添加自定义域名与代理 CNAME，目标为项目实际分配的 Pages 子域名。同名冲突时停止。首次 DNS 或证书尚未生效时，可等其激活后重试。首次完成后换回日常低权限令牌。
+
+仓库所有者可以在手动运行时勾选 `check_access`，只读核对账户及项目权限。同时勾选 `setup` 可检查首次配置所需的区域访问。预检不会部署或修改 DNS，也不能证明写权限可用。如遇 HTTP 403 或 10000，核查令牌有效期、目标账户、Pages 权限和来源限制。正式部署时取消勾选 `check_access`。
 
 ## 发布和回退
 

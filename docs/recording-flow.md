@@ -1,5 +1,7 @@
 # 从本地录音到会议纪要
 
+1.1.0 候选版请参阅[跨平台工作流和兼容性](architecture.md)与[Web 传输说明](web-ai.md)。以下保留 1.0.5 Android 图解。
+
 [下载七页 PDF](recording-flow.pdf) · [查看对应版本的源码](https://github.com/L-X-J/VoiceMinutes/tree/v1.0.5) · [对照 1.0.2 旧版](https://github.com/L-X-J/VoiceMinutes/blob/f7522a9fe87d6a1961f72e8c052512128236822f/docs/recording-flow.md) · [使用指南](guide.md) · [模型与费用](models-prices.md)
 
 适用于声笺 Android **1.0.5（构建号 7）**。以下以 Android 导入一场新会议为主线。iOS 的原生文件接口不同，Filetrans 仅使用 WAV，详见 [iOS 工程](ios.md)。点图可以放大查看。
