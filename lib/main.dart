@@ -557,6 +557,62 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     query.clear();
   }
 
+  void _showHome() => setState(() {
+    library = false;
+    reset();
+  });
+
+  Widget _mobileLayout({required List<Widget> slivers}) => Column(
+    key: ValueKey(library),
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+        child: Row(
+          children: [
+            if (library)
+              IconButton(
+                onPressed: _showHome,
+                icon: const Icon(Icons.arrow_back_rounded),
+                tooltip: '首页',
+              )
+            else ...[
+              Image.asset(
+                'assets/branding/icon-rounded.png',
+                width: 36,
+                height: 36,
+                cacheWidth: 144,
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Text(
+                library ? '会议库' : '声笺',
+                style: const TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+            ),
+            if (!library)
+              IconButton(
+                tooltip: '搜索',
+                icon: const Icon(Icons.search_rounded, size: 26),
+                onPressed: () => setState(() => library = true),
+              ),
+            if (isBrowser) const ClientDownloadButton(compact: true),
+            IconButton(
+              tooltip: '设置',
+              onPressed: () => _settings(),
+              icon: const Icon(Icons.tune_rounded),
+            ),
+          ],
+        ),
+      ),
+      Expanded(child: CustomScrollView(slivers: slivers)),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: store,
@@ -588,12 +644,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
       return PopScope(
         canPop: !library,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) {
-            setState(() {
-              library = false;
-              reset();
-            });
-          }
+          if (!didPop) _showHome();
         },
         child: Scaffold(
           body: SafeArea(
@@ -601,63 +652,12 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: PageSwitch(
-                  child: CustomScrollView(
-                    key: ValueKey(library),
+                  child: _mobileLayout(
                     slivers: [
                       SliverPadding(
                         padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
                         sliver: SliverList.list(
                           children: [
-                            Row(
-                              children: [
-                                if (library)
-                                  IconButton(
-                                    onPressed: () => setState(() {
-                                      library = false;
-                                      reset();
-                                    }),
-                                    icon: const Icon(Icons.arrow_back_rounded),
-                                    tooltip: '首页',
-                                  )
-                                else ...[
-                                  Image.asset(
-                                    'assets/branding/icon-rounded.png',
-                                    width: 36,
-                                    height: 36,
-                                    cacheWidth: 144,
-                                  ),
-                                  const SizedBox(width: 10),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    library ? '会议库' : '声笺',
-                                    style: const TextStyle(
-                                      fontSize: 25,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 1,
-                                    ),
-                                  ),
-                                ),
-                                if (!library)
-                                  IconButton(
-                                    tooltip: '搜索',
-                                    icon: const Icon(
-                                      Icons.search_rounded,
-                                      size: 26,
-                                    ),
-                                    onPressed: () =>
-                                        setState(() => library = true),
-                                  ),
-                                if (isBrowser)
-                                  const ClientDownloadButton(compact: true),
-                                IconButton(
-                                  tooltip: '设置',
-                                  onPressed: () => _settings(),
-                                  icon: const Icon(Icons.tune_rounded),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 20),
                             if (!library) ...[
                               if (store.showDemoNotice) const DemoNotice(),
                               if (store.importing case final progress?)
