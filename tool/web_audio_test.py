@@ -1,0 +1,191 @@
+"""End-to-end Web audio bridge tests with encrypted IndexedDB and real Workers.
+
+Run pip install playwright psutil, set BROWSER to Chrome/Edge, and pass
+--long to include 5, 30, 60 and 120 minute imports. Nothing leaves localhost.
+"""
+
+import argparse
+import json
+import math
+import os
+import shutil
+import struct
+import tempfile
+import wave
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Event, Thread
+from time import monotonic
+
+import psutil
+from playwright.sync_api import sync_playwright
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+EXE = os.getenv("BROWSER") or shutil.which("chromium")
+CSP = next(
+    line.strip().split(": ", 1)[1]
+    for line in (WEB / "_headers").read_text().splitlines()
+    if "Content-Security-Policy:" in line
+)
+
+
+class Assets(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Content-Security-Policy", CSP)
+        super().end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class Memory:
+    def __init__(self, browser):
+        session = browser.new_browser_cdp_session()
+        info = session.send("SystemInfo.getProcessInfo")["processInfo"]
+        self.process = psutil.Process(next(p["id"] for p in info if p["type"] == "browser"))
+        self.stop = Event()
+        self.baseline = self.peak = self.measure()
+
+    def measure(self):
+        total = 0
+        for process in [self.process, *self.process.children(recursive=True)]:
+            try:
+                total += process.memory_full_info().pss
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        return round(total / 1048576, 2)
+
+    def sample(self):
+        while not self.stop.wait(0.1):
+            self.peak = max(self.peak, self.measure())
+
+    def __enter__(self):
+        self.thread = Thread(target=self.sample)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.stop.set()
+        self.thread.join()
+
+
+def make_audio(path, seconds):
+    with wave.open(str(path), "wb") as output:
+        output.setparams((1, 2, 16000, seconds * 16000, "NONE", ""))
+        for second in range(seconds):
+            # Distinct frequencies expose accidental chunk reordering.
+            output.writeframesraw(tones[second % len(tones)])
+
+
+tones = [
+    b"".join(struct.pack("<h", round(8000 * math.sin(math.tau * hz * i / 16000)))
+             for i in range(16000))
+    for hz in (440, 540, 650, 730, 810, 960, 1200)
+]
+
+
+def load(page, root):
+    page.goto(root + "/vm_audio.js")
+    for script in ("vm_db.js", "vm_audio.js"):
+        page.add_script_tag(url=root + "/" + script)
+    page.evaluate("() => vmDB.open()")
+
+
+def imported(page, root, file, seconds, browser):
+    load(page, root)
+    with page.expect_file_chooser() as pick:
+        page.evaluate("""() => {
+          window.result = vmAudio.call('pick', {dir:'new', encrypted:true});
+        }""")
+    duration = seconds * 1000
+    with Memory(browser) as memory:
+        before = monotonic()
+        pick.value.set_files(str(file))
+        info = page.evaluate("() => window.result")
+        elapsed = monotonic() - before
+        assert info["count"] == seconds // 5 and info["ms"] == duration, info
+        load(page, root)
+        assert page.evaluate("() => vmAudio.call('recover',{dir:'new'})") == duration
+        assert page.evaluate("async () => (await vmDB.originalInfo('new')).size") == file.stat().st_size
+        # Exercise the same authenticated reads used for transcription. Check
+        # every byte, spanning chunk boundaries, without a full-track buffer.
+        before = monotonic()
+        page.evaluate("""async duration => {
+          const tones = [440,540,650,730,810,960,1200].map(hz =>
+            Int16Array.from({length:16000}, (_,i) =>
+              Math.round(8000*Math.sin(2*Math.PI*hz*i/16000))));
+          for (let start=0; start<duration; start+=29999) {
+            const end = Math.min(start+29999,duration);
+            const bytes = await vmAudio.call('read',{dir:'new',start,end});
+            if (bytes.length !== (end-start)*32) throw Error('missing data');
+            const samples = new Int16Array(bytes.buffer);
+            for (let i=0; i<samples.length; i++) {
+              const n = i+start*16;
+              if (samples[i] !== tones[Math.floor(n/16000)%tones.length][n%16000])
+                throw Error('mismatch at '+n);
+            }
+          }
+        }""", duration)
+        checked = monotonic() - before
+    print(json.dumps(dict(
+        version=browser.version, seconds=seconds, bytes=file.stat().st_size,
+        import_s=round(elapsed, 3), verify_s=round(checked, 3),
+        baseline_MiB=memory.baseline, peak_MiB=memory.peak,
+    )), flush=True)
+
+
+def playback_and_record(page, root):
+    page.evaluate("() => vmDB.migrateAudio('demo0','demo0.mp3',141520,true)")
+    page.evaluate("() => vmAudio.call('play',{dir:'demo0',ms:41000,speed:1.5})")
+    page.wait_for_timeout(500)
+    pos = page.evaluate("() => vmAudio.call('position')")
+    assert pos["playing"] and pos["ms"] > 41500, pos
+    page.evaluate("() => vmAudio.call('pausePlayer')")
+    assert not page.evaluate("async () => (await vmAudio.call('position')).playing")
+    page.evaluate("() => vmAudio.call('start',{dir:'mic'})")
+    deadline = monotonic() + 30
+    while page.evaluate("async () => (await vmAudio.call('status')).ms") < 5400:
+        assert monotonic() < deadline, "No virtual microphone input"
+        page.wait_for_timeout(100)
+    page.evaluate("() => vmAudio.call('pause')")
+    page.wait_for_timeout(200)
+    paused = page.evaluate("() => vmAudio.call('status')")
+    assert paused["state"] == "paused"
+    page.wait_for_timeout(200)
+    assert paused["ms"] == page.evaluate("async () => (await vmAudio.call('status')).ms")
+    page.evaluate("() => vmAudio.call('resume')")
+    page.wait_for_timeout(500)
+    stopped = page.evaluate("() => vmAudio.call('stop')")
+    print("Capture",paused, stopped, flush=True)
+    assert stopped["state"] == "idle" and stopped["ms"] > paused["ms"]
+    page.evaluate("() => vmAudio.call('ack')")
+    load(page, root)
+    assert page.evaluate("() => vmAudio.call('recover',{dir:'mic'})") == stopped["ms"]
+    page.evaluate("""async () => {
+       const pcm = await vmAudio.call('read',{dir:'mic',start:0,end:5500});
+       if (!pcm.some(x=>x)) throw Error('no signal');
+    }""")
+    print("MP3 lazy decode, seek, pause, virtual microphone, encrypted recovery passed.", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--long", action="store_true")
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Assets, directory=WEB)) as srv:
+        root = "http://127.0.0.1:" + str(srv.server_port)
+        Thread(target=srv.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
+            file = Path(td) / "synthetic.wav"
+            for seconds in ([30, 300, 1800, 3600, 7200] if args.long else [30]):
+                make_audio(file, seconds)
+                with pw.chromium.launch(
+                    executable_path=EXE, headless=True,
+                    args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+                ) as browser:
+                    page = browser.new_page()
+                    imported(page, root, file, seconds, browser)
+                    if seconds == 30:
+                        playback_and_record(page, root)
+        srv.shutdown()
