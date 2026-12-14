@@ -27,6 +27,26 @@ def center(node):
     return str((x+right)//2), str((y+bottom)//2)
 
 
+def document_target(nodes):
+    # DocumentsUI includes the filename in the preview button's description.
+    # Prefer the actual title even if the preview node comes first in the tree.
+    filename = SAMPLE + '.mp3'
+    exact_label = None
+    for node in nodes.iter('node'):
+        if not node.get('package', '').endswith('.documentsui'):
+            continue
+        label = node.get('text', '')
+        description = node.get('content-desc', '')
+        ident = node.get('resource-id', '').split('/')[-1]
+        if 'preview' in ident.lower() or 'preview' in description.lower() or '预览' in description:
+            continue
+        if label == filename and ident == 'title':
+            return center(node)
+        if label == filename:
+            exact_label = center(node)
+    return exact_label
+
+
 def find(label, *, picker=False):
     for attempt in range(15):
         focus = adb('shell', 'dumpsys', 'window')
@@ -36,14 +56,18 @@ def find(label, *, picker=False):
         if b'dumped to:' not in adb('shell', 'uiautomator', 'dump', '/sdcard/upgrade.xml'):
             continue
         nodes = ET.fromstring(adb('exec-out', 'cat', '/sdcard/upgrade.xml'))
-        for node in nodes.iter('node'):
-            package = node.get('package', '')
-            if not (package.endswith('.documentsui') if picker else package == APP):
-                continue
-            values = (node.get('text', ''), node.get('content-desc', ''))
-            # Flutter may merge the title with the date and duration.
-            if label in values or (label == SAMPLE and any(SAMPLE in v for v in values)):
-                return center(node)
+        if picker:
+            target = document_target(nodes)
+            if target:
+                return target
+        else:
+            for node in nodes.iter('node'):
+                if node.get('package') != APP:
+                    continue
+                values = (node.get('text', ''), node.get('content-desc', ''))
+                # Flutter may merge the title with the date and duration.
+                if label in values or (label == SAMPLE and any(SAMPLE in v for v in values)):
+                    return center(node)
         if picker and attempt == 3:
             # Some system images open an empty "Recent" collection.
             for node in nodes.iter('node'):

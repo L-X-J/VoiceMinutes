@@ -83,6 +83,7 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager "build-tools;36.0.0"
+      - run: python3 tool/android_upgrade_test.py
       - name: Check packages before installing on a disposable emulator
         env:
           GH_TOKEN: ${{ github.token }}
