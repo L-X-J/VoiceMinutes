@@ -16,6 +16,31 @@ export 'text_endpoint.dart';
 
 part 'file_transcription.dart';
 
+class InputTooLong extends ProcessingFailure {
+  const InputTooLong() : super('文字超过模型上下文，请缩短输入或改用长上下文模型');
+}
+
+bool _contextRejected(http.Response response) {
+  if (response.statusCode == 413) return true;
+  if (response.statusCode != 400 && response.statusCode != 422) return false;
+  try {
+    if (jsonDecode(utf8.decode(response.bodyBytes)) case {'error': Map error}) {
+      return const [
+            'context_length_exceeded',
+            'input_too_long',
+          ].contains(error['code']) ||
+          (error['message'] is String &&
+              RegExp(
+                'maximum context length|input length should be|context length exceeded',
+                caseSensitive: false,
+              ).hasMatch(error['message']));
+    }
+  } on FormatException {
+    // Unrecognised errors must not trigger another request.
+  }
+  return false;
+}
+
 class OutputTruncated extends ProcessingFailure {
   const OutputTruncated() : super('模型输出达到长度上限，未保存不完整的纪要');
 }
@@ -218,7 +243,16 @@ class Bailian {
 
   /// Use the same nested citations schema as a real minutes request. The probe
   /// contains no meeting data and exercises arrays as well as required fields.
-  Future<void> probeText() async {
+  Future<void> probeText({bool markdown = false}) async {
+    if (markdown) {
+      final text = await chatMarkdown('请逐字复述用户提供的一句话。', const [
+        {'role': 'user', 'content': '同意周五发布。'},
+      ]);
+      if (!text.contains('同意周五发布')) {
+        throw const ProcessingFailure('模型未返回测试短句，请检查纪要服务');
+      }
+      return;
+    }
     final text = await json(
       '结构化输出测试。请将唯一一句话作为已通过的决议，原文逐字放在 text 中。'
       'evidenceSegmentIds 填入其 id 组成的数组，proposals 为空数组。'
@@ -267,6 +301,43 @@ class Bailian {
     Map<String, dynamic>? schema,
     String? name,
   }) async {
+    final strict = schema != null && textEndpoint.useSchema;
+    // JSON Object enforces valid JSON, but does not describe the required
+    // fields. Include the schema in the trusted prompt on those endpoints.
+    final format = schema != null && !strict
+        ? '\n返回内容必须符合以下 JSON Schema：${jsonEncode(schema)}'
+        : '';
+    return _chat(
+      '只输出一个合法 JSON 对象。$system$format',
+      messages,
+      responseFormat: strict
+          ? {
+              'type': 'json_schema',
+              'json_schema': {
+                'name': name ?? 'meeting_response',
+                'strict': true,
+                'schema': schema,
+              },
+            }
+          : {'type': 'json_object'},
+    );
+  }
+
+  /// The system prompt is passed unchanged, including whitespace. A delta
+  /// belongs only to a temporary preview until the Future completes.
+  Future<String> chatMarkdown(
+    String system,
+    List<Map<String, String>> messages, {
+    void Function(String delta)? onDelta,
+  }) => _chat(system, messages, onDelta: onDelta);
+
+  Future<String> _chat(
+    String system,
+    List<Map<String, String>> messages, {
+    Map<String, Object>? responseFormat,
+    void Function(String delta)? onDelta,
+  }) async {
+    if (system.trim().isEmpty) throw const ProcessingFailure('请先填写系统提示词');
     if (messages.isEmpty ||
         messages.last['role'] != 'user' ||
         messages.any(
@@ -276,35 +347,19 @@ class Bailian {
         )) {
       throw const ProcessingFailure('纪要对话内容无效');
     }
-    final strict = schema != null && textEndpoint.useSchema;
-    // JSON Object enforces valid JSON, but does not describe the required
-    // fields. Include the schema in the trusted prompt on those endpoints.
-    final format = schema != null && !strict
-        ? '\n返回内容必须符合以下 JSON Schema：${jsonEncode(schema)}'
-        : '';
     return _completion(
       {
         'model': selectedText,
-        'response_format': strict
-            ? {
-                'type': 'json_schema',
-                'json_schema': {
-                  'name': name ?? 'meeting_response',
-                  'strict': true,
-                  'schema': schema,
-                },
-              }
-            : {'type': 'json_object'},
+        'response_format': ?responseFormat,
         'stream': true,
         ...textEndpoint.thinkingParameters,
-        // Model Studio discourages max_tokens for structured output: a hard
-        // cut here can invalidate the final object even if it fits context.
         'messages': [
-          {'role': 'system', 'content': '只输出一个合法 JSON 对象。$system$format'},
+          {'role': 'system', 'content': system},
           for (final turn in messages)
             {'role': turn['role'], 'content': turn['content']},
         ],
       },
+      onDelta: onDelta,
       decode: (decoded) {
         if (decoded case {'choices': [Map first, ...]}
             when decoded['error'] == null) {
@@ -312,7 +367,12 @@ class Bailian {
           if (first['message'] case {'content': String text}
               when first['message']['refusal'] == null) {
             _checkTextLength(text.length);
-            return text.trim();
+            if (responseFormat != null) return text.trim();
+            // Free text has no schema to verify a partial HTTP response.
+            if (first['finish_reason'] != 'stop' || text.trim().isEmpty) {
+              throw const ProcessingFailure('模型未返回完整正文，已保留原纪要');
+            }
+            return text;
           }
         }
         throw const FormatException();
@@ -370,7 +430,7 @@ class Bailian {
     return rows.map((s) => s['text']).join();
   }
 
-  Future<void> probe(Uint8List wav) async {
+  Future<void> probe(Uint8List wav, {bool markdown = false}) async {
     final speech = selectedAsr == fileModel
         ? await _probeFile(wav)
         : await transcribe(wav);
@@ -378,13 +438,14 @@ class Bailian {
       throw const ProcessingFailure('语音接口已响应，但测试语音未识别');
     }
     // Do not forward transcribed audio to the text endpoint during setup.
-    await probeText();
+    await probeText(markdown: markdown);
   }
 
   Future<T> _completion<T>(
     Map<String, Object> payload, {
     Uint8List? audio,
     required T Function(Object?) decode,
+    void Function(String delta)? onDelta,
   }) async {
     final nativeAsr = audio != null;
     final external = !nativeAsr && _externalText;
@@ -424,7 +485,12 @@ class Bailian {
               ..bodyBytes = body;
         late final http.Response result;
         try {
-          result = await _send(request, speech: nativeAsr).timeout(timeout);
+          result = await _send(
+            request,
+            speech: nativeAsr,
+            onDelta: onDelta,
+          ).timeout(timeout);
+          if (_closed) throw const ProcessingFailure('任务已停止');
         } finally {
           if (!abort.isCompleted) abort.complete();
         }
@@ -439,7 +505,15 @@ class Bailian {
           }
         }
         if (status != 200) {
+          if (!nativeAsr &&
+              !payload.containsKey('response_format') &&
+              _contextRejected(result)) {
+            throw const InputTooLong();
+          }
           final message = switch (status) {
+            400 || 422
+                when !nativeAsr && !payload.containsKey('response_format') =>
+              '模型未接受请求，请检查模型、思考强度和上下文长度',
             400 || 422 when !nativeAsr => '模型未接受请求，请检查模型、思考强度和结构化输出设置',
             401 when external => '请检查纪要服务 API Key',
             402 || 403 when external => '请检查纪要服务的模型授权和账户余额',
@@ -474,7 +548,10 @@ class Bailian {
 
   // Bound both the unparsed SSE framing (including a single unterminated
   // line) and the actual completion. Never return a prefix after a disconnect.
-  Future<Map<String, dynamic>> _receiveText(Stream<List<int>> source) async {
+  Future<Map<String, dynamic>> _receiveText(
+    Stream<List<int>> source,
+    void Function(String delta)? onDelta,
+  ) async {
     var received = 0;
     final text = StringBuffer();
     var stopped = false, done = false;
@@ -489,6 +566,7 @@ class Bailian {
         .transform(utf8.decoder)
         .transform(const LineSplitter());
     await for (final line in lines) {
+      if (_closed) throw const ProcessingFailure('任务已停止');
       if (!line.startsWith('data:')) continue;
       final body = line.substring(5).trim();
       if (body.isEmpty) continue;
@@ -510,9 +588,12 @@ class Bailian {
       if (delta is Map && delta['refusal'] != null) {
         throw const ProcessingFailure('模型拒绝了请求，未采用不完整内容');
       }
-      if (delta is Map && delta['content'] is String) {
-        text.write(delta['content']);
+      if (delta is Map && delta['content'] != null) {
+        final part = delta['content'];
+        if (part is! String) throw const FormatException();
+        text.write(part);
         _checkTextLength(text.length);
+        if (part.isNotEmpty) onDelta?.call(part);
       }
       final reason = choice['finish_reason'];
       if (reason != null && reason != '' && reason != 'null') {
@@ -536,6 +617,7 @@ class Bailian {
   Future<http.Response> _send(
     http.Request request, {
     required bool speech,
+    void Function(String delta)? onDelta,
   }) async {
     final reply = await _client
         .send(request)
@@ -549,7 +631,7 @@ class Bailian {
         .trim()
         .toLowerCase();
     if (!speech && reply.statusCode == 200 && mime == 'text/event-stream') {
-      final response = await _receiveText(stream);
+      final response = await _receiveText(stream, onDelta);
       return http.Response.bytes(utf8.encode(jsonEncode(response)), 200);
     }
     // Some compatibility endpoints return a complete JSON response even

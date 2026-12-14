@@ -1,12 +1,15 @@
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
 import 'ai/bailian.dart';
 import 'ai/aac.dart' if (dart.library.js_interop) 'ai/mp3_web.dart';
 import 'ai/minutes.dart';
+import 'ai/markdown_minutes.dart';
 import 'ai/catalog.dart';
 import 'models.dart';
 import 'ai/speaker_windows.dart';
@@ -15,7 +18,8 @@ typedef ReadPcm = Future<Uint8List> Function(int start, int end);
 typedef SaveCheckpoint = Future<void> Function();
 
 /// One instance per operation. Resume with a new instance and the encrypted
-/// local checkpoint. User-defined participant names never enter prompts.
+/// local checkpoint. Structured requests keep speaker IDs anonymous.
+/// Markdown includes the speaker labels approved on the confirmation page.
 class Pipeline {
   Pipeline({
     required String key,
@@ -38,10 +42,10 @@ class Pipeline {
   final Bailian _cloud;
   bool _cancelled = false;
 
-  Future<void> test() async {
+  Future<void> test({bool markdown = false}) async {
     try {
       final asset = await rootBundle.load('assets/probe.wav');
-      await _cloud.probe(Uint8List.sublistView(asset));
+      await _cloud.probe(Uint8List.sublistView(asset), markdown: markdown);
     } finally {
       _cloud.close();
     }
@@ -58,19 +62,90 @@ class Pipeline {
 
   /// Pre-1.0.1 checkpoints always used the default models. A model switch can
   /// invalidate cached text work, so never silently charge a different model.
-  static bool modelsChanged(Meeting m, String asrModel, String textModel) {
+  static bool modelsChanged(
+    Meeting m,
+    String asrModel,
+    String textModel, {
+    MinuteMode? mode,
+  }) {
     final cp = m.checkpoint;
     if (cp.isEmpty) return false;
-    return (!m.transcriptionComplete &&
-            (cp['asrModel'] ?? Bailian.legacyAsrModel) != asrModel) ||
-        (cp['textModel'] ?? Bailian.textModel) != textModel;
+    if (!m.transcriptionComplete &&
+        (cp['asrModel'] ?? Bailian.legacyAsrModel) != asrModel) {
+      return true;
+    }
+    if ((mode ?? m.minuteMode) == MinuteMode.markdown) {
+      final job = cp['markdownJob'];
+      return job != null && job['textModel'] != textModel;
+    }
+    if (!cp.containsKey('textModel') &&
+        cp.containsKey('markdownJob') &&
+        !cp.containsKey('agents')) {
+      return false;
+    }
+    return (cp['textModel'] ?? Bailian.textModel) != textModel;
   }
+
+  /// Regeneration resets one text task only. In particular never invalidate
+  /// a paid speech task ID, its cursor, or the other mode's saved drafts.
+  static void resetMinutes(Meeting m, MinuteMode mode) {
+    if (mode == MinuteMode.markdown) {
+      m.checkpoint.remove('markdownJob');
+    } else {
+      m.checkpoint
+        ..remove('textModel')
+        ..remove('structuredJob')
+        ..remove('agents');
+    }
+  }
+
+  static double? markdownEstimate(
+    Meeting m,
+    TextEndpoint endpoint,
+    String prompt,
+  ) => MarkdownProcessor.estimate(m, endpoint, prompt);
+
+  void _snapshot(Meeting m, MinuteMode mode, String prompt) {
+    final cp = m.checkpoint;
+    final endpoint = _cloud.textEndpoint;
+    final config = <String, dynamic>{
+      'mode': mode.name,
+      'textModel': endpoint.identity,
+      'model': endpoint.model,
+      'provider': endpoint.provider.name,
+      'effort': endpoint.effort.name,
+    };
+    if (mode == MinuteMode.markdown) {
+      // Restore the original instructions on resume. A confirmed endpoint
+      // change starts a new text task without reusing private provider data.
+      final previous = cp['markdownJob'];
+      final resume =
+          previous != null && previous['textModel'] == endpoint.identity;
+      final saved = resume ? previous['prompt'] : prompt;
+      if (saved is! String || saved.trim().isEmpty) {
+        throw const ProcessingFailure('请设置 Markdown 系统提示词后重新生成');
+      }
+      if (!resume) cp['markdownJob'] = {...config, 'prompt': prompt};
+    } else {
+      cp['textModel'] = endpoint.identity;
+      cp['structuredJob'] = config;
+    }
+  }
+
+  Digest _source(Meeting m, MinuteMode mode) => sha256.convert(
+    utf8.encode(
+      jsonEncode([m.segments, if (mode == MinuteMode.markdown) m.names]),
+    ),
+  );
 
   Future<void> run(
     Meeting m, {
     required ReadPcm read,
     required SaveCheckpoint save,
     bool allowModelChange = false,
+    String markdownPrompt = defaultMarkdownPrompt,
+    void Function(String delta)? onMarkdownDelta,
+    bool stopAfterTranscription = false,
     bool compressLongAudio = false,
     bool nativeAac = false,
     SaveCheckpoint? refresh,
@@ -98,13 +173,17 @@ class Pipeline {
           modelsChanged(m, _cloud.selectedAsr, _cloud.textEndpoint.identity)) {
         throw const ProcessingFailure('所选模型已变化，请确认新模型和费用后继续');
       }
-      m.checkpoint['textModel'] = _cloud.textEndpoint.identity;
+      final mode = m.minuteMode;
+      _snapshot(m, mode, markdownPrompt);
       // Reuse completed segments, even after an approved model switch.
       if (!m.transcriptionComplete) {
         if (m.checkpoint['asrModel'] != _cloud.selectedAsr) {
           m.checkpoint.remove('taskId');
         }
         m.checkpoint['asrModel'] = _cloud.selectedAsr;
+      }
+      await stage('准备处理会议', m.transcriptionComplete ? .71 : 0);
+      if (!m.transcriptionComplete) {
         await _transcribe(
           m,
           read,
@@ -115,25 +194,90 @@ class Pipeline {
         );
       }
       _check();
-      final memo = (m.checkpoint['agents'] ??= <String, dynamic>{}) as Json;
+      if (stopAfterTranscription) {
+        await stage('转写已完成，请核对发言人', .71);
+        return;
+      }
+      final original = _source(m, mode);
+      final cp = m.checkpoint;
       final source = m.segments
           .where((s) => s.raw.isNotEmpty || s.text.isNotEmpty)
           .toList();
-      // Work on a snapshot. A late correction from a cancelled request must
-      // never modify a turn the user has just edited or split.
+      // A late response may never replace edits or a speaker reassignment.
       final snapshot = [for (final s in source) Segment.fromJson(s.toJson())];
-      final output = await MinuteProcessor(
-        _cloud,
-        memo,
-        stage,
-      ).generate(snapshot);
-      _check();
-      for (var i = 0; i < source.length; i++) {
-        source[i].text = snapshot[i].text;
+      String? document;
+      Json? structured;
+      if (mode == MinuteMode.markdown) {
+        document = await MarkdownProcessor(
+          _cloud,
+          cp['markdownJob'],
+          stage,
+          onMarkdownDelta,
+        ).generate(m);
+      } else {
+        final memo = cp['agents'] ??= <String, dynamic>{};
+        structured = await MinuteProcessor(
+          _cloud,
+          memo,
+          stage,
+        ).generate(snapshot);
       }
-      m.applyMinutes(output);
-      m.checkpoint.clear();
-      await stage('纪要已生成', 1);
+      _check();
+      if (mode != m.minuteMode || original != _source(m, mode)) {
+        throw const ProcessingFailure('逐字稿、发言人或模式已变化，请核对后继续');
+      }
+
+      // Commit one complete document and its history atomically. If the
+      // vault write fails, keep the fully validated response in the task
+      // cache so saving it again does not require another paid request.
+      final previousMinutes = (m.minutes, m.revisions, m.minutesStale);
+      final previousMarkdown = (
+        m.markdown,
+        m.markdownRevisions,
+        m.markdownStale,
+      );
+      final corrections = <Segment, (String, String)>{};
+      final previousProgress = (m.stage, m.progress);
+      try {
+        if (document != null) {
+          m.applyMarkdown(document);
+        } else {
+          for (var i = 0; i < source.length; i++) {
+            if (source[i].text == snapshot[i].text) continue;
+            corrections[source[i]] = (source[i].text, snapshot[i].text);
+            source[i].text = snapshot[i].text;
+          }
+          if (corrections.isNotEmpty && m.markdown.isNotEmpty) {
+            m.markdownStale = true;
+          }
+          m.applyMinutes(structured!);
+        }
+        m.checkpoint = {
+          if (mode == MinuteMode.structured && cp.containsKey('markdownJob'))
+            'markdownJob': cp['markdownJob'],
+          if (mode == MinuteMode.markdown)
+            for (final key in ['agents', 'structuredJob', 'textModel'])
+              if (cp.containsKey(key)) key: cp[key],
+        };
+        await stage('纪要已生成', 1);
+      } catch (_) {
+        m.checkpoint = cp;
+        m.stage = previousProgress.$1;
+        m.progress = previousProgress.$2;
+        m.markdown = previousMarkdown.$1;
+        m.markdownRevisions = previousMarkdown.$2;
+        m.markdownStale = previousMarkdown.$3;
+        m.minutes = previousMinutes.$1;
+        m.revisions = previousMinutes.$2;
+        m.minutesStale = previousMinutes.$3;
+        // A user can pause and edit while the last vault write is pending.
+        // Undo only untouched proofreader edits, never the user's changes.
+        for (final e in corrections.entries) {
+          if (e.key.text == e.value.$2) e.key.text = e.value.$1;
+        }
+        if (original != _source(m, mode)) m.markTranscriptChanged();
+        rethrow;
+      }
     } on ProcessingFailure {
       rethrow;
     } catch (_) {

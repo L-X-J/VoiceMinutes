@@ -151,6 +151,59 @@ class Store extends ChangeNotifier {
   bool auto = false, notice = false, busy = false;
   bool autoUpdateCheck = true;
   bool onboarded = true;
+  MinuteMode defaultMinuteMode = MinuteMode.structured;
+  String markdownPrompt = defaultMarkdownPrompt;
+  bool _minuteSettingsConfigured = false;
+  Map<String, Object> get _minuteSettings => {
+    'defaultMinuteMode': defaultMinuteMode.name,
+    'markdownPrompt': markdownPrompt,
+    'minuteSettingsConfigured': _minuteSettingsConfigured,
+  };
+
+  void _loadMinuteSettings(Map options) {
+    final prompt = options['markdownPrompt'];
+    defaultMinuteMode = MinuteMode.parse(options['defaultMinuteMode']);
+    markdownPrompt = prompt is String && prompt.trim().isNotEmpty
+        ? prompt
+        : defaultMarkdownPrompt;
+    _minuteSettingsConfigured =
+        options['minuteSettingsConfigured'] == true ||
+        markdownPrompt != defaultMarkdownPrompt ||
+        defaultMinuteMode != MinuteMode.structured;
+  }
+
+  Future<void> setMinuteSettings(MinuteMode mode, String prompt) async {
+    if (prompt.trim().isEmpty) throw const FormatException('系统提示词不能为空');
+    if (busy || _savingPreferences) throw StateError('请等待保存完成');
+    final previous = _minuteSettings;
+    _savingPreferences = true;
+    defaultMinuteMode = mode;
+    markdownPrompt = prompt;
+    _minuteSettingsConfigured = true;
+    try {
+      await save();
+    } catch (_) {
+      _loadMinuteSettings(previous);
+      rethrow;
+    } finally {
+      _savingPreferences = false;
+      notifyListeners();
+    }
+  }
+
+  bool _savingPreferences = false;
+
+  MinuteMode modeFor(Meeting m) =>
+      m.minuteModeConfirmed ||
+          m.minutes.isNotEmpty ||
+          m.markdown.isNotEmpty ||
+          m.checkpoint.isNotEmpty
+      ? m.minuteMode
+      : defaultMinuteMode;
+
+  // Only the active, uncommitted text stream. Never saved or backed up.
+  final _markdownStream = StringBuffer();
+  String get markdownDraft => _markdownStream.toString();
   TextEndpoint? _configuredText;
   String textKey = '';
   TextEndpoint get textEndpoint =>
@@ -288,13 +341,35 @@ class Store extends ChangeNotifier {
       throw StateError('会议正在处理');
     }
     final before = m.minutes;
+    final stale = m.minutesStale;
     final history = m.revisions;
     m.applyMinutes(next);
+    m.minutesStale = stale;
     try {
       await save();
     } catch (_) {
       m.minutes = before;
       m.revisions = history;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> replaceMarkdown(Meeting m, String next) async {
+    if (m.status == 'processing' || m.status == 'recording' || busy) {
+      throw StateError('会议正在处理');
+    }
+    if (next == m.markdown) return;
+    final before = m.markdown;
+    final history = m.markdownRevisions;
+    final stale = m.markdownStale;
+    m.applyMarkdown(next);
+    m.markdownStale = stale;
+    try {
+      await save();
+    } catch (_) {
+      m.markdown = before;
+      m.markdownRevisions = history;
       notifyListeners();
       rethrow;
     }
@@ -306,7 +381,7 @@ class Store extends ChangeNotifier {
   Meeting? _activeMeeting;
   bool _pausedForEdit = false;
 
-  // Called synchronously before mutating transcript content, never on rename.
+  // Called before editing transcript input, including display names in Markdown.
   void pauseForTranscriptEdit(Meeting m) {
     if (_activeMeeting != m || !m.transcriptionComplete) return;
     _pausedForEdit = true;
@@ -318,8 +393,22 @@ class Store extends ChangeNotifier {
   String micState = 'idle', micError = '';
   double level = 0;
   Future<void>? _queue;
-  Future<void> init() async {
-    final path = await initializeLibrary();
+  // The final document and progress reach the vault together, before the
+  // background service is torn down. A restart there must not suggest paying
+  // to regenerate a document which has already committed successfully.
+  static void _recoverInterrupted(Meeting m) {
+    if (m.status != 'processing') return;
+    if (m.progress == 1 && m.hasMinutes(m.minuteMode) && m.stage == '纪要已生成') {
+      m.status = 'ready';
+      m.error = '';
+    } else {
+      m.status = 'failed';
+      m.error = '上次处理被中断，可从已保存的步骤继续';
+    }
+  }
+
+  Future<void> init({String? libraryPath}) async {
+    final path = libraryPath ?? await initializeLibrary();
     root = '$path/audio';
     db = await Vault.open(path);
     final rows = await db.readAll();
@@ -328,6 +417,7 @@ class Store extends ChangeNotifier {
         options['onboarded'] == true ||
         (options['onboarded'] == null &&
             (rows.isNotEmpty || options.isNotEmpty));
+    _loadMinuteSettings(options);
     theme = ThemeMode.values.byName(options['theme'] ?? 'system');
     workspace = options['workspace'] ?? '';
     auto = options['auto'] == true;
@@ -382,10 +472,7 @@ class Store extends ChangeNotifier {
     if (isBrowser && key.isEmpty) auto = false;
     for (final j in rows.values) {
       final m = Meeting.fromJson(j, root);
-      if (m.status == 'processing') {
-        m.status = 'failed';
-        m.error = '上次处理被中断，可从已保存的步骤继续';
-      }
+      _recoverInterrupted(m);
       meetings.add(m);
     }
     meetings.sort((a, b) => b.created.compareTo(a.created));
@@ -419,6 +506,7 @@ class Store extends ChangeNotifier {
     final records = <String, String>{
       '_settings': jsonEncode({
         'theme': theme.name,
+        ..._minuteSettings,
         'onboarded': onboarded,
         'textEndpoint': textEndpoint.toJson(),
         'auto': auto,
@@ -486,7 +574,7 @@ class Store extends ChangeNotifier {
       title: '${DateFormat('M月d日 HH:mm').format(DateTime.now())} 会议',
       dir: '$root/$id',
       audioEncrypted: encrypted ?? encryptAudio,
-    );
+    )..minuteMode = defaultMinuteMode;
   }
 
   Future<void> cancelImport() async {
@@ -677,13 +765,31 @@ class Store extends ChangeNotifier {
     }
   }
 
-  String estimate(Meeting m, {bool textOnly = false, String? asr}) {
+  String estimate(
+    Meeting m, {
+    bool textOnly = false,
+    String? asr,
+    MinuteMode? mode,
+    String? prompt,
+  }) {
+    textOnly = textOnly || m.transcriptionComplete;
     if (externalText) {
       final price = ModelCatalog.perMinute(asr ?? asrModel);
       final speech = !textOnly && price != null
           ? '转写约 ¥${(price * m.ms / 60000).toStringAsFixed(4)}。'
           : '';
       return '$speech文字推理由$textDestination 按实际用量结算，未计入估价';
+    }
+    if ((mode ?? modeFor(m)) == MinuteMode.markdown) {
+      final text = Pipeline.markdownEstimate(
+        m,
+        textEndpoint,
+        prompt ?? markdownPrompt,
+      );
+      final speech = textOnly ? 0.0 : ModelCatalog.perMinute(asr ?? asrModel);
+      if (text == null || speech == null) return '暂无完整估价，以百炼账单为准';
+      final total = text + speech * m.ms / 60000;
+      return '预计约 ¥${total.toStringAsFixed(4)}（含提示词及预计输出）';
     }
     final rate = textOnly
         ? ModelCatalog.perMinute(textModel)
@@ -700,6 +806,7 @@ class Store extends ChangeNotifier {
     BuildContext context,
     Meeting m, {
     bool regenerate = false,
+    MinuteMode? mode,
     bool automatic = false,
     bool resubmit = false,
   }) async {
@@ -711,7 +818,7 @@ class Store extends ChangeNotifier {
         (automatic && (m.quiet || m.archived || !automaticReady))) {
       return;
     }
-    if (regenerate && m.segments.isEmpty) {
+    if (regenerate && (m.segments.isEmpty || !m.transcriptionComplete)) {
       toast(context, '请先转写录音');
       return;
     }
@@ -752,86 +859,173 @@ class Store extends ChangeNotifier {
         selection == ModelCatalog.filetransAsr &&
         remaining >= 300000;
     var compress = isBrowser || (chooseUpload && compressLongAudio);
-    final changed =
-        !regenerate && Pipeline.modelsChanged(m, selection, endpoint.identity);
-    if (!automatic || changed || tooLong || resubmit || m.minutes.isNotEmpty) {
-      final modelInfo = '${endpoint.model} · ${endpoint.effortLabel}';
+    var chosen = mode ?? modeFor(m);
+    bool modelChanged() =>
+        !regenerate &&
+        Pipeline.modelsChanged(m, selection, endpoint.identity, mode: chosen);
+    final prompt = markdownPrompt;
+    var review = false;
+    if (!automatic ||
+        modelChanged() ||
+        tooLong ||
+        resubmit ||
+        m.hasMinutes(chosen)) {
+      final modelInfo = '${endpoint.model} · 推理强度 ${endpoint.effortLabel}';
       final models = textOnly
           ? '纪要 · $modelInfo'
           : '转写 · $selection\n纪要 · $modelInfo';
-      final fee = estimate(m, textOnly: textOnly || resume, asr: selection);
-      final summary = [
-        if (resubmit) '将放弃原任务编号并重新上传，可能重复计费。请先核对原任务状态。',
-        '$fee。费用随实际用量和重试变化，以服务方账单为准。',
-      ].join('\n\n');
-      final body = [
-        if (tooLong && !hasTask)
-          '当前模型最多支持 ${ModelCatalog.maxAudioMinutes(asrModel)} 分钟。本次可改用整场转写，保留原设置。',
-        models,
-        if (m.quiet && !textOnly && !resume)
-          '本机未检测到明显人声，转写可能没有结果且仍会计费。建议先回听录音。',
-        if (m.minutes.isNotEmpty) '生成成功后将覆盖现有纪要，包括手动编辑、对话修订和待办完成状态。',
-        if (externalText) '逐字稿与纪要内容将发送至$target。请确认信任该服务且已获授权。',
-        if (isBrowser &&
-            !textOnly &&
-            !resume &&
-            remaining >= 300000 &&
-            selection == ModelCatalog.filetransAsr)
-          '浏览器将在本地压缩为 MP3 后上传，约 22 MB/小时。请保持页面打开。',
-        if (!chooseUpload) summary,
-        if (changed) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
-        if (regenerate)
-          '将根据当前逐字稿重新生成并替换原纪要。'
-        else if (textOnly)
-          '仅发送文字至$target。'
-        else if (resume)
-          '沿用已提交的云端任务，不会重新上传。以上仅估算纪要费用，已提交的转写另行结算。结果链接有效期 24 小时。'
-        else ...[
-          if (offset > 0) '仅转写旧任务中未完成的录音，新增发言人编号与此前分开。',
-          if (selection == ModelCatalog.filetransAsr)
-            '将录音作为一个文件上传至百炼临时存储，链接有效期 48 小时。请确保已获参会人授权。'
-          else
-            '将整段录音发送至百炼，请确保已获参会人授权。',
-          if (m.status == 'failed' && !resubmit) '超时未确认的请求可能重复计费。',
-        ],
-      ].join('\n\n');
-      if (!await confirm(
-        context,
-        resubmit
-            ? '重新提交并计费？'
-            : resume
-            ? '继续查询原任务？'
-            : tooLong
-            ? '本次改用整场转写？'
-            : changed
-            ? '确认更换处理模型？'
-            : regenerate
-            ? '重新生成纪要？'
-            : '开始云端处理？',
-        body,
-        resubmit ? '重新提交' : '确认处理',
-        beforeMessage: chooseUpload
-            ? _uploadChoice(
-                remaining,
-                compress,
-                summary,
-                (value) => compress = value,
-              )
-            : null,
-      )) {
-        return;
-      }
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) {
+            final changed = modelChanged();
+            final markdown = chosen == MinuteMode.markdown;
+            final job = m.checkpoint['markdownJob'];
+            final snapshot =
+                markdown &&
+                    !regenerate &&
+                    !changed &&
+                    job is Map &&
+                    job['prompt'] is String
+                ? job['prompt'] as String
+                : prompt;
+            final fee = estimate(
+              m,
+              textOnly: textOnly || resume,
+              asr: selection,
+              mode: chosen,
+              prompt: snapshot,
+            );
+            final summary = [
+              if (resubmit) '将放弃原任务编号并重新上传，可能重复计费。请先核对原任务状态。',
+              '$fee。费用随实际用量和重试变化，以服务方账单为准。',
+            ].join('\n\n');
+            final body = [
+              if (tooLong && !hasTask)
+                '当前模型最多支持 ${ModelCatalog.maxAudioMinutes(asrModel)} 分钟。本次可改用整场转写，保留原设置。',
+              if (m.quiet && !textOnly && !resume)
+                '本机未检测到明显人声，转写可能没有结果且仍会计费。建议先回听录音。',
+              if (m.hasMinutes(chosen))
+                '成功后将覆盖现有纪要（仅${chosen.label}），包括手动修改和对话修订。原版本会保存在该模式的历史中。',
+              if (markdown)
+                '逐字稿、发言人显示名、时间和系统提示词将发送至$target。请确认已获授权。'
+              else if (externalText)
+                '逐字稿与纪要内容将发送至$target。请确认信任该服务且已获授权。',
+              if (snapshot != prompt) '继续任务会沿用上次的系统提示词。如需使用新提示词，请重新生成。',
+              if (isBrowser &&
+                  !textOnly &&
+                  !resume &&
+                  remaining >= 300000 &&
+                  selection == ModelCatalog.filetransAsr)
+                '浏览器将在本地压缩为 MP3 后上传，约 22 MB/小时。请保持页面打开。',
+              if (changed) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
+              if (textOnly)
+                '仅发送文字至$target，无需重新上传或转写录音。'
+              else if (resume)
+                '沿用已提交的云端任务，不会重新上传。以上仅估算纪要费用，已提交的转写另行结算。结果链接有效期 24 小时。'
+              else ...[
+                if (offset > 0) '仅转写旧任务中未完成的录音，新增发言人编号与此前分开。',
+                if (selection == ModelCatalog.filetransAsr)
+                  '将录音作为一个文件上传至百炼临时存储，链接有效期 48 小时。请确保已获参会人授权。'
+                else
+                  '将整段录音发送至百炼，请确保已获参会人授权。',
+                if (m.status == 'failed' && !resubmit) '超时未确认的请求可能重复计费。',
+              ],
+            ].join('\n\n');
+            return AlertDialog(
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 24,
+              ),
+              title: Text(
+                resubmit
+                    ? '重新提交并计费？'
+                    : resume
+                    ? '继续查询原任务？'
+                    : tooLong
+                    ? '本次改用整场转写？'
+                    : changed
+                    ? '确认更换处理模型？'
+                    : regenerate
+                    ? '重新生成纪要？'
+                    : '开始云端处理？',
+              ),
+              content: SizedBox(
+                width: 460,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('本场纪要模式', style: Theme.of(ctx).textTheme.titleSmall),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        children: [
+                          for (final value in MinuteMode.values)
+                            ChoiceChip(
+                              selected: value == chosen,
+                              label: Text(value.label),
+                              onSelected: (_) => update(() => chosen = value),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(models),
+                      const SizedBox(height: 8),
+                      if (chooseUpload)
+                        _uploadChoice(
+                          remaining,
+                          compress,
+                          summary,
+                          (v) => compress = v,
+                        )
+                      else
+                        Text(summary),
+                      if (!textOnly)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text('转写后先核对发言人'),
+                          subtitle: const Text('暂停在逐字稿，确认后再生成纪要'),
+                          value: review,
+                          onChanged: (v) => update(() => review = v ?? false),
+                        ),
+                      const Divider(height: 24),
+                      Text(body),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(resubmit ? '重新提交' : '确认处理'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (accepted != true) return;
     }
+    final changed = modelChanged();
     if (running || busy || !meetings.contains(m) || !context.mounted) return;
     if (textEndpoint.identity != endpoint.identity) return;
     m.archived = false;
-    if (regenerate) m.checkpoint.clear();
+    m.minuteMode = chosen;
+    m.minuteModeConfirmed = true;
+    if (regenerate) Pipeline.resetMinutes(m, chosen);
     if (resubmit) m.checkpoint.remove('taskId');
     m.status = 'processing';
     m.error = '';
     m.stage = '准备处理会议';
     m.progress = 0;
-    Timer? watchdog;
+    Timer? watchdog, streamRefresh;
     bool serviceLost = false, pending = false;
     try {
       final p = Pipeline(
@@ -900,8 +1094,18 @@ class Store extends ChangeNotifier {
           await updateProgress();
         },
         allowModelChange: changed,
+        markdownPrompt: prompt,
+        stopAfterTranscription: review,
+        onMarkdownDelta: (chunk) {
+          if (_active != p) return;
+          _markdownStream.write(chunk);
+          streamRefresh ??= Timer(const Duration(milliseconds: 100), () {
+            streamRefresh = null;
+            if (_active == p) notifyListeners();
+          });
+        },
       );
-      m.status = 'ready';
+      m.status = review ? 'transcribed' : 'ready';
     } catch (e) {
       if (_pausedForEdit) {
         m.status = 'transcribed';
@@ -914,6 +1118,8 @@ class Store extends ChangeNotifier {
       }
     } finally {
       watchdog?.cancel();
+      streamRefresh?.cancel();
+      _markdownStream.clear();
       _endingCloud = true;
       _active = null;
       _activeMeeting = null;
@@ -930,7 +1136,11 @@ class Store extends ChangeNotifier {
       }
       backgroundProcessing = false;
       _endingCloud = false;
-      await save();
+      try {
+        await save();
+      } catch (_) {
+        if (context.mounted) toast(context, '任务状态未能保存，请检查可用空间，重试前核对已有结果');
+      }
     }
   }
 
@@ -944,6 +1154,7 @@ class Store extends ChangeNotifier {
       if (!restore) {
         final data = jsonEncode({
           'version': 1,
+          if (_minuteSettingsConfigured) 'minuteSettings': _minuteSettings,
           'meetings': meetings.map((m) => m.toJson()).toList(),
         });
         return await audio.invokeMethod<bool>('backup', {
@@ -972,11 +1183,18 @@ class Store extends ChangeNotifier {
             ...j as Map<String, dynamic>,
             'audioEncrypted': true,
           }, root);
+          _recoverInterrupted(m);
           if (meetings.any((e) => e.id == m.id) ||
               imported.any((e) => e.id == m.id)) {
             continue;
           }
           if (await restoreAudio('$staging/${m.id}', m.dir)) imported.add(m);
+        }
+        final previous = _minuteSettings;
+        final preferences = data['minuteSettings'];
+        // Never replace local preferences, credentials or cloud consent.
+        if (!_minuteSettingsConfigured && preferences is Map && !auto) {
+          _loadMinuteSettings(preferences);
         }
         meetings.addAll(imported);
         meetings.sort((a, b) => b.created.compareTo(a.created));
@@ -985,6 +1203,7 @@ class Store extends ChangeNotifier {
           saved = true;
         } catch (_) {
           meetings.removeWhere(imported.contains);
+          _loadMinuteSettings(previous);
           rethrow;
         }
         return true;

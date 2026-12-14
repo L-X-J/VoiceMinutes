@@ -29,7 +29,8 @@ class ModelCatalog {
   static const pricingNote =
       '北京地域人民币参考价，优先使用本次查询的标准首档价，内置价核对日期为 2026-12-12。'
       '转写每分钟按 780 个音频输入、310 个文本输出 Token 估算，音频理解另计 30 个提示词输入 Token。'
-      '纪要各步骤合计按输入 2000、输出 500 Token 估算。'
+      '每分钟合计价以结构化纪要为例，按输入 2000、输出 500 Token 估算。'
+      '自由 Markdown 在处理前按提示词、逐字稿和预计输出单独估算。'
       '实际费用受语速、文本长度、阶梯、重试与折扣影响，以百炼账单为准。';
 
   static const _speech = {
@@ -83,6 +84,12 @@ class ModelCatalog {
     String n(double v) => v.toString().replaceFirst(RegExp(r'\.0$'), '');
     final suffix = _rates.containsKey(id) ? ' · 在线' : ' · 内置';
     return '输入 ${n(rate.input)}、输出 ${n(rate.output)} 元/百万 Token$suffix';
+  }
+
+  static double? textCost(String id, int inputTokens, int outputTokens) {
+    final rate = _rate(id);
+    if (rate == null || !isText(id)) return null;
+    return (inputTokens * rate.input + outputTokens * rate.output) / 1000000;
   }
 
   static double? perMinute(String id) {

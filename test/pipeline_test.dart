@@ -282,6 +282,82 @@ void main() {
     expect(m.checkpoint, isEmpty);
   });
 
+  test('one ASR, optional speaker review, both modes and regeneration share paid speech', () async {
+    var m = _meeting()..minuteMode = MinuteMode.markdown;
+    var reads = 0, speech = 0, structured = 0, markdown = 0;
+    final client = MockClient((req) async {
+      final body = jsonDecode(utf8.decode(req.bodyBytes));
+      if (body['model'] == Bailian.asrModel) {
+        speech++;
+        expect(m.checkpoint['markdownJob']['prompt'], '首次提示词');
+        return _asrOutput({
+          'sentences': [
+            {
+              'begin_time': 0,
+              'end_time': 2000,
+              'speaker_id': 1,
+              'text': '预算是1000元',
+            },
+          ],
+        });
+      }
+      final system = body['messages'].first['content'] as String;
+      if (body['response_format'] != null) {
+        structured++;
+        expect(body.toString(), isNot(contains('已核对')));
+        return _reply(_content(_role(system)));
+      }
+      markdown++;
+      expect(system, markdown == 1 ? '首次提示词' : '新提示词');
+      expect(body.toString(), contains('已核对'));
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'choices': [
+              {
+                'finish_reason': 'stop',
+                'message': {'content': '# 第 $markdown 版'},
+              },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+    Future<void> generate({bool review = false}) =>
+        Pipeline(key: 'mock', client: client).run(
+          m,
+          read: (a, b) {
+            reads++;
+            return _read(a, b);
+          },
+          stopAfterTranscription: review,
+          markdownPrompt: review ? '首次提示词' : '新提示词',
+          save: () async {},
+        );
+
+    await generate(review: true);
+    expect(m.transcriptionComplete, true);
+    expect((speech, markdown, structured), (1, 0, 0));
+    m = Meeting.fromJson(jsonDecode(jsonEncode(m.toJson())), '/');
+    m.names[m.segments.single.speaker] = '已核对';
+    await generate();
+    expect(m.minutes, isEmpty);
+    expect(m.markdown, '# 第 1 版');
+    m.minuteMode = MinuteMode.structured;
+    await generate();
+    expect(m.segments.single.text, '预算是1000元。');
+    expect(m.markdownStale, true);
+    expect(m.minutes['summary'], '项目进度');
+    m.minuteMode = MinuteMode.markdown;
+    await generate();
+    expect(m.markdownStale, false);
+    expect(m.minutes['summary'], '项目进度');
+    expect(m.markdownRevisions.single['markdown'], '# 第 1 版');
+    expect(m.revisions, isEmpty);
+    expect((reads, speech, markdown, structured), (1, 1, 2, 4));
+  });
+
   test('legacy in-flight checkpoint tracks historical default ASR', () async {
     final m = _meeting()..checkpoint['cursor'] = 500;
     expect(
