@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'platforms/bridge.dart' show isBrowser;
 
 import 'ai/bailian.dart';
+import 'models.dart';
 import 'store.dart';
+import 'ui/settings_guard.dart';
 
 typedef VerifiedTextService = ({TextEndpoint endpoint, String secret});
 
@@ -121,7 +123,7 @@ class _TextServicePageState extends State<TextServicePage> {
     if (!await confirm(
           context,
           '验证纪要服务？',
-          '${ep.label}\n思考强度 · ${ep.effortLabel}\n$address\n\n向上述服务发送固定短句，检查结构和原句引用，可能计费。不会发送会议或录音。请确认服务地址可信。',
+          '${ep.label}\n思考强度 · ${ep.effortLabel}\n$address\n\n向上述服务发送固定短句，检查${store.defaultMinuteMode.label}输出，可能计费。不会发送会议、录音或自定义提示词。请确认服务地址可信。',
           '开始验证',
         ) ||
         !mounted) {
@@ -142,9 +144,13 @@ class _TextServicePageState extends State<TextServicePage> {
           textEndpoint: ep,
           textKey: secret,
         );
-        await client!.probeText();
+        await client!.probeText(
+          markdown: store.defaultMinuteMode == MinuteMode.markdown,
+        );
       }
-      if (mounted) Navigator.pop<VerifiedTextService>(context, selection);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop<VerifiedTextService>(context, selection);
+      }
     } on ProcessingFailure catch (e) {
       if (mounted) setState(() => problem = e.message);
     } catch (_) {
@@ -185,7 +191,18 @@ class _TextServicePageState extends State<TextServicePage> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SettingsGuard(
+    changed:
+        provider != initial.provider ||
+        effort != initial.effort ||
+        modelId != initial.model ||
+        strict != initial.strictSchema ||
+        url.text != initial.baseUrl ||
+        key.text.isNotEmpty,
+    child: _screen(context),
+  );
+
+  Widget _screen(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final options = TextEndpoint.efforts(provider, modelId);
@@ -251,14 +268,17 @@ class _TextServicePageState extends State<TextServicePage> {
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('严格 JSON Schema'),
-                subtitle: const Text('关闭时使用 JSON Object。节点需支持结构化输出。'),
+                subtitle: const Text(
+                  '仅作用于结构化纪要，关闭时使用 JSON Object。自由 Markdown 不指定输出格式。',
+                ),
                 value: strict,
                 onChanged: checking ? null : (v) => setState(() => strict = v),
               ),
             ] else if (!local) ...[
               title('DeepSeek 模型'),
               Wrap(
-                spacing: 8,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
                   for (final id in TextEndpoint.deepseekModels)
                     ChoiceChip(
@@ -283,8 +303,8 @@ class _TextServicePageState extends State<TextServicePage> {
               ),
             title('思考强度'),
             Wrap(
-              spacing: 8,
-              runSpacing: 4,
+              spacing: 12,
+              runSpacing: 10,
               children: [
                 for (final level in options)
                   ChoiceChip(
@@ -309,7 +329,7 @@ class _TextServicePageState extends State<TextServicePage> {
             ),
             const SizedBox(height: 14),
             Text(
-              '录音仅交给百炼转写。逐字稿、纪要和修订对话会发送给选定的文字服务。更换服务会移除上一个外部服务的本机密钥，并暂停自动处理。',
+              '录音仅交给百炼转写。逐字稿、纪要和修订对话会发送给选定的文字服务。自由 Markdown 还会发送系统提示词和发言人显示名。更换服务会移除上一个外部服务的本机密钥，并暂停自动处理。',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
             ),
           ],

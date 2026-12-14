@@ -86,6 +86,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(app());
+    await tester.scrollUntilVisible(
+      find.text('创建加密备份'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     await press(tester, '创建加密备份');
     await tester.enterText(find.byType(TextField).first, 'short');
     await press(tester, '选择保存位置');

@@ -9,10 +9,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'ai/bailian.dart';
 import 'model_settings.dart';
+import 'models.dart';
 import 'onboarding.dart';
 import 'updates.dart';
 import 'pipeline.dart';
 import 'store.dart';
+import 'ui/settings_guard.dart';
+
+part 'ui/settings_window.dart';
+part 'ui/minute_settings.dart';
 
 const _docs = 'https://help.aliyun.com/zh/model-studio/';
 const _console = 'https://bailian.console.aliyun.com/cn-beijing/';
@@ -115,21 +120,25 @@ Widget _divider() => const Divider(indent: 54, height: 1, thickness: 0.45);
 Future<void> _show(BuildContext context, Widget page) =>
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => page));
 
-class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+class _Overview extends StatefulWidget {
+  const _Overview({
+    required this.category,
+    required this.info,
+    required this.select,
+    required this.close,
+  });
+  final _Category? category;
+  final Future<InstalledAppInfo> info;
+  final ValueChanged<_Category> select;
+  final VoidCallback close;
+
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  State<_Overview> createState() => _OverviewState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _OverviewState extends State<_Overview> {
   bool _backingUp = false;
-  final _appInfo = installedAppInfo();
-
-  @override
-  void initState() {
-    super.initState();
-    _registerLicenses();
-  }
+  Future<InstalledAppInfo> get _appInfo => widget.info;
 
   Future<void> _theme() async {
     final mode = await showModalBottomSheet<ThemeMode>(
@@ -195,7 +204,7 @@ class _SettingsPageState extends State<SettingsPage> {
             '去设置',
           ) &&
           mounted) {
-        await Navigator.of(context).pushNamed('/key');
+        widget.select(_Category.key);
       }
       return;
     }
@@ -207,7 +216,7 @@ class _SettingsPageState extends State<SettingsPage> {
         !await confirm(
           context,
           '开启自动处理？',
-          '录音结束或导入成功后，声笺会自动将录音发至阿里云百炼，文字发至${store.textDestination}（${store.textEndpoint.model}），按所选模型计费。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。'
+          '录音结束或导入成功后，声笺会自动将录音发至阿里云百炼，文字发至${store.textDestination}（${store.textEndpoint.model}），按所选模型计费。默认生成${store.defaultMinuteMode.label}，自由 Markdown 会发送系统提示词和发言人显示名。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。'
               '${supportsUploadChoice && !store.compressLongAudio ? '\n\n当前默认直接上传 WAV，每小时约 115.2 MB。' : ''}',
           '同意并开启',
         )) {
@@ -270,220 +279,263 @@ class _SettingsPageState extends State<SettingsPage> {
     builder: (context, _) {
       final connected = store.key.isNotEmpty;
       final colors = Theme.of(context).colorScheme;
+      final category = widget.category;
+      final narrow = category == null;
+      final general = narrow || category == _Category.general;
+      final recording = narrow || category == _Category.recording;
+      final backup = narrow || category == _Category.backup;
+      final about = narrow || category == _Category.about;
       return Scaffold(
-        appBar: AppBar(title: const Text('设置')),
+        appBar: AppBar(
+          leading: narrow ? BackButton(onPressed: widget.close) : null,
+          automaticallyImplyLeading: !narrow,
+          title: Text(category?.label ?? '设置'),
+        ),
         body: SafeArea(
           top: false,
           child: ListView(
             padding: _insets,
             children: [
-              _panel(context, [
-                ListTile(
-                  contentPadding: const EdgeInsets.all(16),
-                  leading: Image.asset(
-                    'assets/branding/icon-rounded.png',
-                    cacheWidth: 152,
-                    width: 52,
-                    height: 52,
+              if (general || about)
+                _panel(context, [
+                  ListTile(
+                    contentPadding: const EdgeInsets.all(16),
+                    leading: Image.asset(
+                      'assets/branding/icon-rounded.png',
+                      cacheWidth: 152,
+                      width: 52,
+                      height: 52,
+                    ),
+                    title: const Text(
+                      '声笺',
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: FutureBuilder<InstalledAppInfo>(
+                      future: _appInfo,
+                      builder: (_, snapshot) {
+                        final info = snapshot.data ?? fallbackAppInfo;
+                        return Text(
+                          'VoiceMinutes   ·   v${info.version}+${info.build}',
+                        );
+                      },
+                    ),
                   ),
-                  title: const Text(
-                    '声笺',
-                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: FutureBuilder<InstalledAppInfo>(
-                    future: _appInfo,
-                    builder: (_, snapshot) {
-                      final info = snapshot.data ?? fallbackAppInfo;
-                      return Text('VoiceMinutes   ·   v${info.version}');
-                    },
-                  ),
-                ),
-              ]),
-              _section(context, '智能处理'),
-              _panel(context, [
-                _row(
-                  Icons.key_rounded,
-                  '阿里云百炼',
-                  () => Navigator.of(context).pushNamed('/key'),
-                  note: connected
-                      ? (isBrowser
-                            ? '当前页面已配置 API Key'
-                            : '已保存 API Key   ·   北京地域')
-                      : '获取 API Key，连接转写与纪要服务',
-                  end: Icon(
-                    connected
-                        ? Icons.verified_user_outlined
-                        : Icons.chevron_right,
-                    color: connected ? _accent(context) : null,
-                    size: 21,
-                  ),
-                ),
-                _divider(),
-                _row(
-                  Icons.tune_rounded,
-                  '模型与费用',
-                  () => _show(context, const ModelSettingsPage()),
-                  note:
-                      '${store.asrModel}\n${store.textEndpoint.model} · ${store.textEndpoint.effortLabel}',
-                ),
-                if (supportsUploadChoice) ...[
-                  _divider(),
+                ]),
+              if (general) _section(context, '智能处理'),
+              if (general)
+                _panel(context, [
+                  if (narrow) ...[
+                    _row(
+                      Icons.key_rounded,
+                      '阿里云百炼',
+                      () => widget.select(_Category.key),
+                      note: connected
+                          ? (isBrowser
+                                ? '当前页面已配置 API Key'
+                                : '已保存 API Key   ·   北京地域')
+                          : '获取 API Key，连接转写与纪要服务',
+                      end: Icon(
+                        connected
+                            ? Icons.verified_user_outlined
+                            : Icons.chevron_right,
+                        color: connected ? _accent(context) : null,
+                        size: 21,
+                      ),
+                    ),
+                    _divider(),
+                    _row(
+                      Icons.tune_rounded,
+                      '模型与费用',
+                      () => widget.select(_Category.models),
+                      note:
+                          '${store.asrModel}\n${store.textEndpoint.model} · ${store.textEndpoint.effortLabel}',
+                    ),
+                    _divider(),
+                    _row(
+                      Icons.article_outlined,
+                      '纪要设置',
+                      () => widget.select(_Category.minutes),
+                      note:
+                          '默认生成${store.defaultMinuteMode.label} · 编辑 Markdown 系统提示词',
+                    ),
+                    _divider(),
+                  ],
                   _row(
-                    Icons.cloud_upload_outlined,
-                    '长录音压缩上传',
-                    store.changingUpload
-                        ? null
-                        : () => _uploadCompression(!store.compressLongAudio),
-                    note: store.compressLongAudio
-                        ? '5–120 分钟文件转写默认压缩为 AAC，约 22 MB/小时。关闭可直接上传 WAV'
-                        : '5–120 分钟文件转写默认直接上传 WAV，约 115.2 MB/小时',
+                    Icons.auto_awesome_outlined,
+                    '自动转写与生成纪要',
+                    () => _auto(!store.auto),
+                    note:
+                        '自动上传语音和文字，按用量计费。默认生成${store.defaultMinuteMode.label}',
                     end: Switch(
-                      value: store.compressLongAudio,
-                      onChanged: store.changingUpload
-                          ? null
-                          : _uploadCompression,
+                      value: store.auto,
+                      onChanged: _auto,
                       activeTrackColor: _accent(context),
                     ),
                   ),
-                ],
-                _divider(),
-                _row(
-                  Icons.auto_awesome_outlined,
-                  '自动转写与生成纪要',
-                  () => _auto(!store.auto),
-                  note: '自动上传语音和文字，按用量计费',
-                  end: Switch(
-                    value: store.auto,
-                    onChanged: _auto,
-                    activeTrackColor: _accent(context),
-                  ),
-                ),
-              ]),
-              _section(context, isBrowser ? '浏览器数据' : '本机数据'),
-              if (isBrowser)
+                ]),
+              if (recording || backup)
+                _section(context, isBrowser ? '浏览器数据' : '本机数据'),
+              if (isBrowser && (recording || backup))
                 const Padding(
                   padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
                   child: Text(
                     '会议只保存在本浏览器的当前站点。无痕窗口关闭、清理网站数据或空间不足可能导致资料丢失。请定期下载加密备份。',
                   ),
                 ),
-              _panel(context, [
-                _row(
-                  store.encryptAudio
-                      ? Icons.lock_outline_rounded
-                      : Icons.lock_open_rounded,
-                  '本机录音加密',
-                  store.changingEncryption
-                      ? null
-                      : () =>
-                            chooseAudioEncryption(context, !store.encryptAudio),
-                  note: store.encryptAudio
-                      ? '保护新录音和导入的音频。已有会议不变'
-                      : isBrowser
-                      ? '新音频将明文保存在浏览器中。已有会议不变'
-                      : '新音频将明文保存在应用私有目录。已有会议不变',
-                  end: Switch(
-                    value: store.encryptAudio,
-                    onChanged: store.changingEncryption
+              if (recording)
+                _panel(context, [
+                  _row(
+                    store.encryptAudio
+                        ? Icons.lock_outline_rounded
+                        : Icons.lock_open_rounded,
+                    '本机录音加密',
+                    store.changingEncryption
                         ? null
-                        : (value) => chooseAudioEncryption(context, value),
-                    activeTrackColor: _accent(context),
-                  ),
-                ),
-                _divider(),
-                _row(
-                  Icons.lock_outline_rounded,
-                  '创建加密备份',
-                  _backingUp ? null : () => _backup(false),
-                  note: '共 ${store.meetings.length} 场会议，不含 API Key',
-                ),
-                _divider(),
-                _row(
-                  Icons.restore_rounded,
-                  '从备份恢复',
-                  _backingUp ? null : () => _backup(true),
-                  note: '恢复的录音一律加密，跳过重复会议',
-                ),
-                if (_backingUp) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      store.busyLabel.isNotEmpty ? store.busyLabel : '正在准备备份文件',
+                        : () => chooseAudioEncryption(
+                            context,
+                            !store.encryptAudio,
+                          ),
+                    note: store.encryptAudio
+                        ? '保护新录音和导入的音频。已有会议不变'
+                        : isBrowser
+                        ? '新音频将明文保存在浏览器中。已有会议不变'
+                        : '新音频将明文保存在应用私有目录。已有会议不变',
+                    end: Switch(
+                      value: store.encryptAudio,
+                      onChanged: store.changingEncryption
+                          ? null
+                          : (value) => chooseAudioEncryption(context, value),
+                      activeTrackColor: _accent(context),
                     ),
                   ),
-                  const LinearProgressIndicator(),
-                ],
-              ]),
-              if (!isBrowser &&
+                  if (supportsUploadChoice) ...[
+                    _divider(),
+                    _row(
+                      Icons.cloud_upload_outlined,
+                      '长录音压缩上传',
+                      store.changingUpload
+                          ? null
+                          : () => _uploadCompression(!store.compressLongAudio),
+                      note: store.compressLongAudio
+                          ? '5–120 分钟文件转写默认压缩为 AAC，约 22 MB/小时。关闭可直接上传 WAV'
+                          : '5–120 分钟文件转写默认直接上传 WAV，约 115.2 MB/小时',
+                      end: Switch(
+                        value: store.compressLongAudio,
+                        onChanged: store.changingUpload
+                            ? null
+                            : _uploadCompression,
+                        activeTrackColor: _accent(context),
+                      ),
+                    ),
+                  ],
+                ]),
+              if (narrow) const SizedBox(height: 12),
+              if (backup)
+                _panel(context, [
+                  _row(
+                    Icons.lock_outline_rounded,
+                    '创建加密备份',
+                    _backingUp ? null : () => _backup(false),
+                    note: '共 ${store.meetings.length} 场会议，不含 API Key',
+                  ),
+                  _divider(),
+                  _row(
+                    Icons.restore_rounded,
+                    '从备份恢复',
+                    _backingUp ? null : () => _backup(true),
+                    note: '恢复的录音一律加密，跳过重复会议',
+                  ),
+                  if (_backingUp) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: Text(
+                        store.busyLabel.isNotEmpty
+                            ? store.busyLabel
+                            : '正在准备备份文件',
+                      ),
+                    ),
+                    const LinearProgressIndicator(),
+                  ],
+                ]),
+              if (about &&
+                  !isBrowser &&
                   Theme.of(context).platform == TargetPlatform.android) ...[
                 _section(context, '版本更新'),
                 _panel(context, [UpdateTile(info: _appInfo)]),
               ],
-              _section(context, '通用'),
-              _panel(context, [
-                _row(
-                  Icons.brightness_6_outlined,
-                  '外观',
-                  _theme,
-                  note: _themeNames[store.theme],
-                ),
-                _divider(),
-                _row(
-                  Icons.explore_outlined,
-                  '新手引导',
-                  () => _show(
-                    context,
-                    Builder(
-                      builder: (ctx) => OnboardingPage(
-                        onFinish: () => Navigator.of(ctx).pop(),
+              if (general || about) _section(context, '通用'),
+              if (general || about)
+                _panel(context, [
+                  if (general)
+                    _row(
+                      Icons.brightness_6_outlined,
+                      '外观',
+                      _theme,
+                      note: _themeNames[store.theme],
+                    ),
+                  if (narrow) _divider(),
+                  if (about) ...[
+                    _row(
+                      Icons.explore_outlined,
+                      '新手引导',
+                      () => _show(
+                        context,
+                        Builder(
+                          builder: (ctx) => OnboardingPage(
+                            onFinish: () => Navigator.of(ctx).pop(),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                _divider(),
-                _row(
-                  Icons.help_outline_rounded,
-                  '使用帮助',
-                  () => _show(context, const _InfoPage(privacy: false)),
-                ),
-                _divider(),
-                _row(
-                  Icons.privacy_tip_outlined,
-                  '隐私与数据',
-                  () => _show(context, const _InfoPage(privacy: true)),
-                ),
-                _divider(),
-                _row(Icons.description_outlined, '使用许可与第三方声明', () async {
-                  final info = await _appInfo;
-                  if (!context.mounted) return;
-                  showLicensePage(
-                    context: context,
-                    applicationName: '声笺',
-                    applicationVersion: info.version,
-                    applicationIcon: Image.asset(
-                      'assets/branding/icon-rounded.png',
-                      cacheWidth: 120,
-                      width: 40,
+                    _divider(),
+                    _row(
+                      Icons.help_outline_rounded,
+                      '使用帮助',
+                      () => _show(context, const _InfoPage(privacy: false)),
                     ),
-                    applicationLegalese:
-                        'VoiceMinutes · Sustainable Use License 1.0',
-                  );
-                }),
-              ]),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
-                child: Text(
-                  '支持个人和企业内部免费使用，禁止收费转售。云端费用由所选服务商按实际用量结算。',
-                  style: TextStyle(
-                    height: 1.6,
-                    fontSize: 12,
-                    color: colors.onSurfaceVariant,
+                    _divider(),
+                    _row(
+                      Icons.privacy_tip_outlined,
+                      '隐私与数据',
+                      () => _show(context, const _InfoPage(privacy: true)),
+                    ),
+                    _divider(),
+                    _row(Icons.description_outlined, '使用许可与第三方声明', () async {
+                      final info = await _appInfo;
+                      if (!context.mounted) return;
+                      showLicensePage(
+                        context: context,
+                        applicationName: '声笺',
+                        applicationVersion: info.version,
+                        applicationIcon: Image.asset(
+                          'assets/branding/icon-rounded.png',
+                          cacheWidth: 120,
+                          width: 40,
+                        ),
+                        applicationLegalese:
+                            'VoiceMinutes · Sustainable Use License 1.0',
+                      );
+                    }),
+                  ],
+                ]),
+              if (about)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
+                  child: Text(
+                    '支持个人和企业内部免费使用，禁止收费转售。云端费用由所选服务商按实际用量结算。',
+                    style: TextStyle(
+                      height: 1.6,
+                      fontSize: 12,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -522,10 +574,10 @@ class _PasswordDialogState extends State<_PasswordDialog> {
             children: [
               Text(
                 restore
-                    ? '从备份导入录音和会议内容，保留本机已有会议，跳过重复项。请只恢复可信的文件。'
+                    ? '从备份导入录音和会议内容，跳过重复会议。仅在未开启自动处理时填入尚未配置的纪要设置。请只恢复可信的文件。'
                     : isBrowser
-                    ? '备份包含标准化录音和会议内容，不含 API Key。请另行下载导入的原件。请妥善保管密码，遗失后无法恢复。'
-                    : '备份包含录音和会议内容，不含 API Key。请妥善保管密码，遗失后无法恢复。',
+                    ? '加密备份包含标准化录音、会议内容、纪要提示词和任务断点，不含 API Key。请另行下载导入的原件。请妥善保管密码，遗失后无法恢复。'
+                    : '加密备份包含录音、会议内容、纪要提示词和任务断点，不含 API Key。请妥善保管密码，遗失后无法恢复。',
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -603,12 +655,10 @@ class _KeyPageState extends State<KeyPage> {
   }
 
   void _reset(String _) {
-    if (_message.isNotEmpty) {
-      setState(() {
-        _message = '';
-        _success = false;
-      });
-    }
+    setState(() {
+      _message = '';
+      _success = false;
+    });
   }
 
   Future<void> _test() async {
@@ -616,7 +666,7 @@ class _KeyPageState extends State<KeyPage> {
     if (!await confirm(
           context,
           '测试两个模型？',
-          '将使用 ${store.asrModel} 和 ${store.textEndpoint.model}。向百炼发送内置短音频，向${store.textDestination}发送测试文字，不会使用你的会议。按实际调用计费。',
+          '将使用 ${store.asrModel} 和 ${store.textEndpoint.model}。向百炼发送内置短音频，向${store.textDestination}发送${store.defaultMinuteMode.label}测试文字，不会使用你的会议或自定义提示词。按实际调用计费。',
           '开始测试',
         ) ||
         !mounted) {
@@ -638,7 +688,9 @@ class _KeyPageState extends State<KeyPage> {
         textKey: store.textKey,
       );
       _probe = probe;
-      await probe.test();
+      await probe.test(
+        markdown: store.defaultMinuteMode == MinuteMode.markdown,
+      );
       _success = true;
       _message = '转写和纪要模型均已连接。';
     } on ProcessingFailure catch (e) {
@@ -660,7 +712,7 @@ class _KeyPageState extends State<KeyPage> {
     if (delete &&
         !await confirm(
           context,
-          '移除本机 API Key？',
+          isBrowser ? '移除本页 API Key？' : '移除本机 API Key？',
           '同时关闭自动处理。不影响已保存的会议。若要撤销密钥，请前往百炼控制台删除。',
           '移除',
         )) {
@@ -674,7 +726,14 @@ class _KeyPageState extends State<KeyPage> {
         delete ? '' : _space.text.trim(),
       );
       if (!mounted) return;
-      toast(context, delete ? '已移除本机密钥' : '百炼配置已保存');
+      toast(
+        context,
+        delete
+            ? '已移除密钥'
+            : isBrowser
+            ? '百炼配置仅本页有效'
+            : '百炼配置已保存',
+      );
       Navigator.of(context).pop();
     } catch (_) {
       if (mounted) toast(context, '无法更新安全存储，请稍后重试');
@@ -684,7 +743,13 @@ class _KeyPageState extends State<KeyPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SettingsGuard(
+    changed: _key.text.isNotEmpty || _space.text != store.workspace,
+    saving: _busy && _probe == null,
+    child: _screen(context),
+  );
+
+  Widget _screen(BuildContext context) {
     final color = _accent(context);
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
@@ -731,6 +796,7 @@ class _KeyPageState extends State<KeyPage> {
                       TextFormField(
                         controller: _key,
                         autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
                         enableSuggestions: false,
                         readOnly: _busy,
                         obscureText: _hidden,
@@ -825,15 +891,27 @@ class _KeyPageState extends State<KeyPage> {
                             ],
                           ),
                         ),
-                      FilledButton(
-                        onPressed: _busy ? null : () => _save(),
-                        child: const Text(isBrowser ? '仅本页使用' : '保存到本机'),
+                      Wrap(
+                        spacing: 14,
+                        runSpacing: 12,
+                        children: [
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(56, 48),
+                            ),
+                            onPressed: _busy ? null : () => _save(),
+                            child: const Text(isBrowser ? '仅本页使用' : '保存到本机'),
+                          ),
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(56, 48),
+                            ),
+                            onPressed: _busy ? null : _test,
+                            child: const Text('测试连接'),
+                          ),
+                        ],
                       ),
-                      OutlinedButton(
-                        onPressed: _busy ? null : _test,
-                        child: const Text('测试连接'),
-                      ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 12),
                       Text(
                         isBrowser
                             ? '密钥仅在本页内存中使用，刷新后须重新输入。部分百炼请求经同源 Cloudflare 函数转发。保存配置不调用模型，测试和处理可能产生费用。'
@@ -932,7 +1010,9 @@ class _KeyPageState extends State<KeyPage> {
                   child: TextButton(
                     onPressed: _busy ? null : () => _save(delete: true),
                     style: TextButton.styleFrom(foregroundColor: scheme.error),
-                    child: const Text('移除本机 API Key'),
+                    child: const Text(
+                      isBrowser ? '移除本页 API Key' : '移除本机 API Key',
+                    ),
                   ),
                 ),
             ],
@@ -954,12 +1034,12 @@ class _InfoPage extends StatelessWidget {
     (
       '本机数据保护',
       isBrowser
-          ? '会议文字与进度加密保存在当前站点，录音默认加密。密钥由当前浏览器保管，无法防止同源恶意脚本。清理站点数据将删除本地资料，请定期创建加密备份。API Key 仅在页面内存中使用。部分百炼请求由同源 Cloudflare 函数转发。'
-          : '录音默认加密。关闭「本机录音加密」后，新录音和导入的音频以明文保存在应用私有目录，能访问该目录的人可读取音频。已有录音的保护方式不会变。会议文字与进度仍加密，API Key 单独保存在系统安全存储中。备份始终用密码加密，恢复的录音也会加密。',
+          ? '会议文字、进度与纪要提示词加密保存在当前站点，录音默认加密。密钥由当前浏览器保管，无法防止同源恶意脚本。清理站点数据将删除本地资料，请定期创建加密备份。API Key 仅在页面内存中使用。部分百炼请求由同源 Cloudflare 函数转发。'
+          : '录音默认加密。关闭「本机录音加密」后，新录音和导入的音频以明文保存在应用私有目录，能访问该目录的人可读取音频。已有录音的保护方式不会变。会议文字、进度与纪要提示词仍加密，API Key 单独保存在系统安全存储中。备份始终用密码加密，恢复的录音也会加密。',
     ),
     (
       '云端处理及费用',
-      '开启转写后，录音发送至阿里云百炼北京地域。逐字稿和纪要由你指定的文字服务处理，默认使用百炼，也可选择 DeepSeek 或其他兼容服务。对话修订将发送当前纪要、指令和必要的上下文。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。请了解每个服务的使用条款与数据留存政策。开启自动处理后，新会议无需逐次确认，请按需关闭。',
+      '开启转写后，录音发送至阿里云百炼北京地域。逐字稿和纪要由你指定的文字服务处理，默认使用百炼，也可选择 DeepSeek 或其他兼容服务。自由 Markdown 会发送系统提示词、逐字稿、发言人显示名和时间。对话修订将发送当前纪要、指令和必要的上下文。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。请了解每个服务的使用条款与数据留存政策。开启自动处理后，新会议无需逐次确认，请按需关闭。',
     ),
     ('云端发言人区分', '同一场会议使用一次云端转写，百炼为发言人分配匿名编号。声笺不保存声纹，不跨会议识别身份。旧版已保存的声纹会在升级时清除。'),
     (
@@ -980,6 +1060,10 @@ class _InfoPage extends StatelessWidget {
     (
       '短录音或没说话时怎么办？',
       '不足 1 分钟会询问是否保存、在本机存档或放弃。未检测到明显人声时不会自动转写。可在会议库中回听并决定是否手动提交。',
+    ),
+    (
+      '怎样生成自由 Markdown？',
+      '在「纪要设置」修改默认模式和系统提示词，也可以在处理前单独选择模式。两种纪要各自保存并共享逐字稿，切换查看不会调用模型。请勿在提示词中填写密钥。',
     ),
     ('怎么修改和导出纪要？', '在纪要页点铅笔编辑或删除条目，也可添加条目。对话修订先预览改动，确认后应用。导出前可勾选内容，不影响原会议。'),
     ('如何上传已有录音？', '选择上传录音，或从其他应用分享音频到声笺。应用会将音频导入本机。未开启自动处理时，确认转写后才会上传录音。'),

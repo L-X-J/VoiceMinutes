@@ -432,13 +432,15 @@ void main() {
         .firstWhere((line) => line.startsWith('version:'))
         .split(':')
         .last
-        .trim()
-        .split('+')
-        .first;
+        .trim();
     expect(find.text('VoiceMinutes   ·   v$version'), findsOneWidget);
     await fitPage(find.text('模型与费用'));
     await snap('settings');
     tester.view.physicalSize = const Size(780, 1688);
+    await tester.pumpAndSettle();
+    await tap(find.text('纪要设置'));
+    await snap('minute-settings');
+    await navigation.currentState!.maybePop();
     await tester.pumpAndSettle();
     // The model picker uses the bundled catalog without an account.
     store.key = '';
@@ -459,8 +461,11 @@ void main() {
     await tap(find.text('自定义 OpenAI 兼容接口'));
     await fitPage(find.text('文字服务'));
     await snap('custom-service');
-    await back();
-    await back();
+    await navigation.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    await tap(find.text('放弃修改'));
+    await navigation.currentState!.maybePop();
+    await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(780, 1688);
     await tester.pumpAndSettle();
     navigation.currentState!.pushNamed('/key');

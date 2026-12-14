@@ -5,7 +5,7 @@ extension _Workspace on _LibraryState {
     if (isBrowser) {
       _routes.select(_selected, settings: true);
     } else {
-      Navigator.pushNamed(context, '/settings');
+      Navigator.push(context, settingsRoute(context));
     }
   }
 

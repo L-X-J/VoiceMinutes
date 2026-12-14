@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ai/bailian.dart';
 import 'ai/catalog.dart';
+import 'models.dart';
 import 'store.dart';
 import 'text_service.dart';
+import 'ui/settings_guard.dart';
 
 Widget _speakerMode(BuildContext context, String id, {bool explain = false}) {
   final colors = Theme.of(context).colorScheme;
@@ -365,7 +367,17 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SettingsGuard(
+    changed:
+        _asr != store.asrModel ||
+        _text != store.textModel ||
+        _selection.endpoint.identity != store.textEndpoint.identity ||
+        _selection.secret != store.textKey,
+    saving: _saving,
+    child: _screen(context),
+  );
+
+  Widget _screen(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final ep = _selection.endpoint;
     final estimate = _external
@@ -582,8 +594,8 @@ class _PickerPageState extends State<_PickerPage> {
     if (!await confirm(
           context,
           '验证纪要模型？',
-          '将使用已保存的百炼 API Key 向 $id 发送一条内置短文本，验证纪要格式和原文引用，可能按用量计费。'
-              '\n\n不会发送录音或会议内容。验证通过后，仍需保存模型选择。',
+          '将使用已保存的百炼 API Key 向 $id 发送一条内置短文本，验证${store.defaultMinuteMode.label}输出，可能按用量计费。'
+              '\n\n不会发送录音、会议内容或自定义提示词。验证通过后，仍需保存模型选择。',
           '开始验证',
         ) ||
         !mounted) {
@@ -602,7 +614,9 @@ class _PickerPageState extends State<_PickerPage> {
       } else {
         final client = Bailian(key, workspace, textModel: id);
         _client = client;
-        await client.probeText();
+        await client.probeText(
+          markdown: store.defaultMinuteMode == MinuteMode.markdown,
+        );
       }
     } on ProcessingFailure catch (e) {
       error = e.message.contains(key) ? '请检查百炼配置。' : e.message;

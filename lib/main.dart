@@ -174,10 +174,7 @@ class VoiceMinutes extends ConsumerWidget {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           supportedLocales: const [Locale('zh', 'CN')],
           locale: const Locale('zh', 'CN'),
-          routes: {
-            '/key': (_) => const KeyPage(),
-            '/settings': (_) => const SettingsPage(),
-          },
+          routes: {'/key': (_) => const KeyPage()},
           home: const _EntryPage(),
         );
 }
@@ -482,9 +479,10 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
           )) {
         return false;
       }
+      final hasMinutes = m.minutes.isNotEmpty || m.markdown.isNotEmpty;
       if (filter == '收藏' && !m.favorite ||
-          filter == '已有纪要' && m.minutes.isEmpty ||
-          filter == '待处理' && (m.minutes.isNotEmpty || m.archived) ||
+          filter == '已有纪要' && !hasMinutes ||
+          filter == '待处理' && (hasMinutes || m.archived) ||
           filter == '已存档' && !m.archived) {
         return false;
       }
@@ -496,6 +494,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
             ...m.tags,
             ...m.names.values,
             m.minutes.toString(),
+            m.markdown,
           ].join(' ').toLowerCase().contains(q) ||
           m.segments.any(
             (s) =>
