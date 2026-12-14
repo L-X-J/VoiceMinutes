@@ -42,6 +42,20 @@ void main() {
     );
   });
 
+  test('both 1.1.0 distributions can discover the current release', () {
+    final version = fallbackAppInfo.version;
+    for (final arm64 in [true, false]) {
+      final release = AppRelease.parse(_release(version), arm64: arm64);
+      expect(release.isNewerThan('1.1.0'), isTrue);
+      expect(release.isNewerThan(version), isFalse);
+      final suffix = arm64 ? '-arm64' : '';
+      expect(
+        release.apk.toString(),
+        '$_url/download/v$version/VoiceMinutes-$version$suffix.apk',
+      );
+    }
+  });
+
   test('uses numeric versions and stable canonical GitHub APKs only', () {
     final info = AppRelease.parse(_release(), arm64: true);
     expect(info.isNewerThan('1.0.2'), isTrue);

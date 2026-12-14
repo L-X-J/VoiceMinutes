@@ -20,6 +20,24 @@ permissions:
   contents: read
 
 jobs:
+  wasm:
+    # Exercise a separate release build without mixing WebAssembly files into
+    # the JavaScript bundle that is later published to Pages.
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build web --wasm --release --no-pub --csp --no-web-resources-cdn --no-web-content-hash
+      - run: test -s build/web/main.dart.wasm && test -s build/web/main.dart.js
+
   preflight:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.check_access &&
@@ -74,6 +92,7 @@ jobs:
           export BROWSER
           python tool/web_storage_test.py --build build/web
           python tool/web_app_test.py
+          python tool/web_markdown_test.py
           python tool/web_files_test.py
           python tool/web_audio_test.py
           python tool/web_ai_test.py

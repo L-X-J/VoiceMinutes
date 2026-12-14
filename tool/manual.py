@@ -27,18 +27,33 @@ def article(name):
     return subprocess.check_output(['pandoc','-f','gfm','-t','html5','--wrap=none'],input=source.encode()).decode()
 
 pricing='<article id="pricing">'+article('models-prices.md')+'</article>' if has_pricing else ''
+def figure(path, label):
+    label = html.escape(label)
+    return (f'<figure><img alt="{label}" src="{asset(path)}">'
+            f'<figcaption>{label}</figcaption></figure>')
+
+desktop = ''.join(
+    figure(path, label)
+    for name, label in [
+        ('desktop', '会议库、逐字稿与会议纪要'),
+        ('settings', '在工作区上方打开设置'),
+        ('markdown', '自由 Markdown 纪要'),
+    ]
+    if (path := root / 'docs/screens' / version / (name + '.png')).is_file()
+)
+if not desktop:
+    desktop = figure('docs/screens/1.1/desktop.png', '1.1.0 网页版工作区示意')
+
 screens = [
     ('onboarding', '首次引导'), ('home', '首页'), ('recorder', '录音与标记'),
     ('review', '短录音确认'), ('share', '分享导入加密'), ('import', '本机导入进度'),
     ('speaker-progress', '转写完成后核对发言人'), ('speaker-review', '生成纪要时改名'),
     ('minutes', '可回听的纪要'), ('transcript', '逐字稿'), ('speakers', '本场发言人'),
     ('edit', '编辑待办事项'), ('revision', '对话修订示例'), ('export-options', '选择导出内容'),
-    ('export-preview', '核对导出预览'), ('settings', '设置'), ('key', '百炼接入'),
-    ('models', '模型与费用'), ('text-service', 'DeepSeek 官方服务'), ('custom-service', '自定义兼容接口'),
+    ('export-preview', '核对导出预览'),
 ]
 gallery = ''.join(
-    f'<figure><img alt="{html.escape(label)}" src="{asset("docs/screens/" + name + ".png")}">'
-    f'<figcaption>{html.escape(label)}</figcaption></figure>' for name, label in screens
+    figure('docs/screens/' + name + '.png', label) for name, label in screens
 )
 page="""<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>声笺 · 使用指南</title>
 <style>
@@ -47,6 +62,7 @@ page="""<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport 
 <main>
 <nav><a href="#guide">跳到使用步骤</a><a href="#models">转写与发言人</a><a href="#privacy">隐私与数据</a></nav>
 <p><small>下图使用虚构会议和模拟修订回复。移动端首次打开时会议库为空，网页版提供合成示例。完整设置页和长列表可在手机上滚动查看。</small></p>
-<figure><img alt="声笺网页版" src="__desktop__"></figure>
-<section>"""+gallery+"""</section><article id="guide">"""+article('guide.md')+'</article>'+'<article id="models">'+article('models.md')+'</article>'+pricing+'<article id="privacy">'+article('privacy.md')+'</article></main></html>'
-Path(sys.argv[1]).write_text(page.replace("__version__", html.escape(version)).replace("__desktop__", asset("docs/screens/1.1/desktop.png")).replace("__icon__", asset("assets/branding/icon-rounded.png")))
+__desktop__
+<details><summary>查看移动端录音与结构化纪要操作示意（1.0.6 历史界面）</summary>
+<section>"""+gallery+"""</section></details><article id="guide">"""+article('guide.md')+'</article>'+'<article id="models">'+article('models.md')+'</article>'+pricing+'<article id="privacy">'+article('privacy.md')+'</article></main></html>'
+Path(sys.argv[1]).write_text(page.replace("__version__", html.escape(version)).replace("__desktop__", desktop).replace("__icon__", asset("assets/branding/icon-rounded.png")))

@@ -13,9 +13,10 @@ def adb(*args):
     return subprocess.check_output(['adb', *args], timeout=90)
 
 
-def start(version):
+def start(version, build):
     package = adb('shell', 'dumpsys', 'package', APP).decode()
     assert f'versionName={version}\n' in package, f'Expected version {version}'
+    assert re.search(rf'\bversionCode={build}\b', package), f'Expected build {build}'
     adb('shell', 'am', 'start', '-W', APP + '/.MainActivity')
     time.sleep(6)
 
@@ -38,19 +39,20 @@ def find(label):
 
 
 if __name__ == '__main__':
-    version = next(line.split()[1].split('+')[0] for line in
-                   Path('pubspec.yaml').read_text().splitlines() if line.startswith('version:'))
+    version, build = next(line.split()[1].split('+') for line in
+                          Path('pubspec.yaml').read_text().splitlines() if line.startswith('version:'))
+    assert int(build) > 9
     assert adb('shell', 'getprop', 'ro.kernel.qemu').strip() == b'1'
     assert not adb('shell', 'pm', 'list', 'packages', APP).strip()
-    adb('install', 'VoiceMinutes-1.0.6.apk')
-    start('1.0.6')
+    adb('install', 'VoiceMinutes-1.1.0.apk')
+    start('1.1.0', 9)
     adb('shell', 'input', 'tap', *find('跳过'))
     find('上传录音')
     adb('shell', 'am', 'force-stop', APP)
     adb('install', '-r', f'signed/VoiceMinutes-{version}.apk')
-    start(version)
+    start(version, build)
     # Opening the library without another onboarding confirms a persisted
     # setting survived and the production build could read the old vault.
     find('上传录音')
     Path(os.environ['RUNNER_TEMP'], 'upgrade.png').write_bytes(adb('exec-out', 'screencap', '-p'))
-    print('Signed 1.0.6 upgrade retained completed onboarding and opened the library.')
+    print(f'Signed 1.1.0+9 → {version}+{build} upgrade retained completed onboarding and opened the library.')

@@ -9,7 +9,7 @@ import 'store.dart';
 
 const _repo = 'L-X-J/VoiceMinutes';
 const _releases = 'https://github.com/$_repo/releases';
-const fallbackAppInfo = (version: '1.1.0', build: 9, arm64: false);
+const fallbackAppInfo = (version: '1.1.1', build: 10, arm64: false);
 final _version = RegExp(
   r'^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$',
 );

@@ -76,7 +76,7 @@ test('an occupied hostname or unrelated project is left intact', async () => {
 test('verification requires the matching release, real HTML and a protected API', async () => {
   const origin = 'https://' + hostname
   const expected = {
-    commit: '123', version: '1.1.0', build_number: '9',
+    commit: '123', version: '1.1.1', build_number: '10', tag: 'v1.1.1',
     resources: { 'main.dart.js': createHash('sha256').update('application').digest('hex') },
   }
   const send = async (url) =>
@@ -89,7 +89,9 @@ test('verification requires the matching release, real HTML and a protected API'
           )
         : new Response(url.endsWith('main.dart.js') ? 'application' : 'flutter_bootstrap.js')
   await verify(origin, expected, send)
-  await assert.rejects(verify(origin, { ...expected, commit: 'stale' }, send), /revision/)
+  for (const stale of [{ commit: 'stale' }, { version: '1.1.0' }, { build_number: '9' }, { tag: null }]) {
+    await assert.rejects(verify(origin, { ...expected, ...stale }, send), /revision/)
+  }
   for (const path of ['main.dart.js', 'api/relay', 'meeting/pages-check']) {
     await assert.rejects(
       verify(origin, expected, (url) => (url.endsWith(path) ? new Response('fallback') : send(url))),

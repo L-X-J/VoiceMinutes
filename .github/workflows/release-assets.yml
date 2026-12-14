@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       pages_run:
-        description: Production Pages workflow run ID
+        description: Pages main build run ID (push or manual)
         required: true
         type: string
 
@@ -48,23 +48,32 @@ jobs:
           sha=$(gh api "$repo/actions/runs/$ANDROID_RUN" --jq '.head_sha')
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$sha" HEAD
-          version=$(git show "$sha:pubspec.yaml" | awk '/^version:/ {split($2,v,"+");print v[1]}')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          manifest=$(git show "$sha:pubspec.yaml" | awk '/^version:/ {print $2}')
+          [[ "$manifest" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]
           check_run() {
             gh api "$repo/actions/runs/$1" | jq -e --arg sha "$sha" --arg path ".github/workflows/$2.yml" '
-              .event=="workflow_dispatch" and .head_branch=="main" and .head_sha==$sha
+              (.event=="workflow_dispatch" or (.event=="push" and $path==".github/workflows/cloudflare-pages.yml"))
+              and .head_branch=="main" and .head_sha==$sha
               and .path==$path and .conclusion=="success"'
           }
           check_run "$ANDROID_RUN" android-release
           check_run "$PAGES_RUN" cloudflare-pages
+          for workflow in check ios; do
+            gh api "$repo/actions/workflows/$workflow.yml/runs?branch=main&head_sha=$sha&status=success" |
+              jq -e --arg sha "$sha" 'any(.workflow_runs[];
+                (.event=="push" or .event=="workflow_dispatch") and .head_sha==$sha
+                and .head_branch=="main" and .conclusion=="success")'
+          done
           gh run download "$ANDROID_RUN" -n VoiceMinutes-signed -D signed
           gh run download "$PAGES_RUN" -n "VoiceMinutes-web-$sha" -D static
           echo "commit=$sha" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v${manifest%+*}" >> "$GITHUB_OUTPUT"
+          echo "build=${manifest#*+}" >> "$GITHUB_OUTPUT"
       - name: Verify checksums and package the illustrated guide and tagged Web assets
         env:
           SHA: ${{ steps.check.outputs.commit }}
           TAG: ${{ steps.check.outputs.tag }}
+          BUILD: ${{ steps.check.outputs.build }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -76,7 +85,8 @@ jobs:
           git archive "$SHA" -- docs assets tool/manual.py pubspec.yaml | tar -x -C guide
           python3 guide/tool/manual.py dist/VoiceMinutes-Guide.html
           git archive --format=zip --prefix=VoiceMinutes/ -o "dist/$base-source.zip" "$SHA"
-          jq -e --arg sha "$SHA" --arg v "${TAG#v}" '.commit==$sha and .version==$v and (.resources | length > 0)' static/version.json
+          jq -e --arg sha "$SHA" --arg v "${TAG#v}" --arg build "$BUILD" '
+            .commit==$sha and .version==$v and .build_number==$build and (.resources | length > 0)' static/version.json
           (cd static && jq -r '.resources | to_entries[] | .value+"  "+.key' version.json | sha256sum -c -)
           jq -c --arg tag "$TAG" '.tag=$tag' static/version.json > metadata
           mv metadata static/version.json

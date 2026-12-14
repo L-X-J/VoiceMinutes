@@ -77,9 +77,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           (cd signed && sha256sum -c SHA256SUMS)
-          gh release download v1.0.6 --pattern VoiceMinutes-1.0.6.apk
-          echo '94ad150ad501e1ed6d101fa6e1d44453f5d58df1806cee80dd925101f9f0fb95  VoiceMinutes-1.0.6.apk' | sha256sum -c -
+          gh release download v1.1.0 --pattern VoiceMinutes-1.1.0.apk
+          echo 'a51d26218b460c28dd7e1a8e9cbf6a09e29b2d0d7122c32808706f886171de51  VoiceMinutes-1.1.0.apk' | sha256sum -c -
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          cert() {
+            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+          }
+          previous=$(cert VoiceMinutes-1.1.0.apk)
+          [[ "$previous" =~ ^[0-9a-f]{64}$ ]]
+          for apk in signed/*.apk; do
+            current=$(cert "$apk")
+            [[ "$current" == "$previous" ]]
+            echo "$apk matches v1.1.0 certificate $previous"
+          done
           if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi

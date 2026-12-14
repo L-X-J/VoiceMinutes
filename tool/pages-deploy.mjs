@@ -155,6 +155,9 @@ export async function inspectBuild() {
   const spec = await readFile('pubspec.yaml', 'utf8')
   check(spec.match(/^version:\s*(\S+)/m)?.[1] === info.version + '+' + info.build_number,
     'Flutter version differs from pubspec.yaml')
+  const tag = process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : null
+  if (process.env.GITHUB_EVENT_NAME === 'release')
+    check(tag === 'v' + info.version, 'Release tag differs from pubspec.yaml')
   const entries = await readdir(output, { recursive: true, withFileTypes: true })
   check(entries.length <= 20000, 'Too many Pages entries')
   for (const file of entries) {
@@ -174,8 +177,7 @@ export async function inspectBuild() {
     resources[name] = digest(data)
   }
   return {
-    ...info, commit: sha, resources,
-    tag: process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : null,
+    ...info, commit: sha, resources, tag,
   }
 }
 
@@ -185,7 +187,8 @@ export async function verify(origin, expected, send = fetch) {
   const version = await get('/version.json?revision=' + expected.commit)
   const deployed = version.ok && await version.json()
   check(deployed.commit === expected.commit && deployed.version === expected.version &&
-    deployed.build_number === expected.build_number, 'Deployed revision does not match')
+    deployed.build_number === expected.build_number && deployed.tag === expected.tag,
+    'Deployed revision does not match')
   // A 200 HTML fallback for a missing JS/wasm file must not pass this check.
   for (const [name, hash] of Object.entries(expected.resources)) {
     const asset = await get(name === 'index.html' ? '/' : '/' + name)

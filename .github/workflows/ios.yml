@@ -30,6 +30,9 @@ jobs:
         run: |
           app=build/ios/iphonesimulator/Runner.app
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = net.icxl.app.voiceminutes
+          version=$(awk '/^version:/ {print $2}' pubspec.yaml)
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "${version%+*}"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "${version#*+}"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
 
       - name: Start simulator after building the app
