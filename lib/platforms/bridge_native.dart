@@ -48,3 +48,11 @@ Future<bool> restoreAudio(String staged, String path) async {
 }
 
 Future<void> finishRestore(String staging, bool saved) => removeAudio(staging);
+
+/// Simulator CI reads a fixed, non-sensitive launch marker from its own
+/// container. Flutter's iOS debugPrint uses unified logging, not stdout.
+void reportLaunch(String label) {
+  if (isIOS && Platform.environment['VM_CHECK_LAUNCH'] == '1') {
+    File('${Directory.systemTemp.path}/vm-launch.txt').writeAsStringSync(label);
+  }
+}

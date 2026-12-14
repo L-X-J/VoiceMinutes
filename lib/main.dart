@@ -30,7 +30,7 @@ void main() async {
     if (isBrowser) await BrowserContextMenu.disableContextMenu();
     await store.init();
     assert(() {
-      debugPrint('VM_LIBRARY_READY');
+      reportLaunch('VM_LIBRARY_READY');
       return true;
     }());
     runApp(const ProviderScope(child: VoiceMinutes()));
@@ -43,7 +43,12 @@ void main() async {
           .take(3)
           .map((m) => m[1])
           .join(' ');
-      debugPrint('VM_LIBRARY_FAILED ${error.runtimeType} $locations');
+      final code =
+          error is PlatformException &&
+              RegExp(r'^-?[0-9]{1,8}$').hasMatch(error.code)
+          ? error.code
+          : '';
+      reportLaunch('VM_LIBRARY_FAILED ${error.runtimeType} $code $locations');
       return true;
     }());
     runApp(

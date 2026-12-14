@@ -18,6 +18,8 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
           plutil -lint ios/Runner/Info.plist ios/Runner/Runner.entitlements ios/Runner/PrivacyInfo.xcprivacy
+      - name: Start simulator while compiling Flutter
+        run: bash tool/check-ios-launch.sh --boot
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
