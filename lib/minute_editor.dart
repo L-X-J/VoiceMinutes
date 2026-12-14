@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
@@ -163,7 +164,7 @@ class _MinuteEditorState extends State<_MinuteEditor> {
           children: [
             Text(_original, maxLines: 3, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 12),
-            const Text('删除后无法撤销。录音和逐字稿会保留。'),
+            const Text('录音和逐字稿会保留。最近 10 个纪要版本可在编辑页恢复。'),
           ],
         ),
         actions: [
@@ -182,6 +183,82 @@ class _MinuteEditorState extends State<_MinuteEditor> {
       ),
     );
     if (confirmed == true && mounted) await _save(delete: true);
+  }
+
+  Future<void> _history() async {
+    final original = _meeting.minutes;
+    final selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('纪要历史版本'),
+        content: SizedBox(
+          width: 540,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final item in _meeting.revisions)
+                if (item['minutes'] case final Map<String, dynamic> snapshot)
+                  ExpansionTile(
+                    title: Text(
+                      DateFormat('yyyy-MM-dd HH:mm:ss')
+                          .format(DateTime.parse(item['savedAt']).toLocal()),
+                    ),
+                    subtitle: Text(
+                      snapshot['summary'] ?? '无摘要',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    children: [
+                      if (snapshot['summary'] case final String text)
+                        SelectableText(text),
+                      for (final group in minuteSections.entries)
+                        for (final entry in snapshot[group.key] ?? const [])
+                          ListTile(
+                            title: Text(group.value.$1),
+                            subtitle: SelectableText(entry['text'] ?? ''),
+                          ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, snapshot),
+                        child: const Text('恢复整份纪要'),
+                      ),
+                    ],
+                  ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (selected == null ||
+        !mounted ||
+        !await confirm(
+          context,
+          '恢复此版本？',
+          '这会替换整份纪要及待办完成状态，放弃当前编辑草稿。录音和逐字稿不受影响。',
+          '确认恢复',
+        ) ||
+        !mounted)
+      return;
+    if (!identical(original, _meeting.minutes)) {
+      toast(context, '纪要已变更，请重新打开');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await store.replaceMinutes(_meeting, selected);
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _saving = false;
+          _error = '恢复失败，请检查本地存储。';
+        });
+    }
   }
 
   Future<void> _pickSources() async {
@@ -211,6 +288,12 @@ class _MinuteEditorState extends State<_MinuteEditor> {
             style: const TextStyle(fontSize: 18),
           ),
           actions: [
+            if (!_saving && _meeting.revisions.isNotEmpty)
+              IconButton(
+                tooltip: '历史版本',
+                onPressed: _history,
+                icon: const Icon(Icons.history_rounded),
+              ),
             if (_saving)
               const Padding(
                 padding: EdgeInsets.all(16),

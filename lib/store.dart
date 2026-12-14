@@ -289,16 +289,7 @@ class Store extends ChangeNotifier {
     }
     final before = m.minutes;
     final history = m.revisions;
-    if (before.isNotEmpty) {
-      m.revisions = [
-        {
-          'savedAt': DateTime.now().toUtc().toIso8601String(),
-          'minutes': before,
-        },
-        ...history.take(9),
-      ];
-    }
-    m.minutes = next;
+    m.applyMinutes(next);
     try {
       await save();
     } catch (_) {

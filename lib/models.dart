@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class Segment {
   Segment({
     required this.id,
@@ -54,6 +56,22 @@ class Meeting {
   List<Segment> segments = [];
   Map<String, String> names = {};
   Map<String, dynamic> minutes = {}, checkpoint = {};
+
+  /// Revisions contain only the previous minutes, never prompts or secrets.
+  /// Deep-copy mutable action lists so later checkboxes cannot rewrite history.
+  void applyMinutes(Map<String, dynamic> next) {
+    if (minutes.isNotEmpty) {
+      revisions = [
+        {
+          'savedAt': DateTime.now().toUtc().toIso8601String(),
+          'minutes': jsonDecode(jsonEncode(minutes)),
+        },
+        ...revisions.take(9),
+      ];
+    }
+    minutes = next;
+  }
+
   // Legacy jobs can already contain turns while a later window is pending.
   bool get transcriptionComplete =>
       checkpoint['asrDone'] == true ||

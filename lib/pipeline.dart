@@ -131,7 +131,7 @@ class Pipeline {
       for (var i = 0; i < source.length; i++) {
         source[i].text = snapshot[i].text;
       }
-      m.minutes = output;
+      m.applyMinutes(output);
       m.checkpoint.clear();
       await stage('纪要已生成', 1);
     } on ProcessingFailure {
