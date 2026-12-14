@@ -72,9 +72,11 @@ def exercise(page, origin, shots, check_input=False):
         click(locate(label, role))
 
     def shot(name):
+        # Flutter consumes Escape to dismiss a hovered Tooltip before a
+        # dialog. Keep the same pointer and focus state with or without PNGs.
+        page.mouse.move(2, 2)
+        wait(500)
         if shots:
-            page.mouse.move(2, 2)
-            wait(450)
             page.screenshot(path=shots / (name + '.png'))
 
     page.context.route('**/*', reply)
@@ -144,6 +146,7 @@ def exercise(page, origin, shots, check_input=False):
         tap('发送')
         locate('发送').wait_for()
     assert len(calls) == 7
+    locate('查看第 6 轮草稿').wait_for()
     shot('long-chat')
     page.keyboard.press('Escape')
     wait(600)

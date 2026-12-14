@@ -41,3 +41,7 @@
 ## 正式发布核验
 
 构建提交与生产发布必须以 [main 工作流](https://github.com/L-X-J/VoiceMinutes/actions?query=branch%3Amain) 和 [v1.1.2 发布记录](https://github.com/L-X-J/VoiceMinutes/releases/tag/v1.1.2) 为准。本文随源码一起封版。签名、Kotlin、模拟器、上传后摘要、生产资源与下载入口的实测结果在构建后核对，不能从上表的本机测试推断。iOS 保留构建及模拟器测试，无公开安装包。未调用真实付费模型，未做实体设备验收。
+
+### 发布前补充复测
+
+Chrome 在不写截图时会让指针停留在发送图标上，Flutter 的悬停提示优先消费 Esc。复现后统一了带图与无图测试的指针位置，先等待第六轮草稿出现，移出悬停区域后按一次 Esc。JS 和 WebAssembly 均已验证弹出离开确认，弃稿后七笔用量保留且正文未被覆盖。应用逻辑未改动。发布构建以包含此测试的同一提交为准。
