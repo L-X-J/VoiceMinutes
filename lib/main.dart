@@ -35,6 +35,7 @@ void main() async {
     }());
     runApp(const ProviderScope(child: VoiceMinutes()));
   } catch (error, stack) {
+    var diagnostic = '';
     assert(() {
       // Only log source locations from this package, never exception text,
       // paths on the device, credentials or database content.
@@ -43,12 +44,13 @@ void main() async {
           .take(3)
           .map((m) => m[1])
           .join(' ');
-      final code =
-          error is PlatformException &&
-              RegExp(r'^-?[0-9]{1,8}$').hasMatch(error.code)
-          ? error.code
-          : '';
-      reportLaunch('VM_LIBRARY_FAILED ${error.runtimeType} $code $locations');
+      final code = error is PlatformException && error.details is int
+          ? error.details as int
+          : 0;
+      if (const bool.fromEnvironment('VM_LAUNCH_CHECK')) {
+        diagnostic = 'VM_LIBRARY_FAILED ${error.runtimeType} $code $locations';
+        reportLaunch(diagnostic);
+      }
       return true;
     }());
     runApp(
@@ -59,7 +61,9 @@ void main() async {
               child: Padding(
                 padding: const EdgeInsets.all(36),
                 child: Text(
-                  isBrowser
+                  diagnostic.isNotEmpty
+                      ? diagnostic
+                      : isBrowser
                       ? '无法打开本地资料库\n\n请检查浏览器是否允许站点存储、剩余空间和网络。如有其他声笺页面，请先关闭再重试。请勿清理站点数据，原有录音可能无法恢复。'
                       : '无法打开本地资料库\n\n请先解锁设备，检查剩余空间后重新启动声笺。请勿卸载或清除数据，以免录音丢失。',
                   style: TextStyle(fontFamily: isBrowser ? 'VM Sans' : null),

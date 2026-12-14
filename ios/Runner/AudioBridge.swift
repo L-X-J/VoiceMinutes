@@ -41,6 +41,14 @@ final class AudioBridge: NSObject, UIDocumentPickerDelegate {
     let encrypted = args["encrypted"] as? Bool ?? true
     let engine = self.engine
     switch call.method {
+    case "libraryPath":
+      // Use the same Application Support URL as AudioVault and AppDelegate.
+      run(files, result) {
+        try FileManager.default.url(
+          for: .applicationSupportDirectory, in: .userDomainMask,
+          appropriateFor: nil, create: true
+        ).path
+      }
     case "appVersion":
       let info = Bundle.main.infoDictionary
       result([

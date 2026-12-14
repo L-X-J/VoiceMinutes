@@ -12,7 +12,9 @@ Stream<void> get fileDrops => const Stream.empty();
 bool storageFailure(Object error) => error is FileSystemException;
 
 Future<String> initializeLibrary() async {
-  final path = (await getApplicationSupportDirectory()).path;
+  final path = isIOS
+      ? (await audio.invokeMethod<String>('libraryPath'))!
+      : (await getApplicationSupportDirectory()).path;
   await Directory('$path/audio').create(recursive: true);
   // Interrupted imports never point at committed meetings. Also clear the
   // obsolete local voice model, preserving all recordings and transcripts.
@@ -52,7 +54,9 @@ Future<void> finishRestore(String staging, bool saved) => removeAudio(staging);
 /// Simulator CI reads a fixed, non-sensitive launch marker from its own
 /// container. Flutter's iOS debugPrint uses unified logging, not stdout.
 void reportLaunch(String label) {
-  if (isIOS && Platform.environment['VM_CHECK_LAUNCH'] == '1') {
-    File('${Directory.systemTemp.path}/vm-launch.txt').writeAsStringSync(label);
+  if (!isIOS || !const bool.fromEnvironment('VM_LAUNCH_CHECK')) return;
+  final home = Platform.environment['HOME'];
+  if (home != null) {
+    File('$home/tmp/vm-launch.txt').writeAsStringSync(label, flush: true);
   }
 }

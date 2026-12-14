@@ -20,7 +20,7 @@ xcrun simctl install "$id" build/ios/iphonesimulator/Runner.app
 data=$(xcrun simctl get_app_container "$id" "$app" data)
 log="$data/tmp/vm-launch.txt"
 for launch in first second; do
-  SIMCTL_CHILD_VM_CHECK_LAUNCH=1 xcrun simctl launch "$id" "$app"
+  xcrun simctl launch "$id" "$app"
   for i in {1..70}; do
     if [[ -s "$log" ]] && grep -q 'VM_LIBRARY_' "$log"; then break; fi
     sleep 1
