@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#006e64">
+  <meta name="description" content="声笺 VoiceMinutes，录音、逐字稿与可回听的 AI 会议纪要。">
+  <title>声笺 VoiceMinutes</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="launch.css">
+</head>
+<body>
+  <main id="launch" role="status">
+    <img src="icon.svg" alt="" width="64" height="64">
+    <h1>声笺 <span>VoiceMinutes</span></h1>
+    <p>正在打开本地会议库…</p>
+    <noscript>请启用 JavaScript 后重新加载。</noscript>
+  </main>
+  <script src="vm_db.js"></script>
+  <script src="vm_audio.js"></script>
+  <script src="vm_files.js"></script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

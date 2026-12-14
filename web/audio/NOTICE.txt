@@ -1,0 +1,8 @@
+Mediabunny 1.66.7
+Copyright (c) 2026-present, Vanilagy and contributors
+https://github.com/Vanilagy/mediabunny
+The worker imports an unmodified copy of dist/bundles/mediabunny.min.mjs
+as mediabunny.min.js. This separate file remains covered by the Mozilla
+Public License 2.0 (MPL-2.0.txt), independent of the application license.
+The corresponding Source Code Form, including src/, is available at:
+https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.7.tgz

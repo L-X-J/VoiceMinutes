@@ -4,29 +4,45 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
+      check_access:
+        type: boolean
+        description: 'Read-only Cloudflare preflight instead of building or deploying'
+        default: false
       setup:
         type: boolean
         description: 'First deployment only · create Pages and bind voiceminutes.icxl.net'
         default: false
   push:
     branches: [main]
-    paths: ['webapp/**', '.github/workflows/cloudflare-pages.yml']
   pull_request:
-    paths: ['webapp/**', '.github/workflows/cloudflare-pages.yml']
 
 permissions:
   contents: read
 
 jobs:
-  web:
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.check_access &&
+      github.repository == 'L-X-J/VoiceMinutes' && github.actor == github.repository_owner
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check Cloudflare account and Pages access without modifying resources
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SETUP: ${{ inputs.setup }}
+        run: node tool/pages-deploy.mjs --check-access
+  web:
+    if: github.event_name != 'workflow_dispatch' || !inputs.check_access
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     concurrency:
       group: pages-${{ (github.event_name == 'release' || github.event_name == 'workflow_dispatch') && 'production' || github.run_id }}
       cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: webapp
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
@@ -34,15 +50,40 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          cache: true
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: webapp/package-lock.json
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build:pages
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test storage, audio and mocked AI in Chrome
+        run: |
+          python -m pip install playwright==1.62.0 psutil==7.2.2
+          BROWSER=$(command -v google-chrome)
+          export BROWSER
+          python tool/web_storage_test.py --build build/web
+          python tool/web_app_test.py
+          python tool/web_files_test.py
+          python tool/web_audio_test.py
+          python tool/web_ai_test.py
       - run: npm run check:pages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceMinutes-web-${{ github.sha }}
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish and verify Pages, domain and API
         if: >-
           github.repository == 'L-X-J/VoiceMinutes' &&

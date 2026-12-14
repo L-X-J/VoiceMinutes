@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
+
+import 'transport_native.dart'
+    if (dart.library.js_interop) 'transport_web.dart';
 
 import 'minute_schema.dart';
 import 'temporary_audio.dart';
@@ -87,14 +87,6 @@ Uint8List _encodeSpeech(String template, Uint8List wav) {
   return body;
 }
 
-// Keep credentials, the client and meeting state out of the isolate closure.
-Future<Uint8List> _encodeOffThread(
-  String template,
-  TransferableTypedData audio,
-) => Isolate.run(
-  () => _encodeSpeech(template, audio.materialize().asUint8List()),
-);
-
 Uri _url(String workspace) {
   final id = workspace.trim();
   if (id.isNotEmpty && !RegExp(r'^llm-[a-z0-9-]{1,59}$').hasMatch(id)) {
@@ -121,13 +113,7 @@ class Bailian {
        _key = key.trim(),
        _textKey = textKey.trim(),
        _endpoint = _url(workspace),
-       _client =
-           client ??
-           IOClient(
-             HttpClient()
-               ..connectionTimeout = const Duration(seconds: 15)
-               ..findProxy = (_) => 'DIRECT',
-           ) {
+       _client = client ?? cloudClient(15) {
     try {
       this.textEndpoint.validate();
       if (!_externalText || _key.isNotEmpty) _requireBailianKey();
@@ -417,10 +403,7 @@ class Bailian {
           ? utf8.encode(template)
           : audio.length < 384 * 1024
           ? _encodeSpeech(template, audio)
-          : await _encodeOffThread(
-              template,
-              TransferableTypedData.fromList([audio]),
-            );
+          : await processBytes(_encodeSpeech, template, audio);
       final timeout = Duration(
         seconds: audio == null ? 720 : max(180, 120 + audio.length ~/ 32000),
       );

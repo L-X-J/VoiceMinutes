@@ -1,0 +1,9 @@
+{
+  "name": "声笺 VoiceMinutes",
+  "short_name": "声笺",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#006e64",
+  "background_color": "#f6f6f5",
+  "icons": [{"src": "icon.svg", "type": "image/svg+xml", "sizes": "any"}]
+}

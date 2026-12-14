@@ -1,19 +1,20 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 
 import 'models.dart';
+import 'platforms/export_native.dart'
+    if (dart.library.js_interop) 'platforms/export_web.dart'
+    as platform;
 
 enum ExportSection {
+  notes('个人笔记'),
   summary('会议摘要'),
   decisions('会议决议'),
   actions('待办事项'),
@@ -33,7 +34,10 @@ enum ExportSection {
   final String label;
 
   bool get isContent =>
-      this == summary || _groups.contains(this) || this == transcript;
+      this == notes ||
+      this == summary ||
+      _groups.contains(this) ||
+      this == transcript;
 }
 
 const _groups = [
@@ -85,29 +89,30 @@ final class ExportDocument {
     return utf8.encode(entries.map((entry) => entry.$2).join());
   }
 
-  Future<void> share({required Rect sharePositionOrigin}) async {
-    final data = await bytes();
-    final dir = await (await getTemporaryDirectory()).createTemp('vm-export-');
-    try {
-      final file = File('${dir.path}/$filename');
-      await file.writeAsBytes(data);
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: _mime[type])],
-          sharePositionOrigin: sharePositionOrigin,
-        ),
-      );
-    } finally {
-      // On Android the receiving app reads share_plus's FileProvider copy.
-      if (await dir.exists()) await dir.delete(recursive: true);
-    }
+  Future<void> share({
+    required Rect sharePositionOrigin,
+    bool share = true,
+  }) async {
+    await platform.deliverDocument(
+      await bytes(),
+      filename,
+      _mime[type]!,
+      sharePositionOrigin,
+      share: share,
+    );
   }
 }
 
 abstract final class Exports {
+  static bool get canDownload => platform.canDownload;
+  static bool get canShare => platform.canShare;
+  static Future<void> downloadAudio(Meeting meeting) =>
+      platform.downloadAudio(meeting.dir, meeting.title);
+
   static Set<ExportSection> available(Meeting m) {
     final sections = {
       ExportSection.date,
+      if (_hasText(m.notes)) ExportSection.notes,
       if (_plain(m.title).isNotEmpty) ExportSection.title,
       if (m.tags.isNotEmpty) ExportSection.tags,
       if (m.marks.isNotEmpty) ExportSection.marks,
@@ -430,6 +435,10 @@ List<ExportEntry> _entries(Meeting m, Set<ExportSection> sections) {
     append(ExportStyle.meta, '重点标记    ${m.marks.map(_time).join('    ')}');
   }
 
+  if (sections.contains(ExportSection.notes) && _hasText(m.notes)) {
+    append(ExportStyle.heading, ExportSection.notes.label);
+    body(m.notes);
+  }
   final summary = m.minutes['summary'];
   if (sections.contains(ExportSection.summary) && _hasText(summary)) {
     append(ExportStyle.heading, ExportSection.summary.label);

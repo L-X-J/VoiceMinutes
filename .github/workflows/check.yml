@@ -38,3 +38,25 @@ jobs:
           name: VoiceMinutes-debug
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
+      - name: Build for the Android emulator
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          flutter build apk --debug --no-pub --target-platform android-x64
+          if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+      - name: Capture the Android emulator with an empty library
+        if: github.event_name == 'workflow_dispatch'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          script: bash tool/capture-android.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: android-emulator
+          path: ${{ runner.temp }}/android-emulator.png
+          if-no-files-found: error
+          retention-days: 7

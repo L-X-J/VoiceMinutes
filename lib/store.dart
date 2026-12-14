@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'ai/catalog.dart';
@@ -15,9 +13,11 @@ import 'ai/text_endpoint.dart';
 import 'import_progress.dart';
 import 'models.dart';
 import 'pipeline.dart';
+import 'platforms/bridge.dart';
 import 'vault.dart';
 
-const audio = MethodChannel('vm/audio');
+export 'platforms/bridge.dart' show audio;
+
 final store = Store();
 void toast(BuildContext context, String message) {
   if (!context.mounted) return;
@@ -65,7 +65,7 @@ Future<bool> confirm(
 
 // The in-memory AAC encoder is implemented by the Android audio bridge.
 bool get supportsUploadChoice =>
-    defaultTargetPlatform == TargetPlatform.android;
+    !isBrowser && defaultTargetPlatform == TargetPlatform.android;
 
 Widget _uploadChoice(
   int ms,
@@ -116,7 +116,7 @@ Widget _uploadChoice(
 
 String issue(Object e) => e is PlatformException
     ? e.message ?? '操作未完成'
-    : e is FileSystemException
+    : storageFailure(e)
     ? '无法保存，请检查剩余空间'
     : e.toString().replaceFirst('Exception: ', '');
 String newId() =>
@@ -128,8 +128,10 @@ Future<void> chooseAudioEncryption(BuildContext context, bool enabled) async {
       !await confirm(
         context,
         '关闭本机录音加密？',
-        '今后录音和导入的音频将以明文保存在应用私有目录。能访问该目录的人可以读取音频。已有会议、文字、API Key 和加密备份不受影响。\n\n'
-            '关闭可省去加密耗时。长录音仍需解码、转为单声道并写入本机。你可以随时重新开启。',
+        isBrowser
+            ? '今后的音频将明文保存在该网站的浏览器数据库中。已有会议不受影响。'
+            : '今后录音和导入的音频将以明文保存在应用私有目录。能访问该目录的人可以读取音频。已有会议、文字、API Key 和加密备份不受影响。\n\n'
+                  '关闭可省去加密耗时。长录音仍需解码、转为单声道并写入本机。你可以随时重新开启。',
         '确认关闭',
       )) {
     return;
@@ -286,11 +288,13 @@ class Store extends ChangeNotifier {
       throw StateError('会议正在处理');
     }
     final before = m.minutes;
-    m.minutes = next;
+    final history = m.revisions;
+    m.applyMinutes(next);
     try {
       await save();
     } catch (_) {
       m.minutes = before;
+      m.revisions = history;
       notifyListeners();
       rethrow;
     }
@@ -315,20 +319,9 @@ class Store extends ChangeNotifier {
   double level = 0;
   Future<void>? _queue;
   Future<void> init() async {
-    final app = await getApplicationSupportDirectory();
-    root = '${app.path}/audio';
-    await Directory(root).create(recursive: true);
-    // No meeting ever points here. Clean unfinished imports (including
-    // unencrypted chunks) if Android killed the app during decoding.
-    final pendingImports = Directory('$root/.importing');
-    if (await pendingImports.exists()) {
-      try {
-        await pendingImports.delete(recursive: true);
-      } on FileSystemException {
-        // A transient cleanup error must not block access to the library.
-      }
-    }
-    db = await Vault.open(app.path);
+    final path = await initializeLibrary();
+    root = '$path/audio';
+    db = await Vault.open(path);
     final rows = await db.readAll();
     final options = rows.remove('_settings') ?? {};
     onboarded =
@@ -386,14 +379,7 @@ class Store extends ChangeNotifier {
     // Excluding this legacy row from the next replacement deletes it from
     // the encrypted database, regardless of whether the user enrolled a voice.
     rows.remove('_voices');
-    final obsolete = Directory('${app.path}/speaker-v1');
-    if (await obsolete.exists()) {
-      try {
-        await obsolete.delete(recursive: true);
-      } on FileSystemException {
-        // Keep access to meetings, retry deleting model binaries on next boot.
-      }
-    }
+    if (isBrowser && key.isEmpty) auto = false;
     for (final j in rows.values) {
       final m = Meeting.fromJson(j, root);
       if (m.status == 'processing') {
@@ -403,15 +389,19 @@ class Store extends ChangeNotifier {
       meetings.add(m);
     }
     meetings.sort((a, b) => b.created.compareTo(a.created));
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (supportsAudio) {
       await syncMic();
       for (final m in meetings.toList()) {
         if (m.status == 'recording' && m != recording) {
-          m.ms =
-              await audio
-                  .invokeMethod<int>('recover', {'dir': m.dir})
-                  .catchError((_) => 0) ??
-              0;
+          try {
+            m.ms =
+                await audio.invokeMethod<int>('recover', {'dir': m.dir}) ?? 0;
+          } catch (_) {
+            // A failed authenticated read must not delete the meeting or
+            // its audio. Allow recovery to be retried on the next open.
+            if (isBrowser) rethrow;
+            m.ms = 0;
+          }
           if (m.ms == 0) {
             meetings.remove(m);
           } else {
@@ -470,10 +460,17 @@ class Store extends ChangeNotifier {
 
   Future<void> delete(Meeting m) async {
     if (m == recording || m.status == 'processing') return;
-    final dir = Directory(m.dir);
-    if (await dir.exists()) await dir.delete(recursive: true);
-    meetings.remove(m);
-    await save();
+    final index = meetings.indexOf(m);
+    if (index < 0) return;
+    meetings.removeAt(index);
+    try {
+      await save();
+    } catch (_) {
+      meetings.insert(index.clamp(0, meetings.length), m);
+      notifyListeners();
+      rethrow;
+    }
+    await removeAudio(m.dir);
   }
 
   Future<Uint8List> read(Meeting m, int start, int end) async =>
@@ -515,7 +512,8 @@ class Store extends ChangeNotifier {
   Future<Meeting?> import({bool shared = false, bool? encrypted}) async {
     if (busy || running || recording != null || changingEncryption) return null;
     final m = _fresh(encrypted);
-    final pending = Directory('$root/.importing/${m.id}');
+    final pending = '$root/.importing/${m.id}';
+    var committed = false;
     busy = true;
     importing = ImportProgress(shared: shared, encrypted: m.audioEncrypted);
     notifyListeners();
@@ -552,7 +550,7 @@ class Store extends ChangeNotifier {
       final result = await audio.invokeMapMethod<String, dynamic>(
         shared ? 'importShare' : 'pick',
         {
-          'dir': pending.path,
+          'dir': pending,
           'autoProcess': automaticReady,
           'encrypted': m.audioEncrypted,
         },
@@ -566,14 +564,14 @@ class Store extends ChangeNotifier {
         '',
       );
       if (m.title.trim().isEmpty) m.title = '导入的录音';
-      await pending.rename(m.dir);
+      await commitImport(pending, m.dir);
+      committed = true;
       meetings.insert(0, m);
       try {
         await save();
       } catch (_) {
         meetings.remove(m);
-        final dir = Directory(m.dir);
-        if (await dir.exists()) await dir.delete(recursive: true);
+        await removeAudio(m.dir);
         rethrow;
       }
       return m;
@@ -582,14 +580,13 @@ class Store extends ChangeNotifier {
       ticker.cancel();
       elapsed.stop();
       try {
-        if (pending.existsSync()) await pending.delete(recursive: true);
-      } on FileSystemException {
-        // Also retried at initialization after a force stop.
+        if (!committed) await discardPending(pending);
+      } finally {
+        importing = null;
+        busy = false;
+        busyLabel = '';
+        notifyListeners();
       }
-      importing = null;
-      busy = false;
-      busyLabel = '';
-      notifyListeners();
     }
   }
 
@@ -754,7 +751,7 @@ class Store extends ChangeNotifier {
         !resume &&
         selection == ModelCatalog.filetransAsr &&
         remaining >= 300000;
-    var compress = chooseUpload && compressLongAudio;
+    var compress = isBrowser || (chooseUpload && compressLongAudio);
     final changed =
         !regenerate && Pipeline.modelsChanged(m, selection, endpoint.identity);
     if (!automatic || changed || tooLong || resubmit || m.minutes.isNotEmpty) {
@@ -775,6 +772,12 @@ class Store extends ChangeNotifier {
           '本机未检测到明显人声，转写可能没有结果且仍会计费。建议先回听录音。',
         if (m.minutes.isNotEmpty) '生成成功后将覆盖现有纪要，包括手动编辑、对话修订和待办完成状态。',
         if (externalText) '逐字稿与纪要内容将发送至$target。请确认信任该服务且已获授权。',
+        if (isBrowser &&
+            !textOnly &&
+            !resume &&
+            remaining >= 300000 &&
+            selection == ModelCatalog.filetransAsr)
+          '浏览器将在本地压缩为 MP3 后上传，约 22 MB/小时。请保持页面打开。',
         if (!chooseUpload) summary,
         if (changed) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
         if (regenerate)
@@ -842,7 +845,7 @@ class Store extends ChangeNotifier {
       _active = p;
       _activeMeeting = m;
       notifyListeners();
-      if (Platform.isAndroid) {
+      if (isAndroid) {
         try {
           backgroundProcessing =
               await audio.invokeMethod<bool>('processingStart') ?? false;
@@ -887,7 +890,7 @@ class Store extends ChangeNotifier {
         m,
         read: (a, b) => read(m, a, b),
         compressLongAudio: compress,
-        nativeAac: Platform.isAndroid,
+        nativeAac: isAndroid,
         refresh: () async {
           notifyListeners();
           await updateProgress();
@@ -915,7 +918,7 @@ class Store extends ChangeNotifier {
       _active = null;
       _activeMeeting = null;
       _pausedForEdit = false;
-      if (Platform.isAndroid) {
+      if (isAndroid) {
         try {
           await audio.invokeMethod<void>('processingEnd');
         } on PlatformException {
@@ -950,11 +953,13 @@ class Store extends ChangeNotifier {
             }) ??
             false;
       }
-      final staging = Directory('$root/restore_${newId()}');
+      final staging = '$root/restore_${newId()}';
+      var saved = false;
       try {
         final raw = await audio.invokeMethod<String>('restore', {
           'password': password,
-          'root': staging.path,
+          'root': staging,
+          if (isBrowser) 'existing': meetings.map((m) => m.id).toList(),
         });
         if (raw == null) return false;
         final data = jsonDecode(raw);
@@ -971,19 +976,20 @@ class Store extends ChangeNotifier {
               imported.any((e) => e.id == m.id)) {
             continue;
           }
-          final folder = Directory('${staging.path}/${m.id}');
-          if (!await folder.exists()) throw const FormatException('备份不完整');
-          if (!await Directory(m.dir).exists()) {
-            await folder.rename(m.dir);
-            imported.add(m);
-          }
+          if (await restoreAudio('$staging/${m.id}', m.dir)) imported.add(m);
         }
         meetings.addAll(imported);
         meetings.sort((a, b) => b.created.compareTo(a.created));
-        await save();
+        try {
+          await save();
+          saved = true;
+        } catch (_) {
+          meetings.removeWhere(imported.contains);
+          rethrow;
+        }
         return true;
       } finally {
-        if (await staging.exists()) await staging.delete(recursive: true);
+        await finishRestore(staging, saved);
       }
     } finally {
       busy = false;

@@ -5,7 +5,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
 import 'ai/bailian.dart';
-import 'ai/aac.dart';
+import 'ai/aac.dart' if (dart.library.js_interop) 'ai/mp3_web.dart';
 import 'ai/minutes.dart';
 import 'ai/catalog.dart';
 import 'models.dart';
@@ -131,7 +131,7 @@ class Pipeline {
       for (var i = 0; i < source.length; i++) {
         source[i].text = snapshot[i].text;
       }
-      m.minutes = output;
+      m.applyMinutes(output);
       m.checkpoint.clear();
       await stage('纪要已生成', 1);
     } on ProcessingFailure {
@@ -184,7 +184,8 @@ class Pipeline {
       if (_cloud.selectedAsr == Bailian.fileModel) {
         // Compression changes only the transport format. The model sees one
         // continuous stream, regardless of the number of local reads.
-        final compress = compressLongAudio && length >= 300000;
+        final compress =
+            (compressLongAudio || uploadCodec == 'mp3') && length >= 300000;
         final prefix = compress ? .14 : 0.0;
         final blocks = compress && cp['taskId'] == null
             ? await encodeMeeting(

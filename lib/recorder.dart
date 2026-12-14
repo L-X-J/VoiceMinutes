@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'platforms/bridge.dart' show isBrowser;
+
 import 'audio_storage.dart';
 import 'models.dart';
 import 'recording_review.dart';
@@ -181,7 +183,9 @@ class _RecorderState extends State<RecorderPage> {
                           ),
                           Text(
                             store.micError.isEmpty
-                                ? '锁屏或切换应用后仍可继续录音'
+                                ? (isBrowser
+                                      ? '请保持页面打开，锁屏或切换标签页可能中断录音'
+                                      : '锁屏或切换应用后仍可继续录音')
                                 : store.micError,
                             textAlign: TextAlign.center,
                             style: TextStyle(

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'platforms/bridge.dart' show isBrowser;
+
 IconData _lock(bool encrypted) =>
     encrypted ? Icons.lock_outline_rounded : Icons.lock_open_rounded;
 
@@ -110,7 +112,9 @@ Future<bool?> chooseSharedAudio(
           const SizedBox(height: 6),
           if (!encrypted) ...[
             Text(
-              '能访问应用私有目录的人可直接读取音频。关闭只省去加密步骤，解码和转换格式仍需时间。',
+              isBrowser
+                  ? '能访问该浏览器站点数据的人可直接读取未加密音频。'
+                  : '能访问应用私有目录的人可直接读取音频。关闭只省去加密步骤，解码和转换格式仍需时间。',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
             const SizedBox(height: 8),

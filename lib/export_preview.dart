@@ -28,6 +28,23 @@ class _ExportOptionsState extends State<_ExportOptions> {
   late final _available = Exports.available(widget.meeting);
   late final _selected = {..._available};
   String _format = 'PDF';
+  bool _savingAudio = false;
+
+  Future<void> _downloadAudio() async {
+    if (_savingAudio) return;
+    setState(() => _savingAudio = true);
+    try {
+      await Exports.downloadAudio(widget.meeting);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('录音导出失败，请检查录音是否完整及可用空间')));
+      }
+    } finally {
+      if (mounted) setState(() => _savingAudio = false);
+    }
+  }
 
   bool get _subtitles => _format == 'SRT';
 
@@ -100,6 +117,18 @@ class _ExportOptionsState extends State<_ExportOptions> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (Exports.canDownload) ...[
+                _card([
+                  OutlinedButton.icon(
+                    onPressed: _savingAudio ? null : _downloadAudio,
+                    icon: const Icon(Icons.audio_file_outlined),
+                    label: Text(_savingAudio ? '正在导出录音' : '下载录音'),
+                  ),
+                  const SizedBox(height: 6),
+                  Text('单独下载导入的原件或录音 WAV，文件不加密。', style: hint),
+                ]),
+                const SizedBox(height: 12),
+              ],
               _card([
                 Text('文件格式', style: titleStyle),
                 const SizedBox(height: 8),
@@ -238,13 +267,13 @@ class _Preview extends StatefulWidget {
 class _PreviewState extends State<_Preview> {
   bool _busy = false;
 
-  Future<void> _share(BuildContext anchor) async {
+  Future<void> _share(BuildContext anchor, {required bool share}) async {
     if (_busy) return;
     final box = anchor.findRenderObject() as RenderBox;
     final origin = box.localToGlobal(Offset.zero) & box.size;
     setState(() => _busy = true);
     try {
-      await widget.document.share(sharePositionOrigin: origin);
+      await widget.document.share(sharePositionOrigin: origin, share: share);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -344,15 +373,41 @@ class _PreviewState extends State<_Preview> {
         ),
         bottomNavigationBar: _footer(
           Builder(
-            builder: (anchor) => FilledButton.icon(
-              onPressed: _busy ? null : () => _share(anchor),
-              icon: _busy
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.ios_share_rounded),
-              label: Text(_busy ? '正在导出' : '导出并分享'),
+            builder: (anchor) => Row(
+              children: [
+                if (Exports.canDownload && Exports.canShare) ...[
+                  IconButton.outlined(
+                    tooltip: '系统分享',
+                    onPressed: _busy ? null : () => _share(anchor, share: true),
+                    icon: const Icon(Icons.ios_share_rounded),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _share(anchor, share: !Exports.canDownload),
+                    icon: _busy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            Exports.canDownload
+                                ? Icons.download_rounded
+                                : Icons.ios_share_rounded,
+                          ),
+                    label: Text(
+                      _busy
+                          ? '正在导出'
+                          : Exports.canDownload
+                          ? '下载文件'
+                          : '导出并分享',
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           note: '导出文件不加密，请确认内容和分享对象。',

@@ -1,3 +1,22 @@
+# 声笺 1.1.0 候选版 · 浏览器截图
+
+使用本地 Flutter JavaScript release 构建、Chrome 和应用内的合成会议示例。下方窄屏来自改变浏览器窗口尺寸。可用 [web_app_test.py](../../tool/web_app_test.py) 的 `--screenshots` 参数复现。
+
+![桌面会议库、逐字稿、纪要和播放器](1.1/desktop.png)
+![深色主题](1.1/dark.png)
+
+| 平板宽度 | 手机宽度 |
+|---|---|
+| ![双栏](1.1/tablet.png) | ![单栏](1.1/mobile.png) |
+
+## 移动端模拟器
+
+以下为 GitHub Actions 模拟器实际启动的调试包。Android 在系统启动器退出前台后截图，iOS 重新打开加密资料库后截图。
+
+| [Android API 35](https://github.com/L-X-J/VoiceMinutes/actions/runs/49196310959) | [iOS 模拟器](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200584783) |
+|---|---|
+| <img src="1.1/android-emulator.png" alt="Android 录音引导" width="310"> | <img src="1.1/ios-simulator.png" alt="iOS 录音引导" width="310"> |
+
 # 声笺 1.0.6 界面预览
 
 以下截图由 Flutter 渲染，使用虚构的会议、姓名和时间。录音音量和对话修订回复均为模拟数据。生成截图时未使用真实密钥，也没有录音或调用云服务。点击图片可查看大图。

@@ -71,3 +71,6 @@ app.*.map.json
 *.pcm30
 *.vmb
 !assets/probe.wav
+
+/node_modules/
+/.wrangler/

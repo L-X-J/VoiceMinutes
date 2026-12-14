@@ -1,0 +1,8 @@
+#launch { position:fixed; inset:0; display:grid; place-items:center; align-content:center; background:#f6f6f5; color:#006e64; font:15px system-ui,sans-serif; }
+#launch h1 { font-size:24px; margin:18px 0 0; }
+#launch span { font-weight:500; }
+#launch p { color:#616764; }
+@media (prefers-color-scheme: dark) {
+  #launch { background:#141615; color:#72ddc9; }
+  #launch p { color:#bac1bd; }
+}

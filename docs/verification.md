@@ -1,3 +1,45 @@
+# 1.1.0+9 候选版验收记录 · 2026-12-14
+
+基线为 1.0.6+8 的 6afd955。下面仅列本次实际检查。旧版签名信息保留在后面的历史记录中，不能用于证明当前候选版已签名。
+
+## 自动化验证
+
+| 项目 | 结果与边界 |
+|---|---|
+| Flutter 3.50.3 / Dart 3.14.3 | `flutter analyze --no-pub` 无问题，`flutter test --no-pub` 182 项通过，含 Widget、ADK、原文证据、分批、停止与恢复、发言人核对、导出、旧数据映射、修订回滚 |
+| Node 24 | `npm test` 12 项通过，覆盖加密备份、恢复失败回滚、Pages 配置、限定代理、空请求流和拒绝转发。工作流通过 actionlint |
+| JavaScript release | 生产方案使用本地 CanvasKit、Noto Sans SC、音频 Worker。构建目录约 57 MiB。普通静态服务器不含 API |
+| Wasm release | 构建目录约 61 MiB，含 JS 回退。两款浏览器均已运行 Wasm 交互与单独 Dart Wasm 探针。未测试跨源隔离和多线程部署 |
+| Android | [ARM64 调试构建及原生测试](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200591467)通过。含 JVM 及 C++ ASan、UBSan。未生成原证书正式包 |
+| iOS | [模拟器编译、应用标识和原生测试](https://github.com/L-X-J/VoiceMinutes/actions/runs/49195131387)通过，6 项 XCTest 无失败。启动核验单列如下 |
+| Pages | [分支构建与本地验证](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200591476)通过，未执行生产发布。使用 Wrangler 校验版本、提交、首页、资源 SHA-256、SPA 路由、无凭据请求拒绝与缓存策略 |
+
+### 脱离旧客户端检查
+
+从提交 9a206e2 导出排除 webapp/ 的独立源码树，成功执行依赖解析、静态分析、182 项 Flutter 测试、JS release 构建和 Chrome 全界面回归。两份构建的 main.dart.js SHA-256 均为 `ebd831a92d526bebfb0cb17c6c938fe08f12da69cb07fe9a0f21dafd4265221c`。新增的第 182 项测试使用独立 SQLite 写入器和模拟安全存储，验证[旧库重开与密钥丢失保护](data-migration.md)。[PR 的 Web 工作流](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200591476)在 Chrome 158 上通过。
+
+## 浏览器实测
+
+在 Linux 无头 Google Chrome 159.0.8154.58 和 Microsoft Edge 159.0.4402.55 的独立配置文件中执行。使用合成示例，浏览器交互脚本拦截站外请求。
+
+- [界面回归](../tool/web_app_test.py)实际启动 Flutter，操作会议库、逐字稿、浏览器前进后退、折叠与缩放、深浅色、证据回听与暂停、核对姓名、手动修改摘要、下载 Markdown、临时 Key、切换模型、应用模拟 SSE 对话修订、刷新检查历史和密钥、短录音及文件选择器导入。见[界面截图](screens/README.md)。
+- [存储测试](data-migration.md)验证旧库、刷新、认证异常、跨标签页互斥、关页时排队接管和迁移重试。[文件测试](web-files.md)验证真实下载、选择和 VMB1 备份恢复。容量不足通过注入错误测试，未填满磁盘。
+- [音频测试](audio-benchmarks.md)列出 30 秒、5、30、60、120 分钟合成 WAV 的文件大小、处理秒数、基线和峰值 PSS。两款浏览器均验证拒绝、授予麦克风权限、虚拟录音、暂停恢复、刷新找回分块、拖放、损坏音频、取消和六种合成格式。没有连续录制两小时现场语音。
+- [模型测试](web-ai.md)在浏览器中执行真实 MP3 Worker、ADK、请求构造和流式解析。服务端为模拟响应，未调用付费接口。两小时压缩及模拟上传测试只创建一个任务，复用编号再次查询。无密钥 OPTIONS 预检不等同于真实模型服务验证。
+- 测试发现并修复 Wasm 时间戳类型不一致、文件选择取消后等待、第二标签页误恢复活动任务及 Workers 把零字节 POST 暴露为非空流的问题。用真实 Chrome 连接本机 Wrangler、替换上游为固定响应后，策略请求由 403 变为 200。代理仍拒绝携带额外正文的 GET 转发。
+
+## 移动端启动验收
+
+- [Android 模拟器](https://github.com/L-X-J/VoiceMinutes/actions/runs/49196310959)安装 x86_64 调试包并启动，确认焦点归属后重新截图，看到首次引导。第一轮被系统启动器的无响应提示遮挡，未采用该截图。
+- [iOS 首次启动](https://github.com/L-X-J/VoiceMinutes/actions/runs/49196899149)独立于 XCTest 运行，发现无法打开资料库。诊断结果为 Keychain -34018。此前使用 --no-codesign 禁用了模拟器安装包的签名。改用 Xcode 本地签名并保留原权限组后，[首次写入和再次启动](https://github.com/L-X-J/VoiceMinutes/actions/runs/49200584783)均通过，截图显示正常引导页。启动检查要求两次均完成 Store.init，并检查 v1.db 存在。调试标记只在模拟器验收构建启用。
+
+## 发布前仍需验证
+
+- [Cloudflare 只读预检](https://github.com/L-X-J/VoiceMinutes/actions/runs/49201673349)访问 Pages 返回 403 (10000)。本轮未创建或更新生产资源，未验证默认域名、自定义域名、TLS、线上版本及真实转发。Web 发布条件见[部署指南](web-deployment.md)。
+- 无原签名私钥可用。未验证原签名 APK 覆盖安装、实体设备麦克风与锁屏、移动系统分享、iOS 签名、Android 与 iOS 跨端实际数据升级、真实会议转写或计费。Safari、Firefox 及手机浏览器未实测。Web 存储与音频兼容性依赖浏览器和设备资源。
+
+---
+
 # 1.0.6 验证记录
 
 应用标识 `net.icxl.app.voiceminutes`，构建号 8。详见[操作指南](guide.md#五核对和合并发言人)和[生成中核对发言人的界面](screens/README.md#纪要生成中核对发言人)。

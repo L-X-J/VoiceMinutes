@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class Segment {
   Segment({
     required this.id,
@@ -41,6 +43,8 @@ class Meeting {
     DateTime? created,
   }) : created = created ?? DateTime.now();
   String id, title, dir, status = 'local', stage = '', error = '';
+  String notes = '';
+  List<Map<String, dynamic>> revisions = [];
   DateTime created;
   int ms;
   final bool audioEncrypted;
@@ -52,6 +56,22 @@ class Meeting {
   List<Segment> segments = [];
   Map<String, String> names = {};
   Map<String, dynamic> minutes = {}, checkpoint = {};
+
+  /// Revisions contain only the previous minutes, never prompts or secrets.
+  /// Deep-copy mutable action lists so later checkboxes cannot rewrite history.
+  void applyMinutes(Map<String, dynamic> next) {
+    if (minutes.isNotEmpty) {
+      revisions = [
+        {
+          'savedAt': DateTime.now().toUtc().toIso8601String(),
+          'minutes': jsonDecode(jsonEncode(minutes)),
+        },
+        ...revisions.take(9),
+      ];
+    }
+    minutes = next;
+  }
+
   // Legacy jobs can already contain turns while a later window is pending.
   bool get transcriptionComplete =>
       checkpoint['asrDone'] == true ||
@@ -71,6 +91,8 @@ class Meeting {
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
+    'notes': notes,
+    'revisions': revisions,
     'created': created.toIso8601String(),
     'ms': ms,
     'audioEncrypted': audioEncrypted,
@@ -102,6 +124,8 @@ class Meeting {
         audioEncrypted: j['audioEncrypted'] != false,
         created: DateTime.parse(j['created']),
       )
+      ..notes = j['notes'] ?? ''
+      ..revisions = List<Map<String, dynamic>>.from(j['revisions'] ?? const [])
       ..status = j['status']
       ..stage = j['stage']
       ..error = j['error']
