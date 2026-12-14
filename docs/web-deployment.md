@@ -60,5 +60,5 @@ python tool/web_ai_test.py
 ## 发布和回退
 
 - PR 和 main 推送只检查和上传静态构建产物。原仓库发布 GitHub Release（包括预发布）时用事件提交部署。手动触发仅 main 可部署。发布前请确认所选标签已通过移动端及浏览器验收。用默认 `GITHUB_TOKEN` 创建 Release 可能不触发后续事件，需要用发行者身份发布或手动运行工作流。
-- 从根目录执行 `npm run deploy:pages` 会将 `build/web/` 连同 `functions/` 发布。单独上传静态 ZIP 缺少代理，不能作为完整线上环境。发布后会在默认 `pages.dev` 与自定义域名各核对一遍。若校验失败，检查域名、缓存规则和 Actions 日志，可从 Pages 的 Deployments 回滚到上次已验证版本。回滚不应清理浏览器数据库。旧客户端无法看到新库中新建或修改的会议。
+- 从根目录执行 `npm run deploy:pages` 会将 `build/web/` 连同 `functions/` 发布。单独上传静态 ZIP 缺少代理，不能作为完整线上环境。发布后会在默认 `pages.dev` 与自定义域名各核对一遍。校验通过后在独立 Chrome 配置文件中从生产站加载应用，以合成会议验证同源旧库升级、刷新、回听和编辑，模型响应由测试代码模拟。可以在上述 Python 环境中设置 BROWSER 并运行 `python tool/web_deployed_test.py` 复查。若校验失败，检查域名、缓存规则和 Actions 日志，可从 Pages 的 Deployments 回滚到上次已验证版本。回滚不应清理浏览器数据库。旧客户端无法看到新库中新建或修改的会议。
 - `/api/relay` 只代理受限的百炼与 OSS 操作。它接触相应的请求和响应，禁止记录请求体、凭据或签名地址。自定义节点由浏览器直接请求，节点需提供 HTTPS、允许站点来源以及对应的 CORS 方法和请求头。仅配置可信服务，不要将模型 Key 放入 Pages 构建变量。

@@ -85,6 +85,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish and verify Pages, domain and API
+        id: publish
         if: >-
           github.repository == 'L-X-J/VoiceMinutes' &&
           (github.event_name == 'release' ||
@@ -100,3 +101,6 @@ jobs:
             npm run deploy:pages
           fi
           echo "Verified [VoiceMinutes](https://voiceminutes.icxl.net) at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Exercise the production UI and migrate synthetic meetings in a clean Chrome profile
+        if: steps.publish.outcome == 'success'
+        run: BROWSER="$(command -v google-chrome)" python tool/web_deployed_test.py

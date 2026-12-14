@@ -60,3 +60,38 @@ jobs:
             build/distribution/*.apk
             build/distribution/*.aab
             build/distribution/SHA256SUMS
+
+  upgrade:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: VoiceMinutes-signed
+          path: signed
+      - name: Check packages before installing on a disposable emulator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd signed && sha256sum -c SHA256SUMS)
+          gh release download v1.0.6 --pattern VoiceMinutes-1.0.6.apk
+          echo '94ad150ad501e1ed6d101fa6e1d44453f5d58df1806cee80dd925101f9f0fb95  VoiceMinutes-1.0.6.apk' | sha256sum -c -
+          if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          script: python3 tool/android_upgrade.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-upgrade
+          path: ${{ runner.temp }}/upgrade.png
+          if-no-files-found: error
+          retention-days: 7
