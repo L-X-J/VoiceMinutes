@@ -35,9 +35,22 @@ def figure(path, label):
 desktop = ''.join(
     figure(path, label)
     for name, label in [
+        ('onboarding', '首次使用网页版'),
         ('desktop', '会议库、逐字稿与会议纪要'),
+        ('demo-delete', '清除前核对内置演示会议'),
         ('settings', '在工作区上方打开设置'),
         ('markdown', '自由 Markdown 纪要'),
+        ('prompt-hint', '第一次生成纪要后自定义提示词'),
+        ('revision', '核对结构化纪要的修订草稿'),
+        ('markdown-revision', '自由 Markdown 修订预览'),
+        ('usage', '单场会议用量与费用（模拟服务响应）'),
+        ('export', '选择导出内容与实时预览'),
+        ('about', '开发者与项目地址'),
+        ('download', '在网页版下载 Android 客户端（示例附件和大小）'),
+        ('mobile', '窄屏布局'),
+        ('mobile-export', '手机宽度下全屏导出'),
+        ('mobile-revision', '手机宽度下输入修订要求'),
+        ('dark', '深色主题'),
     ]
     if (path := root / 'docs/screens' / version / (name + '.png')).is_file()
 )

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:voiceminutes/ai/bailian.dart';
 import 'package:voiceminutes/ai/mp3_web.dart';
 import 'package:voiceminutes/ai/workflow.dart';
+import 'package:voiceminutes/usage.dart';
 import 'package:web/web.dart' as web;
 
 Future<void> main() async {
@@ -29,6 +30,14 @@ Future<void> main() async {
   );
   if (reads != ms ~/ 5000) throw StateError('incomplete audio');
   final service = Bailian('mock', '', asrModel: Bailian.fileModel);
+  final billed = <UsageRecord>[];
+  service.usage = UsageSession(
+    meetingId: 'synthetic',
+    mode: 'structured',
+    onRecord: (call) {
+      UsageRecord.upsert(billed, call);
+    },
+  );
   String? id;
   Future<void> process() async {
     final rows = await service.fileTranscribe(
@@ -51,6 +60,19 @@ Future<void> main() async {
 
   await process();
   await process();
+  final call = billed.single;
+  if (call.stage != UsageStage.asr ||
+      call.usageSource != UsageSource.api ||
+      call.amountSource != AmountSource.reference ||
+      call.durationMs != ms ||
+      call.inputTokens != 3900 ||
+      call.audioTokens != 3900 ||
+      call.outputTokens != 1550 ||
+      call.totalTokens != 5450 ||
+      call.amount == null ||
+      (call.amount! - .007305).abs() > 1e-10) {
+    throw StateError('incorrect billing after resuming the mock ASR task');
+  }
   service.close();
   final custom = Bailian(
     '',

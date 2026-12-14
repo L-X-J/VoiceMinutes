@@ -89,11 +89,11 @@ jobs:
         run: |
           set -euo pipefail
           (cd signed && sha256sum -c SHA256SUMS)
-          gh release download v1.1.0 --pattern VoiceMinutes-1.1.0.apk
-          echo 'a51d26218b460c28dd7e1a8e9cbf6a09e29b2d0d7122c32808706f886171de51  VoiceMinutes-1.1.0.apk' | sha256sum -c -
+          gh release download v1.1.1 --pattern VoiceMinutes-1.1.1.apk
+          echo '7ad71c3dc0b44a908e8c8bb9adc39093bbfc20d147d49ce46b59aef2a1b71f34  VoiceMinutes-1.1.1.apk' | sha256sum -c -
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           expected=7513824df008577bad47056cad7eca5048652e8fad29bb1f14707a11d5f15dd9
-          for apk in VoiceMinutes-1.1.0.apk signed/*.apk; do
+          for apk in VoiceMinutes-1.1.1.apk signed/*.apk; do
             echo "Checking signing certificate of $apk"
             "$signer" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $expected"
           done
@@ -107,8 +107,9 @@ jobs:
           profile: pixel_6
           script: python3 tool/android_upgrade.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
         with:
           name: signed-upgrade
-          path: ${{ runner.temp }}/upgrade.png
+          path: ${{ runner.temp }}/upgrade*.png
           if-no-files-found: error
           retention-days: 7

@@ -112,8 +112,10 @@ void main() {
     'export uses the saved document while a new text task keeps running',
     (tester) async {
       ready();
-      await tester.binding.setSurfaceSize(const Size(1280, 720));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 720);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       m
         ..status = 'processing'
         ..stage = '校对逐字稿'

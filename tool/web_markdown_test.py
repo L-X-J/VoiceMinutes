@@ -65,6 +65,9 @@ def exercise(page, origin, screenshots):
             chunks = [json.dumps({'choices': [{'delta': {'content': value},
                                                 'finish_reason': 'stop' if i == 2 else None}]})
                       for i, value in enumerate(pieces)]
+            chunks.append(json.dumps({'choices': [], 'usage': {
+                'prompt_tokens': 2730, 'completion_tokens': 180, 'total_tokens': 2910,
+            }}))
             return route.fulfill(headers={'Access-Control-Allow-Origin': origin},
                                  content_type='text/event-stream',
                                  body=''.join('data: ' + part + '\n\n' for part in chunks + ['[DONE]']))
@@ -124,6 +127,10 @@ def exercise(page, origin, screenshots):
 
     page.goto(origin)
     activate()
+    for _ in range(3):
+        tap('下一步')
+    tap('开始使用')
+    tap('保留演示会议')
     button('编辑摘要').wait_for()
     tap('产品迭代周会')
     page.wait_for_url('**/#/meeting/demo0')
@@ -151,6 +158,10 @@ def exercise(page, origin, screenshots):
     after = rows()['demo0']
     assert after['markdown'] == DOCUMENT and after['minutes'] == before['minutes']
     assert after['segments'] == before['segments'] and after['names'] == before['names']
+    [call] = after['usage']
+    assert call['stage'] == 'markdown' and call['inputTokens'] == 2730 and call['outputTokens'] == 180
+    assert call['usageSource'] == 'api' and call['amountSource'] == 'reference' and call['amount'] > 0
+    assert PROMPT not in str(call) and '产品迭代简报' not in str(call)
     assert rows()['_settings']['defaultMinuteMode'] == 'structured'
     wait(2000)
     shot('markdown')
@@ -179,12 +190,16 @@ def exercise(page, origin, screenshots):
     plain = page.evaluate('navigator.clipboard.readText()')
     assert '首页与搜索' in plain and '**' not in plain
     tap('导出与分享')
-    tap('预览文件')
+    page.wait_for_url('**/#/meeting/demo0?view=export&mode=markdown')
+    button('仅导出 Markdown 正文').wait_for()
+    shot('markdown-export')
     with page.expect_download() as download:
         tap('下载文件')
     assert download.value.path().read_bytes() == rows()['demo0']['markdown'].encode()
-    tap('调整导出内容')
-    tap('返回')
+    page.keyboard.press('Escape')
+    page.wait_for_url('**/#/meeting/demo0')
+    button('编辑源码').wait_for()
+    wait(500)
     tap('切换主题')
     shot('markdown-dark')
     for width, height in [(1920, 1080), (1440, 900), (1280, 720), (1024, 768),
@@ -200,6 +215,8 @@ def exercise(page, origin, screenshots):
     button('编辑源码').wait_for()
     assert rows()['_settings']['markdownPrompt'] == PROMPT
     assert rows()['demo0']['markdown'].endswith('本地补充。')
+    assert rows()['demo0']['usage'] == [call]
+    assert not button('跳过').count() and not button('保留演示会议').count()
     storage = page.evaluate('JSON.stringify([localStorage,sessionStorage])')
     assert PROMPT not in storage and 'offline-only-demo' not in storage + str(rows())
     assert len(requests) == 1 and not errors, errors

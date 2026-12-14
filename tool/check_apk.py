@@ -30,7 +30,12 @@ def check(path):
                 if abi in ('arm64-v8a','x86_64'):
                     assert align>=16384,(f,align)
         required={'libapp.so','libflutter.so','libvm_import.so'}
-        assert 'arm64-v8a' in abis
+        if Path(path).name.endswith('-arm64.apk'):
+            assert set(abis) == {'arm64-v8a'}, abis.keys()
+        elif Path(path).name.startswith('VoiceMinutes-'):
+            assert set(abis) == {'arm64-v8a', 'armeabi-v7a', 'x86_64'}, abis.keys()
+        else:
+            assert 'arm64-v8a' in abis
         for abi, files in abis.items():
             assert required <= files, (abi,required-files)
         print(Path(path).name, {abi:len(files) for abi,files in abis.items()},'PASS')

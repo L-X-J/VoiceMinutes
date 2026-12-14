@@ -79,10 +79,14 @@ def mock(route, probe, counts, long):
         return route.fulfill(headers=cors, json={"output": {"task_id": "example"}})
     if url == base + "/api/v1/tasks/example":
         counts["poll"] += 1
-        return route.fulfill(headers=cors, json={"output": {
-            "task_status": "SUCCEEDED", "task_id": "example",
-            "results": [{"subtask_status": "SUCCEEDED", "transcription_url": result}],
-        }})
+        return route.fulfill(headers=cors, json={
+            "output": {
+                "task_status": "SUCCEEDED", "task_id": "example",
+                "results": [{"subtask_status": "SUCCEEDED", "transcription_url": result}],
+            },
+            "usage": {"duration": 7200 if long else 300, "input_tokens": 3900,
+                      "output_tokens": 1550, "input_tokens_details": {"audio_tokens": 3900}},
+        })
     if url == "https://text.example.invalid/v1/chat/completions":
         counts["custom"] += 1
         assert req.headers["authorization"] == "Bearer mock"

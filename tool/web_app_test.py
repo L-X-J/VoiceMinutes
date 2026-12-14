@@ -32,6 +32,10 @@ def exercise(page, origin, screenshots):
         {"op": "edit", "section": "summary", "index": 0, "text": "模拟会议结论", "ownerId": "", "dueText": ""}
     ]}
     chunk = json.dumps({"choices": [{"delta": {"content": json.dumps(reply)}, "finish_reason": "stop"}]})
+    usage = json.dumps({"choices": [], "usage": {
+        "prompt_tokens": 1322, "completion_tokens": 124, "total_tokens": 1446,
+        "completion_tokens_details": {"reasoning_tokens": 18},
+    }})
     asr = "qwen-audio-3.1-asr-flash"
 
     def intercept(route):
@@ -42,7 +46,7 @@ def exercise(page, origin, screenshots):
         if url == "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions":
             return route.fulfill(headers={"Access-Control-Allow-Origin": origin},
                                  content_type="text/event-stream",
-                                 body="data: " + chunk + "\n\ndata: [DONE]\n\n")
+                                 body=f"data: {chunk}\n\ndata: {usage}\n\ndata: [DONE]\n\n")
         if url.startswith(origin + "/"):
             return route.continue_()
         errors.append("unexpected external request")
@@ -69,6 +73,7 @@ def exercise(page, origin, screenshots):
         return page.get_by_role(kind, name=re.compile("^" + re.escape(label) + r"(?: |$)")).first
 
     def tap(label, kind="button"):
+        print(label, flush=True)
         element = role(label, kind)
         element.wait_for()
         box = element.bounding_box()
@@ -94,8 +99,16 @@ def exercise(page, origin, screenshots):
 
     page.goto(origin)
     show()
+    role("跳过").wait_for()
+    shot("onboarding")
+    tap("跳过")
+    tap("保留演示会议")
     role("编辑摘要").wait_for()
-    assert len(rows()) == 6
+    initial = rows()
+    assert initial["_settings"]["onboarded"]
+    samples = Path(__file__).resolve().parents[1] / "web/demo/samples.json"
+    expected = {row["id"] for row in json.loads(samples.read_text())}
+    assert {key for key in initial if not key.startswith("_")} == expected
     shot("desktop")
     tap("切换主题")
     until(lambda: rows()["_settings"]["theme"] == "dark", "dark theme was not saved")
@@ -125,6 +138,16 @@ def exercise(page, origin, screenshots):
         return position["playing"] and position["ms"] >= 31910
 
     until(playing_evidence, "evidence did not start playback at the requested time")
+    before_export = page.evaluate("vmAudio.call('position')")["ms"]
+    tap("导出与分享")
+    role("关闭导出与分享").wait_for()
+    until(lambda: page.evaluate("vmAudio.call('position')")["ms"] > before_export + 1000,
+          "playback did not continue under export", timeout=10)
+    page.keyboard.press("Escape")
+    page.wait_for_url("**/#/meeting/demo0")
+    role("暂停").wait_for()
+    wait(400)
+    assert playing_evidence()
     tap("暂停")
     until(lambda: not page.evaluate("vmAudio.call('position')")["playing"], "playback did not pause")
     tap("林知远")
@@ -136,13 +159,30 @@ def exercise(page, origin, screenshots):
     tap("保存")
     until(lambda: rows()["demo0"]["minutes"]["summary"] == "本地验证摘要", "manual summary was not saved")
     tap("导出与分享")
+    page.wait_for_url("**/#/meeting/demo0?view=export")
+    role("关闭导出与分享").wait_for()
+    page.go_back()
+    page.wait_for_url("**/#/meeting/demo0")
+    role("编辑摘要").wait_for()
+    page.go_forward()
+    page.wait_for_url("**/#/meeting/demo0?view=export")
+    role("关闭导出与分享").wait_for()
+    wait(500)
     tap("MD", "checkbox")
+    shot("export")
+    page.set_viewport_size({"width": 390, "height": 844})
+    wait(800)
     tap("预览文件")
+    role("下载文件").wait_for()
+    shot("mobile-export")
+    tap("调整导出内容")
+    page.set_viewport_size({"width": 1440, "height": 960})
+    wait(800)
     with page.expect_download() as download:
         tap("下载文件")
     assert "本地验证摘要" in download.value.path().read_text()
-    tap("调整导出内容")
-    tap("返回")
+    tap("关闭导出与分享")
+    page.wait_for_url("**/#/meeting/demo0")
     print("Evidence playback, speaker edits, manual edits and download passed", flush=True)
     tap("设置")
     page.wait_for_url("**/#/meeting/demo0?view=settings")
@@ -184,16 +224,36 @@ def exercise(page, origin, screenshots):
     until(lambda: rows()["_settings"]["asrModel"] == asr, "model selection was not saved")
     tap("关闭设置")
     tap("对话修订")
+    page.wait_for_url("**/#/meeting/demo0?view=revision")
+    role("发送").wait_for()
+    page.go_back()
+    page.wait_for_url("**/#/meeting/demo0")
+    role("编辑摘要").wait_for()
+    page.go_forward()
+    page.wait_for_url("**/#/meeting/demo0?view=revision")
+    role("发送").wait_for()
     wait(3600)  # Allow the model selection notification to clear the input.
     tap("把摘要精简到三句话", "checkbox")
     tap("发送")
     tap("同意并发送")
     role("撤销上轮").wait_for()
+    shot("revision")
+    page.go_back()
+    wait(500)
+    tap("取消")
+    page.wait_for_url("**/#/meeting/demo0?view=revision")
+    assert rows()["demo0"]["minutes"]["summary"] == "本地验证摘要"
     tap("应用修订")
     tap("确认应用")
     until(lambda: rows()["demo0"]["minutes"]["summary"] == "模拟会议结论", "revision was not applied")
     page.reload()
     show()
+    role("编辑摘要").wait_for()
+    assert not role("跳过").count() and not role("保留演示会议").count()
+    [call] = rows()["demo0"]["usage"]
+    assert call["stage"] == "revision" and call["totalTokens"] == 1446
+    assert call["outputTokens"] == 124 and call["reasoningTokens"] == 18
+    assert "模拟会议结论" not in str(call) and "本地验证摘要" not in str(call)
     assert rows()["demo0"]["revisions"][0]["minutes"]["summary"] == "本地验证摘要"
     assert "mock-offline-only" not in str(rows()) + page.evaluate("JSON.stringify(localStorage)")
     tap("设置")
@@ -208,14 +268,14 @@ def exercise(page, origin, screenshots):
     until(lambda: page.evaluate("vmAudio.call('status')")["ms"] >= 1400, "recording did not start")
     tap("结束录音")
     tap("保存到会议库")
-    until(lambda: len(rows()) == 7, "recording/import was not committed")
+    until(lambda: len(rows().keys() - initial.keys()) == 1, "recording was not committed")
     wait(1200)
     with page.expect_file_chooser() as chooser:
         tap("导入录音")
     chooser.value.set_files("web/demo/demo1.mp3")
-    until(lambda: len(rows()) == 8, "recording/import was not committed")
+    until(lambda: len(rows().keys() - initial.keys()) == 2, "import was not committed")
     role("demo1", "heading").wait_for()
-    assert len(rows()) == 8
+    assert initial.keys() <= rows().keys()
     assert any(r.get("title") == "demo1" and r["ms"] > 17000 for r in rows().values())
     assert not errors, errors
     print("Virtual microphone, short recording review and picker import passed", flush=True)

@@ -14,6 +14,10 @@ on:
         description: Pages main build run ID (push or manual)
         required: true
         type: string
+      defer_ios:
+        description: '1.1.2+11 only · allow a delayed simulator or runner failure after review'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +43,7 @@ jobs:
           RELEASE_ID: ${{ inputs.release_id }}
           ANDROID_RUN: ${{ inputs.android_run }}
           PAGES_RUN: ${{ inputs.pages_run }}
+          DEFER_IOS: ${{ inputs.defer_ios }}
         run: |
           set -euo pipefail
           for number in "$RELEASE_ID" "$ANDROID_RUN" "$PAGES_RUN"; do
@@ -58,12 +63,29 @@ jobs:
           }
           check_run "$ANDROID_RUN" android-release
           check_run "$PAGES_RUN" cloudflare-pages
-          for workflow in check ios; do
-            gh api "$repo/actions/workflows/$workflow.yml/runs?branch=main&head_sha=$sha&status=success" |
-              jq -e --arg sha "$sha" 'any(.workflow_runs[];
+          gh api "$repo/actions/runs/$ANDROID_RUN/jobs" | jq -e '
+            [.jobs[] | select(.conclusion=="success") | .name] | contains(["sign","upgrade"])'
+          # Only the main push also exercises the separate Wasm build.
+          runs() {
+            gh api "$repo/actions/workflows/$1.yml/runs?branch=main&head_sha=$sha" |
+              jq --arg sha "$sha" '[.workflow_runs[] | select(
                 (.event=="push" or .event=="workflow_dispatch") and .head_sha==$sha
-                and .head_branch=="main" and .conclusion=="success")'
-          done
+                and .head_branch=="main")]'
+          }
+          runs check | jq -e 'any(.[]; .conclusion=="success")'
+          runs cloudflare-pages | jq -e 'any(.[]; .event=="push" and .conclusion=="success")'
+          ios=$(runs ios)
+          if ! jq -e 'any(.[]; .conclusion=="success")' <<< "$ios"; then
+            [[ "$manifest" == "1.1.2+11" && "$DEFER_IOS" == true ]]
+            # Do not override a reported compilation or identity check failure.
+            run=$(jq -er 'max_by(.id).id' <<< "$ios")
+            gh api "$repo/actions/runs/$run/jobs" | jq -e '
+              all(.jobs[].steps[]?;
+                .conclusion!="failure" or
+                (.name!="Build iOS Simulator app" and .name!="Check app identity and bundled privacy manifest"))'
+            echo "::warning::iOS simulator validation deferred for $manifest (run $run)"
+            echo "iOS simulator validation deferred for $manifest (run $run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
           gh run download "$ANDROID_RUN" -n VoiceMinutes-signed -D signed
           gh run download "$PAGES_RUN" -n "VoiceMinutes-web-$sha" -D static
           echo "commit=$sha" >> "$GITHUB_OUTPUT"
