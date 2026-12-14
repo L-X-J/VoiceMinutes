@@ -184,10 +184,15 @@ def run_app(origin, browser):
       try { await vmDB.openLibrary(); return false; }
       catch (e) { return e.message.includes("其他声笺页面"); }
     }""")
-    page.close()
     other.reload()
     other.add_script_tag(url=origin + "/vm_db.js")
-    other.evaluate("() => vmDB.openLibrary()")
+    # Begin acquisition before the old renderer exits. Verify it queues
+    # instead of taking over an active library or failing on quick reload.
+    other.evaluate("() => { window.opening = vmDB.openLibrary(); }")
+    other.wait_for_function('''async () => (await navigator.locks.query()).pending
+        .some(lock => lock.name === "VoiceMinutes-library")''')
+    page.close()
+    other.evaluate("() => window.opening")
     assert json.loads(other.evaluate("() => vmDB.readAll()")) == data
     print("Release migration, reload and exclusive tab recovery passed")
     context.close()

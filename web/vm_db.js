@@ -83,12 +83,19 @@
   function openLibrary() {
     return session ??= new Promise((resolve, reject) => {
       if (!navigator.locks) return reject(Error('请使用支持 Web Locks 的浏览器'));
-      navigator.locks.request('VoiceMinutes-library', {ifAvailable:true}, async lock => {
-        if (!lock) return reject(Error('请关闭其他声笺页面后再试'));
+      // Chromium can finish navigation before the previous renderer releases
+      // its lock. Queue briefly for it, but never steal another tab's lock.
+      const wait = new AbortController();
+      const timeout = setTimeout(() => wait.abort(), 2000);
+      navigator.locks.request('VoiceMinutes-library', {signal:wait.signal}, async () => {
+        clearTimeout(timeout);
         await open();
         resolve();
         await new Promise(() => {});
-      }).catch(reject);
+      }).catch(error => {
+        clearTimeout(timeout);
+        reject(wait.signal.aborted ? Error('请关闭其他声笺页面后再试') : error);
+      });
     });
   }
   async function seal(path, bytes) {
