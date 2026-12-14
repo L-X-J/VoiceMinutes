@@ -15,6 +15,7 @@ Meeting _meeting() =>
         ms: 121000,
         created: DateTime(2026, 6, 4),
       )
+      ..notes = '仅个人可见的笔记'
       ..tags = ['仅供组内']
       ..marks = [11000]
       ..names = {'S1': '小陈'}
@@ -62,6 +63,7 @@ void main() {
     final m = _meeting();
     final original = jsonEncode(m);
     const content = {
+      ExportSection.notes: '仅个人可见的笔记',
       ExportSection.summary: '公布 *进度*',
       ExportSection.decisions: '维持排期',
       ExportSection.actions: '完成复核',
