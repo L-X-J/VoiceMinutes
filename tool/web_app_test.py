@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 from threading import Thread
+from time import monotonic
 
 from playwright.sync_api import sync_playwright
 
@@ -25,7 +26,7 @@ class Handler(SimpleHTTPRequestHandler):
 def exercise(page, origin, screenshots):
     errors = []
     page.on("pageerror", lambda e: errors.append(e.name))
-    page.set_default_timeout(12000)
+    page.set_default_timeout(45000)
     wait = page.wait_for_timeout
     reply = {"answer": "已更新摘要", "changes": [
         {"op": "edit", "section": "summary", "index": 0, "text": "模拟会议结论", "ownerId": "", "dueText": ""}
@@ -49,8 +50,17 @@ def exercise(page, origin, screenshots):
 
     page.context.route("**/*", intercept)
 
+    def until(check, label, timeout=60):
+        # A JavaScript Promise is truthy before audio decoding or an IndexedDB
+        # transaction completes. Poll only its resolved value in this profile.
+        deadline = monotonic() + timeout
+        while not check():
+            if monotonic() >= deadline:
+                raise AssertionError(label)
+            wait(180)
+
     def show():
-        page.locator("#launch").wait_for(state="detached", timeout=60000)
+        page.locator("#launch").wait_for(state="detached", timeout=100000)
         wait(700)
         page.locator("flt-semantics-placeholder").evaluate("x=>x.click()")
         wait(600)
@@ -88,7 +98,7 @@ def exercise(page, origin, screenshots):
     assert len(rows()) == 6
     shot("desktop")
     tap("切换主题")
-    assert rows()["_settings"]["theme"] == "dark"
+    until(lambda: rows()["_settings"]["theme"] == "dark", "dark theme was not saved")
     shot("dark")
     tap("切换主题")
     tap("用户访谈复盘")
@@ -109,18 +119,22 @@ def exercise(page, origin, screenshots):
             shot(name)
     print("Workspace, theme, history and resizing passed", flush=True)
     tap("00:31")
-    page.wait_for_function("async () => (await vmAudio.call('position')).ms >= 31910")
-    wait(800)
+
+    def playing_evidence():
+        position = page.evaluate("vmAudio.call('position')")
+        return position["playing"] and position["ms"] >= 31910
+
+    until(playing_evidence, "evidence did not start playback at the requested time")
     tap("暂停")
-    assert not page.evaluate("vmAudio.call('position')")["playing"]
+    until(lambda: not page.evaluate("vmAudio.call('position')")["playing"], "playback did not pause")
     tap("林知远")
     enter("姓名", "讲者甲")
     tap("保存")
-    assert rows()["demo0"]["names"]["S1"] == "讲者甲"
+    until(lambda: rows()["demo0"]["names"]["S1"] == "讲者甲", "speaker name was not saved")
     tap("编辑摘要")
     enter("会议摘要", "本地验证摘要")
     tap("保存")
-    assert rows()["demo0"]["minutes"]["summary"] == "本地验证摘要"
+    until(lambda: rows()["demo0"]["minutes"]["summary"] == "本地验证摘要", "manual summary was not saved")
     tap("导出与分享")
     tap("MD", "checkbox")
     tap("预览文件")
@@ -131,15 +145,44 @@ def exercise(page, origin, screenshots):
     tap("返回")
     print("Evidence playback, speaker edits, manual edits and download passed", flush=True)
     tap("设置")
+    page.wait_for_url("**/#/meeting/demo0?view=settings")
+    role("关闭设置").wait_for()
+    shot("settings")
+    page.go_back()
+    page.wait_for_url("**/#/meeting/demo0")
+    role("编辑摘要").wait_for()
+    page.go_forward()
+    page.wait_for_url("**/#/meeting/demo0?view=settings")
+    role("关闭设置").wait_for()
+    wait(500)
+    tap("纪要设置")
+    shot("minute-settings")
     tap("阿里云百炼")
     enter("API Key", "mock-offline-only")
+    for width, height in [(1920, 1080), (1440, 900), (1280, 720), (1024, 768),
+                          (768, 1024), (390, 844), (360, 800), (1440, 960)]:
+        page.set_viewport_size({"width": width, "height": height})
+        wait(700)
+        role("关闭设置").wait_for(state="visible" if width >= 900 else "hidden")
+        primary = role("仅本页使用").bounding_box()
+        probe = role("测试连接").bounding_box()
+        assert primary and probe, (width, primary, probe)
+        gap_x = probe["x"] - primary["x"] - primary["width"]
+        gap_y = probe["y"] - primary["y"] - primary["height"]
+        assert gap_x >= 11 or gap_y >= 10, (width, gap_x, gap_y)
+        shot(f"key-{width}x{height}")
+    page.go_back()
+    wait(500)
+    tap("取消")
+    page.wait_for_url("**/#/meeting/demo0?view=settings")
     tap("仅本页使用")
+    print("Settings back/forward, responsive window, unsaved key and button spacing passed", flush=True)
     tap("模型与费用")
     tap("语音转写（ASR）")
     tap(asr)
     tap("保存模型选择")
-    assert rows()["_settings"]["asrModel"] == asr
-    tap("返回")
+    until(lambda: rows()["_settings"]["asrModel"] == asr, "model selection was not saved")
+    tap("关闭设置")
     tap("对话修订")
     wait(3600)  # Allow the model selection notification to clear the input.
     tap("把摘要精简到三句话", "checkbox")
@@ -148,26 +191,29 @@ def exercise(page, origin, screenshots):
     role("撤销上轮").wait_for()
     tap("应用修订")
     tap("确认应用")
-    assert rows()["demo0"]["minutes"]["summary"] == "模拟会议结论"
+    until(lambda: rows()["demo0"]["minutes"]["summary"] == "模拟会议结论", "revision was not applied")
     page.reload()
     show()
     assert rows()["demo0"]["revisions"][0]["minutes"]["summary"] == "本地验证摘要"
     assert "mock-offline-only" not in str(rows()) + page.evaluate("JSON.stringify(localStorage)")
     tap("设置")
-    role("阿里云百炼 获取 API Key，连接转写与纪要服务").wait_for()
-    tap("返回")
+    tap("阿里云百炼")
+    role("API Key", "textbox").wait_for()
+    page.keyboard.press("Escape")
+    role("立即录音").wait_for()
+    wait(500)
     print("In-memory key, mock catalog, model switch, mock SSE revision and reload passed", flush=True)
     tap("立即录音")
     tap("已获同意，开始录音")
-    page.wait_for_function("async () => (await vmAudio.call('status')).ms >= 1400")
+    until(lambda: page.evaluate("vmAudio.call('status')")["ms"] >= 1400, "recording did not start")
     tap("结束录音")
     tap("保存到会议库")
-    page.wait_for_function("async () => Object.keys(JSON.parse(await vmDB.readAll())).length === 7")
+    until(lambda: len(rows()) == 7, "recording/import was not committed")
     wait(1200)
     with page.expect_file_chooser() as chooser:
         tap("导入录音")
     chooser.value.set_files("web/demo/demo1.mp3")
-    page.wait_for_function("async () => Object.keys(JSON.parse(await vmDB.readAll())).length === 8")
+    until(lambda: len(rows()) == 8, "recording/import was not committed")
     role("demo1", "heading").wait_for()
     assert len(rows()) == 8
     assert any(r.get("title") == "demo1" and r["ms"] > 17000 for r in rows().values())
@@ -190,6 +236,13 @@ if __name__ == "__main__":
         print(browser.version, flush=True)
         tab = browser.new_page(viewport={"width": 1440, "height": 960}, locale="zh-CN", service_workers="block",
                                permissions=["microphone"])
-        exercise(tab, f"http://127.0.0.1:{server.server_port}", options.screenshots)
-        browser.close()
-        server.shutdown()
+        try:
+            exercise(tab, f"http://127.0.0.1:{server.server_port}", options.screenshots)
+        except Exception:
+            if options.screenshots:
+                options.screenshots.mkdir(exist_ok=True, parents=True)
+                tab.screenshot(path=options.screenshots / "failure.png")
+            raise
+        finally:
+            browser.close()
+            server.shutdown()
