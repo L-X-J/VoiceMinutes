@@ -120,6 +120,8 @@ export async function prepare(cf, setup, accountId) {
 
 const output = 'build/web'
 const required = [
+  'demo/samples.json', ...Array.from({ length: 5 }, (_, i) => 'demo/demo' + i + '.mp3'),
+  'assets/assets/fonts/NotoSansSC-Regular.ttf', 'assets/FontManifest.json',
   'index.html', 'flutter_bootstrap.js', 'main.dart.js', 'canvaskit/canvaskit.wasm',
   'vm_db.js', 'vm_files.js', 'vm_audio.js', 'vm_encode.js', 'vm_lame.js',
   'audio/capture.js', 'audio/decode.js', 'audio/mediabunny.min.js',
@@ -185,6 +187,15 @@ export async function verify(origin, expected, send = fetch) {
 }
 
 async function main() {
+  if (process.argv.includes('--check-access')) {
+    check(process.env.CLOUDFLARE_API_TOKEN, 'Missing CLOUDFLARE_API_TOKEN')
+    await prepare((path, body) => {
+      check(!body, 'Setup is still required. No changes made.')
+      return cloudflare(path)
+    }, process.env.SETUP === 'true', process.env.CLOUDFLARE_ACCOUNT_ID)
+    console.log('Pages project and custom domain readable. Write permissions have not been tested.')
+    return
+  }
   const expected = await inspectBuild()
   const sha = expected.commit
   check(!process.env.GITHUB_SHA || process.env.GITHUB_SHA === sha,
