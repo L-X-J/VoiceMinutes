@@ -180,4 +180,51 @@ void main() {
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('纪要引导直达分类，平板键盘切换为全屏仍保留草稿', (t) async {
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(audio, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(audio, null));
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1024, 768);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () =>
+                  showMinuteSettings(Navigator.of(context).overlay!.context),
+              child: const Text('前往纪要设置'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tap(t, '前往纪要设置');
+    expect(window, findsOneWidget);
+    expect(find.text('默认纪要模式'), findsOneWidget);
+    await tap(t, '自由 Markdown');
+    final editor = inside(find.byType(TextField));
+    await t.enterText(editor, '以表格呈现决议');
+    t.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await t.pumpAndSettle();
+    expect(window, findsNothing);
+    expect(t.widget<TextField>(editor).controller!.text, '以表格呈现决议');
+    t.view.viewInsets = const FakeViewPadding(bottom: 210);
+    await t.pumpAndSettle();
+    expect(window, findsOneWidget);
+    expect(t.getRect(window).bottom, lessThan(768 - 210));
+    expect(t.widget<TextField>(editor).controller!.text, '以表格呈现决议');
+    await t.tap(find.byTooltip('关闭设置'));
+    await t.pumpAndSettle();
+    await tap(t, '放弃修改');
+    expect(shell, findsNothing);
+    t.view.physicalSize = const Size(360, 800);
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    await tap(t, '前往纪要设置');
+    expect(window, findsNothing);
+    expect(find.text('默认纪要模式'), findsOneWidget);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
 }

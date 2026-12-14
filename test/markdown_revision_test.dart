@@ -10,6 +10,7 @@ import 'package:voiceminutes/markdown_reader.dart';
 import 'package:voiceminutes/models.dart';
 import 'package:voiceminutes/revision.dart';
 import 'package:voiceminutes/store.dart';
+import 'package:voiceminutes/usage.dart';
 import 'package:voiceminutes/vault.dart';
 
 class _Vault extends Fake implements Vault {
@@ -45,6 +46,11 @@ class _Reply {
     };
     stream.add(utf8.encode('data: ${jsonEncode(frame)}\n\n'));
     if (finish) {
+      stream.add(
+        utf8.encode(
+          'data: {"choices":[],"usage":{"prompt_tokens":121,"completion_tokens":33,"total_tokens":154}}\n\n',
+        ),
+      );
       stream.add(utf8.encode('data: [DONE]\n\n'));
       stream.close();
     }
@@ -149,9 +155,25 @@ void main() {
     return replies.last;
   }
 
+  // Requests are now metered independently of the decision to apply a
+  // revision. Before confirmation, each write may only append usage.
+  void expectOnlyUsage() {
+    expect(vault.writes, isNotEmpty);
+    final expected = meeting.toJson()
+      ..remove('usage')
+      ..['markdown'] = original;
+    for (final records in vault.writes) {
+      final row = jsonDecode(records[meeting.id]!) as Map;
+      final usage = row.remove('usage') as List;
+      expect(usage, isNotEmpty);
+      expect(row, expected);
+      expect(jsonEncode(usage), isNot(contains('私有生成提示词')));
+    }
+  }
+
   Future<void> apply(WidgetTester t) async {
     await press(t, find.text('应用修订'));
-    expect(vault.writes, isEmpty);
+    expectOnlyUsage();
     await press(t, find.text('确认应用'));
   }
 
@@ -217,7 +239,16 @@ void main() {
       expect(meeting.minutes['summary'], '结构化私有内容');
       expect(meeting.segments.single.raw, '原始逐字稿');
       expect(meeting.minuteMode, MinuteMode.structured);
-      expect(vault.writes.single[meeting.id], isNot(contains('精简这份文档')));
+      expect(vault.writes, hasLength(3));
+      expect(vault.writes.last[meeting.id], isNot(contains('精简这份文档')));
+      expect(meeting.usage, hasLength(2));
+      for (final call in meeting.usage) {
+        expect(call.mode, 'markdown');
+        expect(call.stage, UsageStage.revision);
+        expect(call.inputTokens, 121);
+        expect(call.outputTokens, 33);
+        expect(call.totalTokens, 154);
+      }
       expect(find.text('进入'), findsOneWidget);
     },
   );
@@ -247,7 +278,7 @@ void main() {
       expect(retry.input['recentRequests'], ['第一轮']);
       retry.delta('# 重试成功', finish: true);
       await settle(t);
-      expect(vault.writes, isEmpty);
+      expectOnlyUsage();
       expect(meeting.markdownRevisions, isEmpty);
       await apply(t);
       expect(meeting.markdown, '# 重试成功');
@@ -271,7 +302,7 @@ void main() {
       await apply(t);
       expect(find.textContaining('已在其他位置更新'), findsOneWidget);
       expect(meeting.markdown, '在别处更新');
-      expect(vault.writes, isEmpty);
+      expectOnlyUsage();
       await t.pageBack();
       await settle(t);
       expect(find.text('离开对话？'), findsOneWidget);

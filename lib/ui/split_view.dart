@@ -45,6 +45,7 @@ class _SplitViewState extends State<SplitView> {
         children: [
           SizedBox(width: width, child: widget.left),
           Semantics(
+            container: true,
             label: widget.label,
             onIncrease: () => resize(32),
             onDecrease: () => resize(-32),

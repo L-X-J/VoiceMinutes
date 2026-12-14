@@ -11,6 +11,7 @@ import 'revision.dart';
 import 'store.dart';
 import 'platforms/bridge.dart' as bridge;
 import 'ui/split_view.dart';
+import 'ui/usage_details.dart';
 
 String _stamp(int ms) => durationLabel(ms);
 
@@ -628,6 +629,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
 
   Future<void> _more(String action) async {
     switch (action) {
+      case 'usage':
+        await showUsageDetails(context, m);
       case 'rename':
         return _rename();
       case 'notes':
@@ -694,7 +697,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   }
 
   Future<void> _reviseMinutes() async {
-    if (audio.playing) await audio.pause();
     if (!mounted || !_canEditMinutes) return;
     await showRevisionChat(context, m, mode: _mode);
   }
@@ -873,6 +875,12 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                   ),
                 ),
                 actions: [
+                  if (_sideBySide && size.maxWidth >= 820)
+                    IconButton(
+                      tooltip: '用量与费用',
+                      icon: const Icon(Icons.bar_chart_rounded),
+                      onPressed: () => showUsageDetails(context, m),
+                    ),
                   if (_sideBySide)
                     TextButton.icon(
                       icon: const Icon(Icons.edit_note_rounded),
@@ -895,7 +903,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                   IconButton(
                     tooltip: '导出与分享',
                     onPressed:
-                        !_processing &&
+                        (!_processing || m.transcriptionComplete) &&
                             (bridge.isBrowser ||
                                 m.segments.isNotEmpty ||
                                 m.minutes.isNotEmpty ||
@@ -909,6 +917,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     tooltip: '更多操作',
                     onSelected: _more,
                     itemBuilder: (ctx) => [
+                      const PopupMenuItem(value: 'usage', child: Text('用量与费用')),
                       const PopupMenuItem(value: 'rename', child: Text('重命名')),
                       const PopupMenuItem(value: 'tags', child: Text('编辑标签')),
                       const PopupMenuItem(value: 'notes', child: Text('会议笔记')),
@@ -1250,7 +1259,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                         value: 'regenerate',
                         child: Text('重新生成'),
                       ),
-                    if (!_processing)
+                    if (!_processing || m.transcriptionComplete)
                       const PopupMenuItem(
                         value: 'export',
                         child: Text('导出与分享'),

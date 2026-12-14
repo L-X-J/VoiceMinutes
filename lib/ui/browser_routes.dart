@@ -17,52 +17,110 @@ class _LocationParser extends RouteInformationParser<Uri> {
 }
 
 class _BrowserRoutes extends RouterDelegate<Uri>
-    with ChangeNotifier, PopNavigatorRouterDelegateMixin<Uri> {
+    with ChangeNotifier, PopNavigatorRouterDelegateMixin<Uri>
+    implements WorkspaceWindowDelegate {
   @override
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
   String? selected;
-  GlobalKey<SettingsPageState>? _settingsKey;
-  bool get _settings => _settingsKey != null;
+  WindowRequest? _window;
 
-  void select(String? id, {bool settings = false}) {
+  void dismissMissingSelection() {
+    if (selected != null && !store.meetings.any((m) => m.id == selected)) {
+      selected = null;
+      notifyListeners();
+    }
+  }
+
+  void select(String? id, {WindowRequest? window}) {
     selected = id;
-    if (settings) {
-      _settingsKey ??= GlobalKey<SettingsPageState>();
-    } else {
-      _settingsKey = null;
+    if (_window != window) {
+      _window?.closed.complete();
+      _window = window;
     }
     notifyListeners();
   }
 
   @override
+  Future<void> openWindow(WindowRequest request) async {
+    if (_window != null || navigatorKey.currentState?.canPop() == true) return;
+    select(request.meeting?.id ?? selected, window: request);
+    await request.closed.future;
+  }
+
+  @override
   Uri get currentConfiguration => Uri(
     path: selected == null ? '/' : '/meeting/$selected',
-    queryParameters: _settings ? {'view': 'settings'} : null,
+    queryParameters: _window == null
+        ? null
+        : {
+            'view': _window!.view.name,
+            if (_window!.mode == MinuteMode.markdown) 'mode': 'markdown',
+            if (_window!.initialMinutes) 'section': 'minutes',
+          },
   );
+
+  WindowRequest? _restoreWindow(Uri uri, Meeting? meeting) {
+    // A bookmarked window may be opened in a fresh browser profile.
+    if (!store.onboarded) return null;
+    final query = uri.queryParameters;
+    if (query['view'] == WorkspaceView.settings.name) {
+      final minutes = query['section'] == 'minutes';
+      return WindowRequest(
+        WorkspaceView.settings,
+        initialMinutes: minutes,
+        child: SettingsPage(initialMinutes: minutes),
+      );
+    }
+    if (meeting == null ||
+        meeting.status == 'recording' ||
+        meeting.pendingReview) {
+      return null;
+    }
+    final mode = MinuteMode.parse(query['mode']);
+    if (query['view'] == WorkspaceView.export.name) {
+      return WindowRequest(
+        WorkspaceView.export,
+        meeting: meeting,
+        mode: mode,
+        child: ExportOptions(meeting, mode),
+      );
+    }
+    if (query['view'] == WorkspaceView.revision.name &&
+        store.canWriteMinutes &&
+        !store.running &&
+        !store.busy &&
+        meeting.status != 'processing' &&
+        meeting.hasMinutes(mode)) {
+      return WindowRequest(
+        WorkspaceView.revision,
+        meeting: meeting,
+        mode: mode,
+        child: RevisionPage(meeting: meeting, mode: mode),
+      );
+    }
+    return null;
+  }
 
   @override
   Future<void> setNewRoutePath(Uri configuration) async {
     final path = configuration.pathSegments;
     final id = path.length == 2 && path.first == 'meeting' ? path.last : null;
-    final next = store.meetings.any((m) => m.id == id) ? id : null;
-    final settings = configuration.queryParameters['view'] == 'settings';
+    final meeting = store.meetings.where((m) => m.id == id).firstOrNull;
     final nav = navigatorKey.currentState;
-    final window = _settingsKey?.currentState;
-    // A browser pop is a route replacement, so Navigator's PopScope would
-    // otherwise be bypassed. Never discard a form or a dialog under it.
-    if (window != null && (!settings || selected != next)) {
+    final window = _window;
+    // A browser pop replaces pages, bypassing PopScope. Respect the top
+    // dialog first, and guard drafts even when the target is another meeting.
+    if (window != null) {
+      if (configuration == currentConfiguration) return;
       if (!window.isCurrent) {
         await nav?.maybePop();
         return;
       }
-      if (!await window.canLeave()) return;
-    } else if (window == null &&
-        nav != null &&
-        nav.canPop() &&
-        (selected != next || settings)) {
-      if (await nav.maybePop()) return;
+      if (!await window.canLeave() || window != _window) return;
+    } else if (nav != null && nav.canPop() && await nav.maybePop()) {
+      return;
     }
-    select(next, settings: settings);
+    select(meeting?.id, window: _restoreWindow(configuration, meeting));
   }
 
   @override
@@ -70,17 +128,17 @@ class _BrowserRoutes extends RouterDelegate<Uri>
     key: navigatorKey,
     pages: [
       const MaterialPage<void>(key: ValueKey('library'), child: _EntryPage()),
-      if (_settingsKey case final key?)
-        SettingsWindow(
-          key: ValueKey(key),
-          child: SettingsPage(
-            key: key,
-            onClose: () => Router.neglect(context, () => select(selected)),
-          ),
-        ),
+      if (_window case final request?)
+        WorkspaceWindowPage(request, () {
+          if (_window == request) {
+            Router.neglect(context, () => select(selected));
+          }
+        }),
     ],
     onDidRemovePage: (page) {
-      if (_settings && page.key == ValueKey(_settingsKey!)) select(selected);
+      if (page is WorkspaceWindowPage && _window == page.request) {
+        Router.neglect(context, () => select(selected));
+      }
     },
     onGenerateRoute: (settings) => switch (settings.name) {
       '/key' => MaterialPageRoute<void>(

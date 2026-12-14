@@ -108,6 +108,32 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets(
+    'export uses the saved document while a new text task keeps running',
+    (tester) async {
+      ready();
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      m
+        ..status = 'processing'
+        ..stage = '校对逐字稿'
+        ..progress = .72
+        ..checkpoint['asrDone'] = true;
+      await tester.pumpWidget(app());
+      await tester.tap(find.byTooltip('导出与分享'));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('文档预览'), findsOneWidget);
+      expect(m.status, 'processing');
+      expect(m.checkpoint['asrDone'], true);
+      expect(
+        calls.where((c) => c.method == 'pause' || c.method == 'processingEnd'),
+        isEmpty,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('speaker names are available as soon as ASR publishes turns', (
     tester,
   ) async {

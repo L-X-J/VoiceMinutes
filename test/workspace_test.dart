@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:voiceminutes/detail.dart';
 import 'package:voiceminutes/main.dart';
 import 'package:voiceminutes/models.dart';
 import 'package:voiceminutes/store.dart';
@@ -81,6 +82,25 @@ void main() {
       expect(
         calls.where((c) => c.method == 'play').last.arguments['ms'],
         30000,
+      );
+      final detail = tester.state(find.byType(DetailPage));
+      final firstExport = calls.length;
+      await tester.tap(find.byTooltip('导出与分享'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('export-window')), findsOneWidget);
+      expect(find.text('会议记录'), findsOneWidget);
+      expect(tester.state(find.byType(DetailPage)), same(detail));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(DetailPage)), same(detail));
+      expect(tester.getCenter(grip).dx, greaterThan(before));
+      expect(
+        calls
+            .skip(firstExport)
+            .where(
+              (c) => c.method == 'stopPlayer' || c.method == 'pausePlayer',
+            ),
+        isEmpty,
       );
       await tester.tap(find.byTooltip('收起会议库'));
       await tester.pumpAndSettle();

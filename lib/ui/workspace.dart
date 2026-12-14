@@ -1,13 +1,11 @@
 part of '../main.dart';
 
 extension _Workspace on _LibraryState {
-  void _settings() {
-    if (isBrowser) {
-      _routes.select(_selected, settings: true);
-    } else {
-      Navigator.push(context, settingsRoute(context));
-    }
-  }
+  void _settings() => showWorkspaceWindow(
+    context,
+    WorkspaceView.settings,
+    child: const SettingsPage(),
+  );
 
   void _search() {
     _update(() => _collapsed = false);
@@ -89,6 +87,9 @@ extension _Workspace on _LibraryState {
             .firstOrNull;
     final cs = Theme.of(context).colorScheme;
     final wide = !_collapsed || store.importing != null;
+    final width = MediaQuery.sizeOf(context).width;
+    final compact =
+        width * 14 / MediaQuery.textScalerOf(context).scale(14) < 900;
     final disabled = store.busy || store.changingEncryption;
     final detail = selected == null
         ? Center(
@@ -108,7 +109,7 @@ extension _Workspace on _LibraryState {
           )
         : DetailPage(
             selected,
-            key: ValueKey(selected.id),
+            key: isBrowser ? GlobalObjectKey(selected) : ValueKey(selected.id),
             embedded: true,
             onClose: () => _select(null),
           );
@@ -148,21 +149,28 @@ extension _Workspace on _LibraryState {
                           height: 34,
                         ),
                         const SizedBox(width: 10),
-                        const Text(
-                          '声笺',
-                          style: TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.bold,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 136),
+                          child: const Text(
+                            '声笺',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'VoiceMinutes',
-                          style: TextStyle(
-                            color: cs.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
+                        if (!compact) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            'VoiceMinutes',
+                            style: TextStyle(
+                              color: cs.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
+                        ],
                         const Spacer(),
                         if (!wide) ...[
                           IconButton(
@@ -181,11 +189,19 @@ extension _Workspace on _LibraryState {
                             icon: const Icon(Icons.file_upload_outlined),
                           ),
                         ],
-                        TextButton.icon(
-                          onPressed: _search,
-                          icon: const Icon(Icons.search_rounded),
-                          label: const Text('搜索  ⌘ / Ctrl K'),
-                        ),
+                        if (compact)
+                          IconButton(
+                            tooltip: '搜索',
+                            onPressed: _search,
+                            icon: const Icon(Icons.search_rounded),
+                          )
+                        else
+                          TextButton.icon(
+                            onPressed: _search,
+                            icon: const Icon(Icons.search_rounded),
+                            label: const Text('搜索  ⌘ / Ctrl K'),
+                          ),
+                        if (isBrowser) ClientDownloadButton(compact: compact),
                         const SizedBox(width: 10),
                         IconButton(
                           tooltip: '切换主题',
@@ -255,6 +271,7 @@ extension _Workspace on _LibraryState {
           padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
           sliver: SliverList.list(
             children: [
+              if (store.showDemoNotice) const DemoNotice(),
               if (store.importing case final progress?)
                 ImportPanel(progress)
               else ...[

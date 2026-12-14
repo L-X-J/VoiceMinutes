@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voiceminutes/export_preview.dart';
@@ -269,5 +270,126 @@ void main() {
     expect(find.textContaining('手填事项'), findsOneWidget);
     expect(find.textContaining('手填负责人'), findsOneWidget);
     expect(find.text('逐字稿'), findsNothing);
+  });
+
+  testWidgets('桌面导出的左右视图独立滚动，格式和正文实时更新，缩放切换到手机后保留选项', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1024, 768);
+    addTearDown(t.view.reset);
+    final meeting = _meeting()
+      ..segments.addAll([
+        for (int i = 1; i <= 120; i++)
+          Segment(
+            id: 'extra$i',
+            speaker: 'S1',
+            text: '很长的发言 $i',
+            start: i * 10000,
+            end: i * 10000 + 1000,
+          ),
+      ]);
+    await open(t, meeting);
+    final window = find.byKey(const ValueKey('export-window'));
+    expect(t.getSize(window).width, lessThanOrEqualTo(1024 * .92));
+    expect(t.getSize(window).height, lessThanOrEqualTo(768 * .9));
+    expect(t.getCenter(window), const Offset(512, 384));
+    expect(find.text('导出'), findsOneWidget);
+    expect(find.text('预览文件'), findsNothing);
+    expect(find.text('内部报告.pdf'), findsOneWidget);
+    final fileOptions = find.byKey(const PageStorageKey('export-options'));
+    final preview = find.byKey(const PageStorageKey('export-document'));
+    expect(t.getRect(fileOptions).right, lessThan(t.getRect(preview).left));
+    final before = t.getCenter(find.text('文件格式'));
+    await t.drag(preview, const Offset(0, -1300));
+    await t.pumpAndSettle();
+    expect(t.getCenter(find.text('文件格式')), before);
+    expect(find.text('内部报告.pdf'), findsNothing);
+    await t.drag(preview, const Offset(0, 1500));
+    await t.pumpAndSettle();
+    await tap(t, '全部取消');
+    expect(preview, findsNothing);
+    expect(
+      t
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '导出并分享'))
+          .onPressed,
+      isNull,
+    );
+    await tap(t, '会议摘要');
+    await tap(t, 'MD');
+    expect(find.text('会议记录.md'), findsOneWidget);
+    expect(find.textContaining(r'公布 \*进度\*'), findsOneWidget);
+    expect(find.textContaining('逐字稿原文'), findsNothing);
+    t.view.physicalSize = const Size(390, 844);
+    await t.pumpAndSettle();
+    expect(window, findsNothing);
+    await tap(t, '预览文件');
+    expect(find.text('会议记录.md'), findsOneWidget);
+    t.view.physicalSize = const Size(1920, 1080);
+    await t.pumpAndSettle();
+    expect(t.getSize(window).width, lessThanOrEqualTo(1200));
+    expect(find.text('会议记录.md'), findsOneWidget);
+    await t.tap(find.byTooltip('关闭导出与分享'));
+    await t.pumpAndSettle();
+    expect(window, findsNothing);
+    expect(find.text('导出'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Markdown 宽屏 Word 表格与原文切换，Esc 关闭并恢复焦点，重复触发只开一个窗口', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1440, 900);
+    addTearDown(t.view.reset);
+    final node = FocusNode();
+    addTearDown(node.dispose);
+    const source = '# 交付清单\n\n|任务|负责人|\n|---|---|\n|发布|小陈|';
+    final meeting = _meeting()..markdown = source;
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              focusNode: node,
+              autofocus: true,
+              onPressed: () {
+                for (var i = 0; i < 2; i++) {
+                  showExportPreview(
+                    context,
+                    meeting,
+                    mode: MinuteMode.markdown,
+                  );
+                }
+              },
+              child: const Text('导出'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(node.hasFocus, isTrue);
+    await tap(t, '导出');
+    expect(node.hasFocus, isFalse);
+    expect(find.byType(ExportOptions), findsOneWidget);
+    expect(find.text(source), findsOneWidget);
+    await tap(t, 'DOCX');
+    expect(find.text('会议记录.docx'), findsOneWidget);
+    expect(find.text('发布'), findsOneWidget);
+    expect(find.text('逐字稿原文'), findsNothing);
+    await tap(t, '全选');
+    expect(find.text('内部报告.docx'), findsOneWidget);
+    await tap(t, '仅导出 Markdown 正文');
+    expect(find.text('会议记录.docx'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(milliseconds: 10));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(find.byType(ExportOptions), findsNothing);
+    expect(node.hasFocus, isTrue);
+    expect(t.takeException(), isNull);
   });
 }

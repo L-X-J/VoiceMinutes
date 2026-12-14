@@ -14,44 +14,16 @@ enum _Category {
   final IconData icon;
 }
 
-// Keep one route and one nested navigator across window resizes. In particular,
-// do not pop the current meeting or replace a form while the user is typing.
-class SettingsWindow extends Page<void> {
-  const SettingsWindow({super.key, required this.child});
-  final SettingsPage child;
-
-  @override
-  Route<void> createRoute(BuildContext context) =>
-      settingsRoute(context, settings: this, child: child);
-}
-
-Route<void> settingsRoute(
-  BuildContext context, {
-  RouteSettings? settings,
-  SettingsPage child = const SettingsPage(),
-}) => RawDialogRoute<void>(
-  settings: settings,
-  barrierColor: Colors.black.withValues(alpha: .38),
-  barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-  transitionDuration: const Duration(milliseconds: 175),
-  traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
-  pageBuilder: (_, _, _) => child,
-  transitionBuilder: (context, animation, _, child) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    final curve = animation.drive(CurveTween(curve: Curves.easeOutCubic));
-    return FadeTransition(
-      opacity: curve,
-      child: ScaleTransition(
-        scale: curve.drive(Tween(begin: .982, end: 1.0)),
-        child: child,
-      ),
-    );
-  },
+Future<void> showMinuteSettings(BuildContext context) => showWorkspaceWindow(
+  context,
+  WorkspaceView.settings,
+  initialMinutes: true,
+  child: const SettingsPage(initialMinutes: true),
 );
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, this.onClose});
-  final VoidCallback? onClose;
+  const SettingsPage({super.key, this.initialMinutes = false});
+  final bool initialMinutes;
 
   @override
   State<SettingsPage> createState() => SettingsPageState();
@@ -61,17 +33,16 @@ class SettingsPageState extends State<SettingsPage> {
   final _navigator = GlobalKey<NavigatorState>();
   final _forms = <SettingsGuardState>{};
   final _appInfo = installedAppInfo();
-  _Category _category = _Category.general;
+  late _Category _category = widget.initialMinutes
+      ? _Category.minutes
+      : _Category.general;
   bool _checking = false;
-  bool _closing = false;
 
   @override
   void initState() {
     super.initState();
     _registerLicenses();
   }
-
-  bool get isCurrent => ModalRoute.of(context)?.isCurrent == true;
 
   Future<bool> canLeave() async {
     if (_checking) return false;
@@ -83,27 +54,10 @@ class SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _close() async {
-    // Repeated Esc during the transition must never pop the route underneath.
-    if (_closing || !isCurrent || !await canLeave() || !mounted || !isCurrent) {
-      return;
-    }
-    _closing = true;
-    if (widget.onClose != null) {
-      widget.onClose!();
-    } else {
-      Navigator.pop(context);
-    }
-  }
-
-  Future<void> _back() async {
-    if (_closing || !isCurrent) return;
-    if (await _navigator.currentState!.maybePop() || !mounted) return;
-    await _close();
-  }
+  void _close() => Navigator.maybePop(context);
 
   Future<void> _select(_Category next) async {
-    if (_closing || next == _category || !await canLeave() || !mounted) return;
+    if (next == _category || !await canLeave() || !mounted) return;
     setState(() => _category = next);
   }
 
@@ -191,79 +145,29 @@ class SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final wide = size.width >= 900 && size.height >= 480;
-    final colors = Theme.of(context).colorScheme;
+    final wide = DesktopWindow.isWide(context);
     final content = _content(wide);
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
-      child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
-        child: ScaffoldMessenger(
-          child: wide
-              ? Center(
-                  child: SizedBox(
-                    width: (size.width * .9).clamp(0, 980),
-                    height: (size.height * .88).clamp(0, 800),
-                    child: Material(
-                      key: const ValueKey('settings-window'),
-                      color: colors.surface,
-                      borderRadius: BorderRadius.circular(22),
-                      clipBehavior: Clip.antiAlias,
-                      elevation: 12,
-                      child: Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '设置',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge
-                                        ?.copyWith(fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: '关闭设置',
-                                  icon: const Icon(Icons.close_rounded),
-                                  onPressed: _close,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Divider(height: 1),
-                          Expanded(
-                            child: Row(
-                              children: [
-                                _rail(context),
-                                const VerticalDivider(width: 1),
-                                // Each nested route installs a modal barrier. Isolate
-                                // its semantics so the rail and close button stay
-                                // available to screen readers and keyboard users.
-                                Expanded(
-                                  child: Semantics(
-                                    container: true,
-                                    explicitChildNodes: true,
-                                    child: content,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+    return DesktopWindow(
+      view: WorkspaceView.settings,
+      canLeave: canLeave,
+      handleBack: () => _navigator.currentState!.maybePop(),
+      child: wide
+          ? Row(
+              children: [
+                _rail(context),
+                const VerticalDivider(width: 1),
+                // Isolate the inner modal barrier so it cannot hide the rail or
+                // close button from keyboard and screen reader users.
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    child: content,
                   ),
-                )
-              : content,
-        ),
-      ),
+                ),
+              ],
+            )
+          : content,
     );
   }
 }

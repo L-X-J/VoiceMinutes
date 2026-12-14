@@ -5,8 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'platforms/bridge.dart' show isBrowser;
 
-import 'package:url_launcher/url_launcher.dart';
-
 import 'ai/bailian.dart';
 import 'model_settings.dart';
 import 'models.dart';
@@ -14,6 +12,7 @@ import 'onboarding.dart';
 import 'updates.dart';
 import 'pipeline.dart';
 import 'store.dart';
+import 'ui/desktop_window.dart';
 import 'ui/settings_guard.dart';
 
 part 'ui/settings_window.dart';
@@ -32,29 +31,8 @@ Color _accent(BuildContext c) => Theme.of(c).brightness == Brightness.dark
     ? const Color(0xff68dec8)
     : const Color(0xff006d5d);
 
-Future<void> _open(BuildContext context, String url) async {
-  try {
-    if (await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) {
-      return;
-    }
-  } catch (_) {
-    /* Let the user copy the URL even without a browser. */
-  }
-  if (!context.mounted) return;
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('请用浏览器打开'),
-      content: SelectableText(url),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('关闭'),
-        ),
-      ],
-    ),
-  );
-}
+Future<void> _open(BuildContext context, String url) =>
+    openExternalLink(context, Uri.parse(url));
 
 bool _registered = false;
 void _registerLicenses() {
@@ -448,6 +426,19 @@ class _OverviewState extends State<_Overview> {
                     _backingUp ? null : () => _backup(true),
                     note: '恢复的录音一律加密，跳过重复会议',
                   ),
+                  if (isBrowser) ...[
+                    _divider(),
+                    _row(
+                      Icons.cleaning_services_outlined,
+                      '清除演示会议',
+                      _backingUp || store.busy || store.demoIds.isEmpty
+                          ? null
+                          : () => confirmDemoCleanup(context),
+                      note: store.demoIds.isEmpty
+                          ? '当前没有内置演示会议'
+                          : '保留已修改、已产生用量和无法核验的会议',
+                    ),
+                  ],
                   if (_backingUp) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(
@@ -463,11 +454,47 @@ class _OverviewState extends State<_Overview> {
                     const LinearProgressIndicator(),
                   ],
                 ]),
-              if (about &&
-                  !isBrowser &&
-                  Theme.of(context).platform == TargetPlatform.android) ...[
+              if (about) ...[
                 _section(context, '版本更新'),
                 _panel(context, [UpdateTile(info: _appInfo)]),
+                _section(context, '开发者与项目'),
+                _panel(context, [
+                  for (final (icon, title, note, link) in const [
+                    (
+                      Icons.person_outline_rounded,
+                      '开发者 L-X-J',
+                      'GitHub 个人主页',
+                      developerUrl,
+                    ),
+                    (
+                      Icons.code_rounded,
+                      'GitHub 项目仓库',
+                      'L-X-J/VoiceMinutes',
+                      projectUrl,
+                    ),
+                    (
+                      Icons.rocket_launch_outlined,
+                      '最新正式版',
+                      'GitHub Release',
+                      latestReleaseUrl,
+                    ),
+                    (
+                      Icons.feedback_outlined,
+                      '问题反馈',
+                      'GitHub Issues · 请勿提交密钥或会议内容',
+                      '$projectUrl/issues',
+                    ),
+                  ]) ...[
+                    if (link != developerUrl) _divider(),
+                    _row(
+                      icon,
+                      title,
+                      () => _open(context, link),
+                      note: note,
+                      end: const Icon(Icons.open_in_new_rounded, size: 18),
+                    ),
+                  ],
+                ]),
               ],
               if (general || about) _section(context, '通用'),
               if (general || about)
@@ -1048,7 +1075,7 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '版本与模型检查',
-      'Android 版默认启动时向 GitHub 请求声笺最新公开版本。请求不含百炼密钥或会议数据，可在设置中关闭。查看模型列表时仅向百炼北京地域发送查询请求和认证信息。',
+      '检查更新或打开网页版客户端下载时，会向 GitHub 查询最新正式版，不发送密钥或会议数据。Android 默认在启动时检查，可在设置中关闭。查看模型列表时仅向百炼北京地域发送查询请求和认证信息。',
     ),
     ('密钥管理', '建议为本应用单独创建密钥并设置用量预警。手机遗失或密钥泄露时，请立刻到对应服务商撤销并创建新密钥。'),
   ];

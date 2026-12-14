@@ -11,6 +11,9 @@ import 'audio_storage.dart';
 import 'onboarding.dart';
 import 'transitions.dart';
 import 'detail.dart';
+import 'export_preview.dart';
+import 'revision.dart';
+import 'ui/desktop_window.dart';
 import 'import_progress.dart';
 import 'updates.dart';
 import 'models.dart';
@@ -19,6 +22,7 @@ import 'settings.dart';
 import 'store.dart';
 import 'platforms/bridge.dart' hide audio;
 import 'ui/split_view.dart';
+import 'ui/usage_details.dart';
 
 part 'ui/workspace.dart';
 part 'ui/browser_routes.dart';
@@ -188,6 +192,19 @@ class _EntryPage extends StatefulWidget {
 class _EntryPageState extends State<_EntryPage> {
   bool _done = store.onboarded || store.recording != null;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (isBrowser && !_done) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+        await showBrowserWelcome(context);
+        if (mounted) await _finish();
+      });
+    }
+  }
+
   Future<void> _finish() async {
     if (_saving) return;
     _saving = true;
@@ -201,7 +218,9 @@ class _EntryPageState extends State<_EntryPage> {
 
   @override
   Widget build(BuildContext context) => PageSwitch(
-    child: _done ? const LibraryPage() : OnboardingPage(onFinish: _finish),
+    child: _done || isBrowser
+        ? const LibraryPage()
+        : OnboardingPage(onFinish: _finish),
   );
 }
 
@@ -229,6 +248,33 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // The library outlives the detail route, including when the user switches
+    // meetings while a background job finishes. Resolve the active navigator
+    // again when the user taps an action.
+    store.onCompleted = (meeting, mode, calls, transcriptionOnly, hint) async {
+      // A notice hidden behind a desktop route could expire before the
+      // user sees it. Deliver it after the active document window closes.
+      if (isBrowser) {
+        while (mounted && _routes._window != null) {
+          await _routes._window!.closed.future;
+        }
+      }
+      if (!mounted || !store.meetings.contains(meeting)) return;
+      final nav = Navigator.of(context);
+      showTaskNotice(
+        context,
+        meeting,
+        mode,
+        calls,
+        transcriptionOnly,
+        hint,
+        openSettings: () {
+          if (nav.mounted && nav.overlay != null) {
+            showMinuteSettings(nav.overlay!.context);
+          }
+        },
+      );
+    };
     if (isBrowser) {
       _routes.addListener(_onRoute);
       _onRoute();
@@ -292,6 +338,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    store.onCompleted = null;
     if (isBrowser) _routes.removeListener(_onRoute);
     _drops?.cancel();
     _searchFocus.dispose();
@@ -523,11 +570,16 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                 !m.pendingReview,
           )
           .firstOrNull;
+      if (isBrowser && _selected != null && current == null && !store.busy) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) Router.neglect(context, _routes.dismissMissingSelection);
+        });
+      }
       if (_desktop(context)) return _workspace(context, current);
       if (isBrowser && current != null) {
         return DetailPage(
           current,
-          key: ValueKey(current.id),
+          key: GlobalObjectKey(current),
           onClose: () => _select(null),
         );
       }
@@ -596,6 +648,8 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                                     onPressed: () =>
                                         setState(() => library = true),
                                   ),
+                                if (isBrowser)
+                                  const ClientDownloadButton(compact: true),
                                 IconButton(
                                   tooltip: '设置',
                                   onPressed: () => _settings(),
@@ -605,6 +659,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                             ),
                             const SizedBox(height: 20),
                             if (!library) ...[
+                              if (store.showDemoNotice) const DemoNotice(),
                               if (store.importing case final progress?)
                                 ImportPanel(progress)
                               else
