@@ -26,7 +26,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: python3 tool/prepare_offline_asr.py --ios
       - name: Build iOS Simulator app
-        run: flutter build ios --debug --simulator --no-pub --dart-define=VM_LAUNCH_CHECK=true
+        run: flutter build ios --debug --simulator --no-pub --target=tool/ios_launch_check.dart --dart-define=VM_LAUNCH_CHECK=true
       - name: Check app identity and bundled privacy manifest
         run: |
           app=build/ios/iphonesimulator/Runner.app
@@ -38,7 +38,7 @@ jobs:
 
       - name: Start simulator after building the app
         run: bash tool/check-ios-launch.sh --boot
-      - name: Verify fresh launch and reopen the encrypted meeting library
+      - name: Verify offline ASR and reopen the encrypted meeting library
         run: bash tool/check-ios-launch.sh
       - uses: actions/upload-artifact@v4
         if: always()

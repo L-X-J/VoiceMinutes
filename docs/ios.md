@@ -16,7 +16,7 @@ open ios/Runner.xcworkspace
 
 模拟器需要 Xcode 的本地签名和应用专用 Keychain 权限。请勿对要执行的模拟器构建添加 `--no-codesign`，该选项会禁用签名并可能触发 -34018。对未签名真机架构只能做编译检查。
 
-Flutter 通过 Swift Package Manager 生成 iOS 插件依赖。使用 Runner 方案，避免手动编辑 `Flutter/ephemeral` 或 `GeneratedPluginRegistrant`。GitHub Actions 的 iOS 工作流检查模拟器编译、应用标识和隐私清单。模拟器产物无法安装到 iPhone。
+Flutter 通过 Swift Package Manager 生成 iOS 插件依赖。使用 Runner 方案，避免手动编辑 `Flutter/ephemeral` 或 `GeneratedPluginRegistrant`。GitHub Actions 的 iOS 工作流检查模拟器编译、应用标识和隐私清单。模拟器启动检查还通过 `tool/ios_launch_check.dart` 用内置的合成短音频执行一次本地分人和转写，检查带发言人编号的文字及零云端调用记录。模拟器产物无法安装到 iPhone。
 
 在 Xcode 中选择模拟器，执行 **Product → Test**。RunnerTests 包含跨分块读取、异常退出后可恢复的时长、篡改检测、立体声重采样、JVM 备份样本、错误口令和恢复后强制加密测试。若只需检查真机架构编译，可运行 `flutter build ios --release --no-codesign`。
 
