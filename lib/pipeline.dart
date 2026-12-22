@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'ai/bailian.dart';
 import 'ai/aac.dart' if (dart.library.js_interop) 'ai/mp3_web.dart';
 import 'ai/minutes.dart';
+import 'ai/offline_transcription.dart';
 import 'ai/markdown_minutes.dart';
 import 'ai/catalog.dart';
 import 'models.dart';
@@ -30,7 +31,8 @@ class Pipeline {
     TextEndpoint? textEndpoint,
     String textKey = '',
     http.Client? client,
-  }) : _cloud = Bailian(
+  }) : _recognize = null,
+       _service = Bailian(
          key,
          workspace,
          asrModel: asrModel,
@@ -40,7 +42,13 @@ class Pipeline {
          client: client,
        );
 
-  final Bailian _cloud;
+  Pipeline.offline({OfflineRecognizer? recognize})
+    : _service = null,
+      _recognize = recognize ?? recognizeLocally;
+
+  final OfflineRecognizer? _recognize;
+  final Bailian? _service;
+  Bailian get _cloud => _service!;
   bool _cancelled = false;
 
   Future<void> test({bool markdown = false}) async {
@@ -48,13 +56,13 @@ class Pipeline {
       final asset = await rootBundle.load('assets/probe.wav');
       await _cloud.probe(Uint8List.sublistView(asset), markdown: markdown);
     } finally {
-      _cloud.close();
+      _service?.close();
     }
   }
 
   void cancel() {
     _cancelled = true;
-    _cloud.close();
+    _service?.close();
   }
 
   void _check() {
@@ -171,6 +179,13 @@ class Pipeline {
 
     try {
       _check();
+      if (_recognize != null) {
+        if (m.transcriptionComplete || m.checkpoint['taskId'] != null) {
+          throw const ProcessingFailure('已有逐字稿或待领取的云端任务');
+        }
+        await _transcribe(m, read, stage, display, false);
+        return;
+      }
       if (!allowModelChange &&
           modelsChanged(m, _cloud.selectedAsr, _cloud.textEndpoint.identity)) {
         throw const ProcessingFailure('所选模型已变化，请确认新模型和费用后继续');
@@ -295,7 +310,7 @@ class Pipeline {
       _check();
       throw const ProcessingFailure('处理未完成，请检查录音文件和本机存储后继续');
     } finally {
-      _cloud.close();
+      _service?.close();
     }
   }
 
@@ -325,8 +340,12 @@ class Pipeline {
     final cp = m.checkpoint;
     final cursor = speechOffset(m);
     final length = m.ms - cursor;
-    final maxMinutes = ModelCatalog.maxAudioMinutes(_cloud.selectedAsr);
-    if (maxMinutes == 0 || length > maxMinutes * 60000) {
+    final recognize = _recognize;
+    final maxMinutes = recognize == null
+        ? ModelCatalog.maxAudioMinutes(_cloud.selectedAsr)
+        : null;
+    if (maxMinutes != null &&
+        (maxMinutes == 0 || length > maxMinutes * 60000)) {
       throw ProcessingFailure('当前模型最多支持 $maxMinutes 分钟的整段录音，未上传音频');
     }
     cp
@@ -336,7 +355,7 @@ class Pipeline {
       ..['cursor'] = cursor;
     if (length > 0) {
       final List<Json> turns;
-      if (_cloud.selectedAsr == Bailian.fileModel) {
+      if (recognize == null && _cloud.selectedAsr == Bailian.fileModel) {
         // Compression changes only the transport format. The model sees one
         // continuous stream, regardless of the number of local reads.
         final compress =
@@ -369,7 +388,9 @@ class Pipeline {
         );
       } else {
         await stage('读取本机音频 · ${durationLabel(length)}', 0);
-        final pcm = Uint8List(max(length * 32, 32000));
+        final pcm = Uint8List(
+          recognize == null ? max(length * 32, 32000) : length * 32,
+        );
         for (var pos = cursor; pos < m.ms; pos += 60000) {
           _check();
           final to = min(pos + 60000, m.ms);
@@ -383,8 +404,18 @@ class Pipeline {
             .15 * (to - cursor) / length,
           );
         }
-        await stage('云端转写并区分发言人 · ${durationLabel(length)}', .2);
-        turns = await _cloud.diarize(wav16k(pcm), length);
+        if (recognize != null) {
+          await stage('本机转写并区分发言人 · ${durationLabel(length)}', .2);
+          final result = await recognize(pcm);
+          _check();
+          turns = localTurns(result, length);
+        } else {
+          await stage('云端转写并区分发言人 · ${durationLabel(length)}', .2);
+          turns = await _cloud.diarize(wav16k(pcm), length);
+        }
+      }
+      if (recognize != null && turns.isEmpty) {
+        throw const ProcessingFailure('本机未识别到文字，请试听原始录音');
       }
       // Map the single response once. Never infer identity across API calls.
       m.segments.addAll(
@@ -403,6 +434,7 @@ class Pipeline {
       ..remove('cursor')
       ..remove('taskId')
       ..['asrDone'] = true;
+    if (recognize != null) cp['asrModel'] = 'voxweave-nemotron-x-asr';
     await stage('转写已完成', .71);
   }
 }

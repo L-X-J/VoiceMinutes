@@ -1,6 +1,6 @@
 # 声笺 iOS 构建与验收
 
-工程支持 iOS 15 及以上的 iPhone 和 iPad。Runner 的 Bundle ID 为 `net.icxl.app.voiceminutes`。版本号和构建号取自 `pubspec.yaml`，Debug、Profile、Release 均使用自动签名。仓库不保存开发者团队编号、证书或描述文件。
+工程支持 iOS 15.1 及以上的 iPhone 和 iPad。Runner 的 Bundle ID 为 `net.icxl.app.voiceminutes`。版本号和构建号取自 `pubspec.yaml`，Debug、Profile、Release 均使用自动签名。仓库不保存开发者团队编号、证书或描述文件。
 
 ## 在 macOS 上编译
 
@@ -9,6 +9,7 @@
 ```sh
 flutter doctor -v
 flutter pub get --enforce-lockfile
+python3 tool/prepare_offline_asr.py --ios
 flutter build ios --debug --simulator --no-pub
 open ios/Runner.xcworkspace
 ```

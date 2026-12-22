@@ -16,6 +16,12 @@
 
 [更多界面预览](docs/screens/README.md)使用虚构数据渲染。移动端首次安装后会议库为空。
 
+## Android 与 iOS 离线转写
+
+在「会议详情」选择「离线转写 · 无需密钥」，[VoxWeave](https://github.com/L-X-J/VoxWeave) 在本机使用 Nemotron 3 INT8 和 X-ASR INT8 生成带时间戳的逐字稿。转写结束后可以核对发言人，点击「继续生成纪要」并确认后才会发送文字。已有千问转写和自动处理仍按原设置运行。只想离线使用时，录音或导入前请关闭「自动转写与生成纪要」。
+
+移动构建会从固定版本下载并校验约 279 MB 模型文件，随应用打包。Nemotron 和 X-ASR 的许可与来源见 [模型声明](https://github.com/L-X-J/VoxWeave/tree/main/tool/model_notices)。iOS 最低版本为 15.1。
+
 ## 1.1.2+11 · 桌面修订、导出与用量明细
 
 在会议里点「对话修订」，一边读原稿一边给出修改意见。确认应用前可以核对每轮草稿。点「导出与分享」，切换格式和内容时右侧会同步更新预览。手机继续使用全屏操作。
@@ -118,7 +124,7 @@ Flutter 3.50.3 / Dart 3.14.3，Android 包名和 Apple Bundle ID 均为 `net.icx
 | Web | Flutter、IndexedDB、Web Crypto、AudioWorklet、WebCodecs，按需使用 Cloudflare Pages Functions |
 | Android 音频 | Kotlin、Android NDK、AudioRecord、AudioTrack、MediaExtractor、MediaCodec 与系统文件选择器 |
 | iOS 音频 | Swift、AVAudioEngine、AVAudioConverter、系统文件选择器与 Keychain |
-| 发言人区分 | 百炼整段转写并返回时间戳和匿名发言人标签，本机保存本场手动标注 |
+| 发言人区分 | 移动端可选本机分人和转写，云端由百炼整段转写并返回时间戳和匿名发言人标签，本机保存本场手动标注 |
 | 云端 | 北京百炼，默认 `qwen-audio-3.1-asr-flash-filetrans` 和 `qwen-plus`，支持切换兼容模型 |
 | 多智能体 | ADK Dart 编排，按接口使用 JSON Schema 或 JSON Object，通过 SSE 接收，逐阶段校验并保存 |
 | 隐私 | Drift + SQLite 记录级 AES-GCM、默认开启的音频分块加密、Android Keystore 或 iOS Keychain、密码加密备份 |
@@ -129,6 +135,7 @@ Flutter 3.50.3 / Dart 3.14.3，Android 包名和 Apple Bundle ID 均为 `net.icx
 
 ```sh
 flutter pub get --enforce-lockfile
+python3 tool/prepare_offline_asr.py
 flutter analyze --no-pub
 flutter test --no-pub
 flutter build apk --debug --target-platform android-arm64

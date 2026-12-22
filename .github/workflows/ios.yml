@@ -24,6 +24,7 @@ jobs:
           flutter-version: '3.50.3'
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - run: python3 tool/prepare_offline_asr.py --ios
       - name: Build iOS Simulator app
         run: flutter build ios --debug --simulator --no-pub --dart-define=VM_LAUNCH_CHECK=true
       - name: Check app identity and bundled privacy manifest

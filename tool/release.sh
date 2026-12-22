@@ -12,6 +12,7 @@ version=${manifest%+*}
 build=${manifest#*+}
 base="VoiceMinutes-$version"
 flutter pub get --enforce-lockfile
+python3 tool/prepare_offline_asr.py
 flutter analyze --no-pub
 flutter test --no-pub
 flutter build apk --release --no-pub

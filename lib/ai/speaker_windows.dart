@@ -1,6 +1,6 @@
 import '../models.dart';
 
-/// Assign one display number to each distinct cloud label in this task.
+/// Assign one display number to each distinct speaker label in this task.
 /// Earlier 1.0.0 labels are reserved, never used to infer identities.
 List<Segment> speakerTurns({
   required List<Segment> previous,
@@ -29,6 +29,7 @@ List<Segment> speakerTurns({
         start: at,
         end: end,
         speaker: label,
+        overlap: label == 'overlap',
         raw: text,
         text: text,
       ),
@@ -47,7 +48,7 @@ List<Segment> speakerTurns({
   final active = <Segment>[];
   candidates.sort((a, b) => a.start.compareTo(b.start));
   for (final segment in candidates) {
-    if (segment.speaker != 'unknown') {
+    if (segment.speaker != 'unknown' && segment.speaker != 'overlap') {
       segment.speaker = mapped.putIfAbsent(segment.speaker, fresh);
     }
     active.removeWhere((s) => s.end <= segment.start);

@@ -933,6 +933,7 @@ class Store extends ChangeNotifier {
     MinuteMode? mode,
     bool automatic = false,
     bool resubmit = false,
+    bool offline = false,
   }) async {
     if (running || busy) {
       toast(context, '已有任务在执行，请稍后重试');
@@ -947,7 +948,15 @@ class Store extends ChangeNotifier {
       return;
     }
     final textOnly = regenerate || m.transcriptionComplete;
-    if (key.isEmpty && (!textOnly || !externalText)) {
+    if (offline &&
+        (automatic ||
+            textOnly ||
+            resubmit ||
+            m.checkpoint['taskId'] != null ||
+            !(isAndroid || isIOS))) {
+      return;
+    }
+    if (!offline && key.isEmpty && (!textOnly || !externalText)) {
       if (await confirm(
             context,
             '连接阿里云百炼',
@@ -959,7 +968,7 @@ class Store extends ChangeNotifier {
       }
       if (key.isEmpty || !context.mounted) return;
     }
-    if (!canWriteMinutes) {
+    if (!offline && !canWriteMinutes) {
       toast(context, '请在设置的「模型与费用」中重新验证纪要服务密钥');
       return;
     }
@@ -969,7 +978,7 @@ class Store extends ChangeNotifier {
     final remaining = m.ms - offset;
     final hasTask = !textOnly && m.checkpoint['taskId'] != null;
     final resume = hasTask && !resubmit;
-    if (!textOnly && remaining > 7200000) {
+    if (!offline && !textOnly && remaining > 7200000) {
       toast(context, '整场分人最多支持 2 小时。录音已保存在本机，未上传。');
       return;
     }
@@ -988,8 +997,22 @@ class Store extends ChangeNotifier {
         !regenerate &&
         Pipeline.modelsChanged(m, selection, endpoint.identity, mode: chosen);
     final prompt = markdownPrompt;
-    var review = false;
-    if (!automatic ||
+    var review = offline;
+    if (offline) {
+      final accepted = await confirm(
+        context,
+        '在本机离线转写？',
+        'VoxWeave 将在本机区分发言人并生成逐字稿，'
+            '无需密钥，录音和文字都留在设备上。长录音处理时间较长，请保持应用在前台。'
+            '完成后可核对逐字稿，再决定是否发送文字生成纪要。',
+        '离线转写',
+      );
+      if (!accepted ||
+          m.transcriptionComplete ||
+          m.checkpoint['taskId'] != null) {
+        return;
+      }
+    } else if (!automatic ||
         modelChanged() ||
         tooLong ||
         resubmit ||
@@ -1137,7 +1160,7 @@ class Store extends ChangeNotifier {
       );
       if (accepted != true) return;
     }
-    final changed = modelChanged();
+    final changed = !offline && modelChanged();
     if (running || busy || !meetings.contains(m) || !context.mounted) return;
     if (textEndpoint.identity != endpoint.identity) return;
     m.archived = false;
@@ -1158,14 +1181,16 @@ class Store extends ChangeNotifier {
       onRecord: (record) => UsageRecord.upsert(calls, record),
     );
     try {
-      final p = Pipeline(
-        key: key,
-        workspace: workspace,
-        asrModel: selection,
-        textModel: textModel,
-        textEndpoint: endpoint,
-        textKey: textKey,
-      );
+      final p = offline
+          ? Pipeline.offline()
+          : Pipeline(
+              key: key,
+              workspace: workspace,
+              asrModel: selection,
+              textModel: textModel,
+              textEndpoint: endpoint,
+              textKey: textKey,
+            );
       _active = p;
       _activeMeeting = m;
       notifyListeners();

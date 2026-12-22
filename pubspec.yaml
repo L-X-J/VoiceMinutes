@@ -7,6 +7,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  offline_asr_module:
+    git:
+      url: https://github.com/L-X-J/VoxWeave.git
+      ref: 7f453eb7960437ab8a5843779cea9abadde600c7
   flutter_localizations:
     sdk: flutter
   material_ui: ^1.1.0
@@ -36,6 +40,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - path: assets/models/
+      platforms: [android, ios]
     - assets/fonts/
     - assets/probe.wav
     - assets/branding/

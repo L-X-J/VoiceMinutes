@@ -1438,6 +1438,19 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     : '转写并生成纪要',
               ),
             ),
+          if (!_processing &&
+              (bridge.isAndroid || bridge.isIOS) &&
+              !m.transcriptionComplete &&
+              m.checkpoint['taskId'] == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    store.process(context, m, mode: _mode, offline: true),
+                icon: const Icon(Icons.offline_bolt_outlined, size: 19),
+                label: const Text('离线转写 · 无需密钥'),
+              ),
+            ),
           if (failed && m.checkpoint['taskId'] != null)
             TextButton(
               onPressed: () =>
