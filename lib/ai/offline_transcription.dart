@@ -6,26 +6,24 @@ import 'package:offline_asr_module/offline_asr.dart';
 import 'minutes.dart' show Json;
 import 'text_endpoint.dart' show ProcessingFailure;
 
-typedef OfflineRecognizer = Future<OfflineAsrResult> Function(Uint8List pcm);
+typedef OfflineRecognizer = Future<OfflineAsrResult> Function(
+  int durationMs,
+  Future<Uint8List> Function(int, int) read,
+);
 
-Future<OfflineAsrResult> recognizeLocally(Uint8List pcm) async {
-  const profile = OfflineAsrProfile.xAsr;
-  const speakers = OfflineSpeakerModel.nemotron;
-  final samples = Int16List.sublistView(pcm);
-  final normalized = Float32List(samples.length);
-  for (var i = 0; i < samples.length; i++) {
-    normalized[i] = samples[i] / 32768.0;
-  }
+Future<OfflineAsrResult> recognizeLocally(
+  int durationMs,
+  Future<Uint8List> Function(int, int) read,
+) {
   return withModelDirectory(
     '',
-    (directory) => const OfflineAsr().recognizeSamples(
-      normalized,
+    (directory) => const OfflineAsr().recognizePcm16(
+      durationMs: durationMs,
+      read: read,
       modelDirectory: directory,
-      profile: profile,
-      speakerModel: speakers,
     ),
-    profile: profile,
-    speakerModel: speakers,
+    profile: OfflineAsrProfile.xAsr,
+    speakerModel: OfflineSpeakerModel.nemotron,
   );
 }
 
@@ -37,11 +35,13 @@ List<Json> localTurns(OfflineAsrResult result, int durationMs) {
   // available for manual review without inventing an extra speaker ID.
   return [
     for (final segment in result.segments)
-      if (segment.text?.trim().isNotEmpty ?? false)
+      if (segment.overlap || (segment.text?.trim().isNotEmpty ?? false))
         {
           'start': (segment.startSeconds * 1000).round(),
           'end': (segment.endSeconds * 1000).round(),
-          'text': segment.text!,
+          'text': (segment.text?.trim().isNotEmpty ?? false)
+              ? segment.text!
+              : '〔重叠发言，待回听〕',
           'speaker': switch (segment.speakerIds) {
             [] => 'unknown',
             [final id] => 'S$id',

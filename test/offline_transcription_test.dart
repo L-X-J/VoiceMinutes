@@ -18,6 +18,7 @@ void main() {
         [4],
         [4, 6],
         <int>[],
+        [4, 6],
         [6],
         [4],
       ].indexed)
@@ -25,7 +26,7 @@ void main() {
           startSeconds: i.toDouble(),
           endSeconds: i + 1.0,
           speakerIds: ids,
-          text: '第$i段',
+          text: i == 3 ? null : '第$i段',
           overlap: ids.length > 1,
         ),
     ],
@@ -37,10 +38,11 @@ void main() {
       final m = recording();
       final ranges = <(int, int)>[];
       await Pipeline.offline(
-        recognize: (bytes) async {
-          expect(bytes.length, m.ms * 32);
-          expect(bytes.first, 1);
-          expect(bytes.last, 2);
+        recognize: (duration, read) async {
+          expect(duration, m.ms);
+          expect((await read(0, 30000)).first, 1);
+          expect((await read(29000, 60000)).last, 2);
+          expect((await read(59000, duration)).last, 2);
           return result();
         },
       ).run(
@@ -53,17 +55,19 @@ void main() {
         },
         save: () async {},
       );
-      expect(ranges, [(0, 60000), (60000, 61000)]);
+      expect(ranges, [(0, 30000), (29000, 60000), (59000, 61000)]);
       expect(m.segments.map((s) => s.speaker), [
         'S1',
         'overlap',
         'unknown',
+        'overlap',
         'S2',
         'S1',
       ]);
       expect(m.segments[1].overlap, isTrue);
       expect(m.segments[2].raw, '第2段');
-      expect(m.segments.last.start, 4000);
+      expect(m.segments[3].text, '〔重叠发言，待回听〕');
+      expect(m.segments.last.start, 5000);
       expect(m.transcriptionComplete, isTrue);
       expect(m.usage, isEmpty);
       expect(m.minutes, isEmpty);
@@ -96,11 +100,38 @@ void main() {
     },
   );
 
+  test('cancellation prevents reading the next inference window', () async {
+    final m = recording();
+    late Pipeline pipeline;
+    pipeline = Pipeline.offline(
+      recognize: (duration, read) async {
+        await read(0, 1000);
+        pipeline.cancel();
+        await read(1000, 2000);
+        return result();
+      },
+    );
+    var reads = 0;
+    await expectLater(
+      pipeline.run(
+        m,
+        read: (a, b) async {
+          reads++;
+          return Uint8List((b - a) * 32);
+        },
+        save: () async {},
+      ),
+      throwsA(isA<ProcessingFailure>()),
+    );
+    expect(reads, 1);
+    expect(m.segments, isEmpty);
+  });
+
   test('discard a late offline response after cancellation', () async {
     final m = recording();
     late Pipeline pipeline;
     pipeline = Pipeline.offline(
-      recognize: (_) async {
+      recognize: (_, _) async {
         pipeline.cancel();
         return result();
       },

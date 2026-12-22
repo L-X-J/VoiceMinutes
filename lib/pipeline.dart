@@ -355,7 +355,23 @@ class Pipeline {
       ..['cursor'] = cursor;
     if (length > 0) {
       final List<Json> turns;
-      if (recognize == null && _cloud.selectedAsr == Bailian.fileModel) {
+      if (recognize != null) {
+        await stage('本机转写并区分发言人 · ${durationLabel(length)}', .1);
+        final result = await recognize(length, (start, end) async {
+          _check();
+          final bytes = await read(cursor + start, cursor + end);
+          _check();
+          if (bytes.length != (end - start) * 32) {
+            throw const ProcessingFailure('无法读取完整录音，请检查原始文件');
+          }
+          return bytes;
+        });
+        _check();
+        turns = localTurns(result, length);
+        if (turns.isEmpty) {
+          throw const ProcessingFailure('本机未识别到文字，请试听原始录音');
+        }
+      } else if (_cloud.selectedAsr == Bailian.fileModel) {
         // Compression changes only the transport format. The model sees one
         // continuous stream, regardless of the number of local reads.
         final compress =
@@ -388,9 +404,7 @@ class Pipeline {
         );
       } else {
         await stage('读取本机音频 · ${durationLabel(length)}', 0);
-        final pcm = Uint8List(
-          recognize == null ? max(length * 32, 32000) : length * 32,
-        );
+        final pcm = Uint8List(max(length * 32, 32000));
         for (var pos = cursor; pos < m.ms; pos += 60000) {
           _check();
           final to = min(pos + 60000, m.ms);
@@ -404,18 +418,8 @@ class Pipeline {
             .15 * (to - cursor) / length,
           );
         }
-        if (recognize != null) {
-          await stage('本机转写并区分发言人 · ${durationLabel(length)}', .2);
-          final result = await recognize(pcm);
-          _check();
-          turns = localTurns(result, length);
-        } else {
-          await stage('云端转写并区分发言人 · ${durationLabel(length)}', .2);
-          turns = await _cloud.diarize(wav16k(pcm), length);
-        }
-      }
-      if (recognize != null && turns.isEmpty) {
-        throw const ProcessingFailure('本机未识别到文字，请试听原始录音');
+        await stage('云端转写并区分发言人 · ${durationLabel(length)}', .2);
+        turns = await _cloud.diarize(wav16k(pcm), length);
       }
       // Map the single response once. Never infer identity across API calls.
       m.segments.addAll(

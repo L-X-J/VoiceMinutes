@@ -529,8 +529,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "7f453eb7960437ab8a5843779cea9abadde600c7"
-      resolved-ref: "7f453eb7960437ab8a5843779cea9abadde600c7"
+      ref: "56abebdc4b3e5c9473e1932e20bc30468716808a"
+      resolved-ref: "56abebdc4b3e5c9473e1932e20bc30468716808a"
       url: "https://github.com/L-X-J/VoxWeave.git"
     source: git
     version: "0.1.0+1"
@@ -538,8 +538,8 @@ packages:
     dependency: transitive
     description:
       path: "packages/offline_asr_ort_apple"
-      ref: "7f453eb7960437ab8a5843779cea9abadde600c7"
-      resolved-ref: "7f453eb7960437ab8a5843779cea9abadde600c7"
+      ref: "56abebdc4b3e5c9473e1932e20bc30468716808a"
+      resolved-ref: "56abebdc4b3e5c9473e1932e20bc30468716808a"
       url: "https://github.com/L-X-J/VoxWeave.git"
     source: git
     version: "0.1.0"
