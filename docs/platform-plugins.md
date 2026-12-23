@@ -18,7 +18,7 @@
 - `start({dir, encrypted})` 请求权限并建立录音。轮询 `status` 取得 dir、state、ms、level 和 error。暂停与恢复调用 pause、resume。stop 等待缓冲区写完，最后一次状态保存后由 ack 确认。recover 返回已提交时长。书签与会议元数据一起保存。
 - `pick` 与 `importShare` 接收暂存目录、加密开关和自动处理选择。Web 的拖放事件触发共享导入确认。成功返回 name 和 ms，取消返回空值。importStatus 提供阶段和毫秒进度，cancelImport 请求取消。Worker 等待持久化确认后才解码下一块，避免无限排队。
 - `read({dir,start,end})` 使用整数毫秒、左闭右开区间，返回小端 PCM16 单声道 16 kHz，每毫秒 32 字节。分块长度由音频元数据决定，恢复备份与现场录音可能不同。Web 编解码以 5 秒窗口提交。禁止拼装整场 PCM 进行模型上传。
-- `play({dir,ms,speed})` 建立播放窗口。position 返回整数毫秒、播放标志和错误。定位时替换旧播放队列，最多提前调度三个音频块。暂停和停止分别调用 pausePlayer、stopPlayer。Web 的音量范围是 0 至 1，倍速会改变音调。禁止把通道的错误栈、原件内容或认证信息写入日志。
+- `play({dir,ms,speed,endMs?})` 从 `ms` 开始播放。不传 `endMs` 时播放到录音末尾。试听发言时传入整数毫秒终点，播放器只读取 `[ms, min(endMs, 录音时长))`，区间为空时返回错误。position 返回整数毫秒、播放标志和错误。定位时替换旧播放队列，最多提前调度三个音频块。暂停和停止分别调用 pausePlayer、stopPlayer。Web 的音量范围是 0 至 1，倍速会改变音调。禁止把通道的错误栈、原件内容或认证信息写入日志。
 
 ## iOS 会议处理
 

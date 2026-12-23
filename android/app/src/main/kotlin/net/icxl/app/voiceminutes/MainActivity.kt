@@ -225,7 +225,10 @@ class MainActivity : FlutterActivity() {
             }
             "recover" -> execute(result, reader) { AudioVault.open(dir()).duration() }
             "play" -> execute(result) {
-                player.play(dir(), number("ms").toLong(), call.argument<Number>("speed")?.toFloat() ?: 1f)
+                player.play(
+                    dir(), number("ms").toLong(), call.argument<Number>("speed")?.toFloat() ?: 1f,
+                    call.argument<Number>("endMs")?.toLong()
+                )
                 null
             }
             "pausePlayer" -> execute(result) { player.stop(false); null }

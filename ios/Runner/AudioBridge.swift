@@ -89,7 +89,7 @@ final class AudioBridge: NSObject, UIDocumentPickerDelegate {
       run(engine.queue, result) {
         try engine.play(
           folder: AudioVault.directory(dir), offset: args["ms"] as? Int ?? 0,
-          speed: args["speed"] as? Double ?? 1)
+          speed: args["speed"] as? Double ?? 1, endMs: args["endMs"] as? Int)
         return nil
       }
     case "position": run(engine.queue, result) { engine.position() }

@@ -208,13 +208,17 @@ void main() {
     await tester.tap(find.text('1 段发言待确认'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), '新的校订');
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '小张'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认并完成'));
     await tester.pumpAndSettle();
     expect(find.text('暂停并保存'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(m.status, 'processing');
     expect(m.segments.last.text, '校订 1');
+    expect(m.segments.last.speaker, 'unknown');
+    expect(find.text('新的校订'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -304,9 +308,11 @@ void main() {
       expect(find.text('合并发言人'), findsNothing);
       await tester.tap(find.text('1 段发言待确认'));
       await tester.pumpAndSettle();
-      expect(find.text('修改发言'), findsOneWidget);
+      expect(find.text('确认发言人'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
       await tester.enterText(find.byType(TextFormField), '更新后的发言');
-      await tester.tap(find.text('保存'));
+      await tester.pump();
+      await tester.tap(find.text('仅保存文字'));
       await tester.pumpAndSettle();
       expect(m.segments.last.text, '更新后的发言');
       expect(m.segments.last.speaker, 'unknown');
@@ -345,6 +351,67 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('review plays a bounded clip and advances only after saving', (
+    tester,
+  ) async {
+    ready();
+    m.markdown = '会议摘要';
+    m.segments = m.segments.take(5).toList();
+    final first = m.segments[1]
+      ..speaker = 'unknown'
+      ..start = 12020
+      ..end = 12100;
+    m.segments[3].speaker = m.segments[4].speaker = 'unknown';
+    await tester.pumpWidget(app());
+    await tap(tester, find.text('发言人'));
+    await tap(tester, find.text('3 段发言待确认'));
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(find.text('00:12.020 – 00:12.100'), findsOneWidget);
+    await tester.tap(find.text('播放原音'));
+    await tester.pump();
+    expect(calls.last.method, 'play');
+    expect(calls.last.arguments['ms'], first.start);
+    expect(calls.last.arguments['endMs'], first.end);
+    await tester.pump(const Duration(milliseconds: 230));
+    expect(find.text('重播原音'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), '第一段校订');
+    await tap(tester, find.text('新建说话人 3'));
+    vault.fail = true;
+    await tap(tester, find.text('确认并下一段'));
+    expect(find.textContaining('保存失败'), findsOneWidget);
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(first.speaker, 'unknown');
+    expect(first.text, '校订 1');
+    expect(m.markdownStale, isFalse);
+
+    vault.fail = false;
+    await tester.tap(find.text('重播原音'));
+    await tester.pump();
+    await tap(tester, find.text('确认并下一段'));
+    expect(calls.last.method, 'pausePlayer');
+    expect(jsonDecode(vault.data[m.id]!)['segments'][1]['speaker'], 'S3');
+    expect(first.text, '第一段校订');
+    expect(first.raw, '源文 1');
+    expect(m.markdownStale, isTrue);
+    expect(find.text('2 / 3'), findsOneWidget);
+    expect(find.text('校订 3'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '说话人 3'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is ChoiceChip && w.selected),
+      findsNothing,
+    );
+    await tap(tester, find.text('跳过'));
+    expect(find.text('3 / 3'), findsOneWidget);
+    await tap(tester, find.text('多人重叠'));
+    await tap(tester, find.text('确认并完成'));
+    expect(find.text('确认发言人'), findsNothing);
+    expect(m.segments[3].speaker, 'unknown');
+    expect(m.segments.last.overlap, isTrue);
+    expect(find.text('1 段发言待确认'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('regeneration warns before replacing Markdown edits', (
     tester,

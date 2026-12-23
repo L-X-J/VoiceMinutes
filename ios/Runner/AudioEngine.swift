@@ -224,12 +224,13 @@ final class AudioEngine {
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
   }
 
-  func play(folder: URL, offset: Int, speed: Double) throws {
+  func play(folder: URL, offset: Int, speed: Double, endMs: Int? = nil) throws {
     guard vault == nil else { throw AudioProblem("请先结束录音再回听") }
     stopPlayer()
     let source = try AudioVault.open(folder)
-    end = try source.duration()
-    guard (0..<end).contains(offset), (0.25...4).contains(speed),
+    let duration = try source.duration()
+    end = min(endMs ?? duration, duration)
+    guard offset >= 0, offset < end, (0.25...4).contains(speed),
           let mono = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)
     else { throw AudioProblem("录音播放范围无效") }
     let engine = AVAudioEngine()

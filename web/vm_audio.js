@@ -156,7 +156,7 @@
   }
   async function queue(p) {
     const start = p.next;
-    const end = Math.min(start + p.info.chunkMs, p.info.ms);
+    const end = Math.min(start + p.info.chunkMs, p.end);
     const pcm = await read({dir:p.dir,start,end}, p.info);
     if (player !== p) return;
     const samples = new Int16Array(pcm.buffer);
@@ -184,11 +184,11 @@
     if (p.loading || p.error || player !== p) return;
     p.loading = true;
     try {
-      while (player === p && p.nodes.size < 3 && p.next < p.info.ms) await queue(p);
+      while (player === p && p.nodes.size < 3 && p.next < p.end) await queue(p);
     } catch (_) { p.error = '播放中断，请检查本地录音'; }
     finally { p.loading = false; }
   }
-  async function play({dir, ms, speed = 1}) {
+  async function play({dir, ms, speed = 1, endMs}) {
     stopPlayer();
     if (!context) {
       context = new AudioContext();
@@ -200,15 +200,16 @@
     await context.resume();
     p.info = await ensureDecoded(dir);
     if (player !== p) return;
-    if (ms >= p.info.ms) throw Error('播放位置超过录音时长');
+    p.end = Math.min(endMs ?? p.info.ms, p.info.ms);
+    if (!Number.isInteger(p.end) || ms < 0 || ms >= p.end) throw Error('录音播放范围无效');
     await queue(p);
     void loadAhead(p);
   }
   function position() {
     if (!player?.info) return {ms:0, playing:false};
-    const {origin, speed, next, info, error} = player;
+    const {origin, speed, next, end, error} = player;
     const ms = Math.min(next, Math.round((context.currentTime - origin) * 1000 * speed));
-    return {ms:Math.max(0, ms), playing:!error && ms < info.ms, error:error || ''};
+    return {ms:Math.max(0, ms), playing:!error && ms < end, error:error || ''};
   }
 
   // Keep at most four pending writes. A stalled or full disk must stop

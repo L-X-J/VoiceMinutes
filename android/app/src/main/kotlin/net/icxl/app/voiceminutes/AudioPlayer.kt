@@ -13,11 +13,12 @@ internal class AudioPlayer(context: Context) {
     private var focus: AudioFocusRequest? = null
     private var ms = 0L
     private var start = 0L
+    private var limit = 0L
     private var error: String? = null
 
     @Synchronized
     fun position(): Map<String, Any?> {
-        track?.let { ms = start + it.playbackHeadPosition.toLong() * 1000 / RATE }
+        track?.let { ms = minOf(limit, start + it.playbackHeadPosition.toLong() * 1000 / RATE) }
         return mapOf("ms" to ms, "playing" to (track != null), "error" to error)
     }
 
@@ -38,12 +39,15 @@ internal class AudioPlayer(context: Context) {
     }
 
     @Synchronized
-    fun play(dir: File, fromMs: Long, speed: Float) {
+    fun play(dir: File, fromMs: Long, speed: Float, endMs: Long? = null) {
         stop()
         if (Mic.state != "idle") throw AudioProblem("录音期间无法回放")
         val vault = AudioVault.open(dir)
-        val end = vault.duration()
-        if (end <= 0) throw AudioProblem("录音为空，无法播放")
+        val duration = vault.duration()
+        if (duration <= 0) throw AudioProblem("录音为空，无法播放")
+        val end = minOf(endMs ?: duration, duration)
+        if (endMs != null && fromMs !in 0 until end) throw AudioProblem("录音播放范围无效")
+        limit = end
         start = if (fromMs in 0 until end) fromMs else 0L
         ms = start
         val f = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -90,8 +94,15 @@ internal class AudioPlayer(context: Context) {
                 }
                 cursor = next
             }
-            val deadline = SystemClock.elapsedRealtime() + 3500
             val frames = (end - offset) * RATE / 1000
+            // A streaming AudioTrack can wait for a full buffer before starting.
+            // Prime short clips with silence, never with the following speech.
+            val padding = t.bufferSizeInFrames - frames
+            if (padding > 0 && synchronized(this) { track === t }) {
+                val silence = ByteArray(padding.toInt() * 2)
+                t.write(silence, 0, silence.size, AudioTrack.WRITE_NON_BLOCKING)
+            }
+            val deadline = SystemClock.elapsedRealtime() + 3500
             while (synchronized(this) { track === t } &&
                 t.playbackHeadPosition.toLong() < frames && SystemClock.elapsedRealtime() < deadline) {
                 Thread.sleep(20)

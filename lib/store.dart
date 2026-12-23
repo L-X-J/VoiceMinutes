@@ -521,6 +521,34 @@ class Store extends ChangeNotifier {
     _active?.cancel();
   }
 
+  Future<void> updateSegment(
+    Meeting m,
+    Segment segment, {
+    required String speaker,
+    String? text,
+  }) async {
+    final oldSpeaker = segment.speaker;
+    final oldOverlap = segment.overlap;
+    final oldText = segment.text;
+    final markdownStale = m.markdownStale;
+    if (speaker != segment.speaker) {
+      segment.speaker = speaker;
+      segment.overlap = speaker == 'overlap';
+    }
+    if (text != null) segment.text = text;
+    m.markTranscriptChanged();
+    try {
+      await save();
+    } catch (_) {
+      segment.speaker = oldSpeaker;
+      segment.overlap = oldOverlap;
+      segment.text = oldText;
+      m.markdownStale = markdownStale;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   bool get running => _active != null || _endingCloud;
   Meeting? recording;
   String micState = 'idle', micError = '';

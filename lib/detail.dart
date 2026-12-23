@@ -14,6 +14,8 @@ import 'ui/split_view.dart';
 import 'ui/offline_models.dart';
 import 'ui/usage_details.dart';
 
+part 'ui/speaker_review.dart';
+
 String _stamp(int ms) => durationLabel(ms);
 
 Color _teal(BuildContext context) =>
@@ -34,29 +36,43 @@ class _Audio extends ChangeNotifier {
   bool playing = false;
   bool _closed = false;
   bool _pending = false;
+  int? _clipEnd;
+  String? clipError;
   Timer? _timer;
   int _generation = 0;
 
-  Future<void> _command(Future<void> Function() run) async {
-    if (_closed || _pending || end <= 0) return;
+  void _reportError(String message) {
+    if (_clipEnd == null) {
+      onError(message);
+    } else {
+      clipError = message;
+    }
+  }
+
+  Future<void> _command(
+    Future<void> Function() run, {
+    bool interrupt = false,
+  }) async {
+    if (_closed || (_pending && !interrupt) || end <= 0) return;
     _pending = true;
-    _generation++;
+    final generation = ++_generation;
     _timer?.cancel();
     try {
       await run();
-      if (!_closed && playing) _poll(_generation);
+      if (!_closed && generation == _generation && playing) _poll(generation);
     } catch (e) {
+      if (_closed || generation != _generation) return;
       playing = false;
-      if (!_closed) {
-        onError(
-          e is PlatformException && e.message != null
-              ? e.message!
-              : '暂时无法播放，请检查本机录音文件',
-        );
-      }
+      _reportError(
+        e is PlatformException && e.message != null
+            ? e.message!
+            : '暂时无法播放，请检查本机录音文件',
+      );
     } finally {
-      _pending = false;
-      if (!_closed) notifyListeners();
+      if (generation == _generation) {
+        _pending = false;
+        if (!_closed) notifyListeners();
+      }
     }
   }
 
@@ -65,32 +81,38 @@ class _Audio extends ChangeNotifier {
       try {
         final pos = await _channel.invokeMapMethod<String, dynamic>('position');
         if (_closed || _generation != generation) return;
-        ms = ((pos?['ms'] as int?) ?? ms).clamp(0, end);
+        ms = ((pos?['ms'] as int?) ?? ms).clamp(0, _clipEnd ?? end);
         playing = pos?['playing'] == true;
         if (pos?['error'] is String && (pos!['error'] as String).isNotEmpty) {
-          onError(pos['error'] as String);
+          _reportError(pos['error'] as String);
         }
         if (playing) _poll(generation);
       } catch (_) {
         if (_closed || _generation != generation) return;
         playing = false;
-        onError('播放中断，请重新播放');
+        _reportError('播放中断，请重新播放');
       }
       notifyListeners();
     });
   }
 
-  Future<void> _play(int start) async {
+  Future<void> _play(int start, {int? endMs}) async {
+    _clipEnd = endMs;
+    clipError = null;
     ms = start.clamp(0, end - 1);
+    // Closing a preview can interrupt an in-flight play, including lazy
+    // decoding on the web. A late reply must not restart position polling.
+    playing = true;
     await _channel.invokeMethod<void>('play', {
       'dir': dir,
       'ms': ms,
+      'endMs': ?endMs,
       'speed': speed,
     });
-    playing = true;
   }
 
-  Future<void> listenAt(int start) => _command(() => _play(start));
+  Future<void> listenAt(int start, {int? endMs}) =>
+      _command(() => _play(start, endMs: endMs));
   Future<void> seek(int start) => _command(() async {
     ms = start.clamp(0, end);
     if (playing) {
@@ -106,11 +128,14 @@ class _Audio extends ChangeNotifier {
     speed = value;
     if (playing) await _play(ms);
   });
-  Future<void> pause() => _command(() async {
+  Future<void> pause() async {
     if (!playing) return;
-    await _channel.invokeMethod<void>('pausePlayer');
-    playing = false;
-  });
+    await _command(() async {
+      playing = false;
+      await _channel.invokeMethod<void>('pausePlayer');
+    }, interrupt: true);
+  }
+
   Future<void> toggle() => playing ? pause() : listenAt(ms >= end ? 0 : ms);
   @override
   void dispose() {
@@ -1519,9 +1544,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.person_search_outlined),
             title: Text('${pending.length} 段发言待确认'),
-            subtitle: const Text('逐条指定已有发言人或新建标签。'),
+            subtitle: const Text('回听原音，逐段确认发言人。'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _editSegment(pending.first),
+            onTap: () => _reviewSpeakers(pending),
           )
         else if (grouped.isEmpty && (_editable || _canEditTurns))
           const Text('未识别到独立发言，可在逐字稿中手动更正。'),
@@ -1629,8 +1654,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     );
   }
 
-  String _freshSpeaker() {
-    final known = {..._speakers, ...m.names.keys};
+  String _freshSpeaker(List<String> speakers) {
+    final known = {...speakers, ...m.names.keys};
     var i = 1;
     while (known.contains('S$i')) {
       i++;
@@ -1638,9 +1663,64 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     return 'S$i';
   }
 
+  Future<void> _reviewSpeakers(List<Segment> pending) async {
+    await audio.pause();
+    if (!mounted || !_canEditTurns || ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    try {
+      await showDialog<void>(
+        context: context,
+        useSafeArea: false,
+        barrierColor: Colors.black.withValues(alpha: .30),
+        animationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : const AnimationStyle(duration: Duration(milliseconds: 240)),
+        builder: (context) {
+          final theme = Theme.of(context);
+          return Theme(
+            data: theme.brightness == Brightness.dark
+                ? theme
+                : theme.copyWith(
+                    colorScheme: theme.colorScheme.copyWith(
+                      primary: const Color(0xff007e68),
+                    ),
+                  ),
+            child: _SpeakerReview(this, pending),
+          );
+        },
+      );
+    } finally {
+      await audio.pause();
+    }
+  }
+
+  Widget _speakerPicker({
+    required String id,
+    required List<String> speakers,
+    required String fresh,
+    required ValueChanged<String>? onChanged,
+  }) => DropdownButtonFormField<String>(
+    initialValue: id,
+    isExpanded: true,
+    decoration: const InputDecoration(labelText: '发言人'),
+    items: [
+      for (final speaker in speakers)
+        DropdownMenuItem(
+          value: speaker,
+          child: Text(_from(speaker), overflow: TextOverflow.ellipsis),
+        ),
+      const DropdownMenuItem(value: 'unknown', child: Text('发言人待确认')),
+      const DropdownMenuItem(value: 'overlap', child: Text('多人重叠')),
+      DropdownMenuItem(value: fresh, child: Text('新建${_from(fresh)}')),
+    ],
+    onChanged: onChanged == null ? null : (v) => onChanged(v ?? id),
+  );
+
   Future<void> _editSegment(Segment s) async {
     String id = s.speaker.isEmpty ? 'unknown' : s.speaker;
-    final fresh = _freshSpeaker();
+    final speakers = _speakers;
+    final fresh = _freshSpeaker(speakers);
     final original = s.text.isEmpty ? s.raw : s.text;
     final result = await _edit(
       '修改发言',
@@ -1650,33 +1730,26 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       helper:
           '${_stamp(s.start)} – ${_stamp(s.end)}  ·  保留原始转写。'
           '${_editable ? "修改后可从右上角重新生成纪要。" : "修改后可在「纪要」页继续生成。"}',
-      extra: (update) => DropdownButtonFormField<String>(
-        initialValue: id,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: '发言人'),
-        items: [
-          for (final speaker in _speakers)
-            DropdownMenuItem(
-              value: speaker,
-              child: Text(_from(speaker), overflow: TextOverflow.ellipsis),
-            ),
-          const DropdownMenuItem(value: 'unknown', child: Text('发言人待确认')),
-          const DropdownMenuItem(value: 'overlap', child: Text('多人重叠')),
-          DropdownMenuItem(value: fresh, child: Text('新建${_from(fresh)}')),
-        ],
-        onChanged: (v) => update(() => id = v ?? id),
+      extra: (update) => _speakerPicker(
+        id: id,
+        speakers: speakers,
+        fresh: fresh,
+        onChanged: (v) => update(() => id = v),
       ),
     );
     if (result == null || !mounted) return;
     if (s.speaker == id && original == result) return;
     if (!await _prepareTurnEdit()) return;
-    if (s.speaker != id) {
-      s.speaker = id;
-      s.overlap = id == 'overlap';
+    try {
+      await store.updateSegment(
+        m,
+        s,
+        speaker: id,
+        text: original != result ? result : null,
+      );
+    } catch (_) {
+      _notify('保存失败，请检查可用空间并重试');
     }
-    if (original != result) s.text = result;
-    m.markTranscriptChanged();
-    await _save();
   }
 
   /// Keep recognized raw text intact on the original row. Only the editable
