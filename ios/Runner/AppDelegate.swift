@@ -5,6 +5,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   let audio = AudioBridge()
   let offlineModels = OfflineModelDownloads()
+  private let processing = MeetingProcessing()
 
   override func application(
     _ application: UIApplication,
@@ -24,6 +25,7 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    processing.attach(to: engineBridge.applicationRegistrar.messenger())
     let channel = FlutterMethodChannel(
       name: "vm/audio", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler(audio.handle)

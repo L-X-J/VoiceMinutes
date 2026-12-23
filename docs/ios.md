@@ -24,11 +24,17 @@ GitHub Actions 使用 `python3 tool/prepare_offline_asr.py --ios --stage build/a
 
 ## 真机与发布
 
-1. 在 Xcode 的 **Runner → Signing & Capabilities** 中选择有权签名此 Bundle ID 的 Apple Developer 团队。保留自动签名、应用专用钥匙串访问组和 Background Modes 中的 Audio 选项。
+1. 在 Xcode 的 **Runner → Signing & Capabilities** 中选择有权签名此 Bundle ID 的 Apple Developer 团队。保留自动签名、应用专用钥匙串访问组和 Background Modes 中的 Audio 与 Background processing 选项。
    为 `OfflineModelWidget` 目标使用同一团队，核对 `net.icxl.app.voiceminutes.OfflineModelWidget` 的签名和嵌入。后台传输由 URLSession 管理。iOS 16.1 起按系统授权显示实时活动，低版本或关闭实时活动时仍可在应用内查看。真机需分别验证锁屏、灵动岛、点击返回和禁用后的下载。手动强退可能终止传输，重开应用后核对进度。
 2. 在设备上启用开发者模式，选择已连接的设备并运行。要发布时，确认构建号递增，使用 **Product → Archive** 或 `flutter build ipa --release`，在 Organizer 中验证签名、描述文件与隐私报告。
 3. 按实际启用的云端服务核对 App Store Connect 隐私说明。只有用户确认或开启自动处理后，音频或文字才会发送至相应服务。自定义局域网 HTTPS 纪要服务可能请求本地网络权限。工程保留系统默认的网络传输安全要求。
 4. 应用使用 AES-GCM、PBKDF2 和 Dart 加密库。由发行者按发行地区核对加密出口合规信息，工程未预填豁免结论。
+
+## 后台转写与纪要
+
+在前台开始在线或离线转写、生成结构化或 Markdown 纪要后，查看会议详情中的后台提示。iOS 26 起，声笺向系统申请[持续后台任务](https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados)。获准后由系统实时活动显示阶段、总进度和取消操作。转写后先核对发言人、离线转写都在逐字稿保存后结束，生成纪要仍需另行确认。
+
+旧版系统或申请未获准时，声笺只使用 [UIKit 提供的有限后台时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。iOS 16.1 起在允许时通过随应用嵌入的扩展显示实时活动。后台时间用完后，系统可能挂起应用。回到前台时，仍在内存中的工作可以继续。网络请求可能超时，系统也可能回收进程。已保存的云端任务编号可在会议详情继续查询，未完成的离线识别在进程终止后需要重新开始。
 
 ## 端上验收
 
@@ -40,6 +46,9 @@ GitHub Actions 使用 `python3 tool/prepare_offline_asr.py --ios --stage build/a
 | 选择本地或 iCloud 音频，通过“打开方式”传入录音，取消一次导入 | 打开外部文件先确认授权。原文件保持不变，取消后会议库无残留条目。 |
 | 切换新录音加密，导入 WAV、M4A 和 MP3，拖动进度并切换倍速 | 加密标记与实际存储一致。导入由系统解码器支持，回听按原始时间轴定位。 |
 | 在两台设备间交换 `.vmb` 备份，另试错误密码和截断文件 | 恢复的音频重新加密，损坏文件不覆盖原会议。应用会请求系统将会议库排除在自动备份之外，换机前应主动创建密码备份。 |
-| 发起较长的导入、转写或纪要任务 | 保持应用在前台。iOS 未使用 Android 的后台处理服务或 AAC 压缩上传，云端转写使用 WAV。 |
+| 发起较长的导入 | 导入期间保持前台。iOS 文件转写使用 WAV。 |
+| iOS 26 真机分别启动离线转写、在线转写及两种纪要，切换应用并锁屏超过一分钟 | 获准后能持续处理，系统实时活动显示阶段和进度，支持灵动岛的机型可展开查看。核对只有一个会议进度活动，结果落盘后结束。 |
+| 在系统实时活动中取消，再回到原会议 | 停止本机处理，保留已保存的步骤。已有 Filetrans 编号时可继续查询，不自动重新提交。取消查询不保证云端停止计费。 |
+| 旧系统或后台受限，另试禁用实时活动 | 有限时间耗尽时提示返回。重新打开后检查进度和已有结果。实时活动不可用时仍可在应用内处理。 |
 
 钥匙串项目可能在卸载应用后保留。转让设备前，请在应用内移除已保存的 API Key，并按 Apple 的设备移交流程抹除数据。签名、硬件录音、长时间锁屏和实际云服务调用需分别验收。

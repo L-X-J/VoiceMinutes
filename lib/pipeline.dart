@@ -357,12 +357,23 @@ class Pipeline {
       final List<Json> turns;
       if (recognize != null) {
         await stage('本机转写并区分发言人 · ${durationLabel(length)}', .1);
+        // VoxWeave reads two overlapping passes, Nemotron then X-ASR.
+        // Only the audio before the next window has actually been processed.
+        var seenWindow = false, decoding = false;
+        var lastPercent = -1;
         final result = await recognize(length, (start, end) async {
           _check();
           final bytes = await read(cursor + start, cursor + end);
           _check();
           if (bytes.length != (end - start) * 32) {
             throw const ProcessingFailure('无法读取完整录音，请检查原始文件');
+          }
+          if (seenWindow && start == 0) decoding = true;
+          seenWindow = true;
+          final percent = (decoding ? 40 : 10) + 30 * start ~/ length;
+          if (percent > lastPercent) {
+            lastPercent = percent;
+            await display(decoding ? '正在本机转写' : '正在本机区分发言人', percent / 100);
           }
           return bytes;
         });

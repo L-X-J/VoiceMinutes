@@ -16,6 +16,7 @@ import 'models.dart';
 import 'pipeline.dart';
 import 'platforms/bridge.dart';
 import 'platforms/demo_library.dart';
+import 'platforms/ios_processing.dart';
 import 'vault.dart';
 import 'usage.dart';
 
@@ -428,6 +429,12 @@ class Store extends ChangeNotifier {
   ImportProgress? importing;
   String busyLabel = '';
   bool backgroundProcessing = false;
+  IosProcessing? _iosProcessing;
+  String get processingHint =>
+      _iosProcessing?.hint ??
+      (backgroundProcessing
+          ? '可切换应用，通知栏可查看进度。请勿强制停止声笺。'
+          : '后台服务尚未启用，请保持应用在前台。');
   bool _endingCloud = false;
 
   /// Only keep a credential for the selected external service. It is bound
@@ -1060,7 +1067,7 @@ class Store extends ChangeNotifier {
             context,
             '在本机离线转写？',
             'VoxWeave 将在本机区分发言人并生成逐字稿，'
-                '无需密钥，录音和文字都留在设备上。长录音处理时间较长，请保持应用在前台。'
+                '无需密钥，录音和文字都留在设备上。长录音处理时间较长，请留意后台处理提示。'
                 '完成后可核对逐字稿，再决定是否发送文字生成纪要。',
             '离线转写',
           );
@@ -1252,8 +1259,21 @@ class Store extends ChangeNotifier {
             );
       _active = p;
       _activeMeeting = m;
+      if (isIOS) _iosProcessing = IosProcessing(newId());
       notifyListeners();
-      if (isAndroid) {
+      if (_iosProcessing case final ios?) {
+        await ios.start(
+          offline: offline,
+          textOnly: textOnly,
+          review: review,
+          onExpired: () {
+            if (_active != p) return;
+            serviceLost = true;
+            p.cancel();
+          },
+        );
+        backgroundProcessing = ios.continued;
+      } else if (isAndroid) {
         try {
           backgroundProcessing =
               await audio.invokeMethod<bool>('processingStart') ?? false;
@@ -1261,7 +1281,7 @@ class Store extends ChangeNotifier {
           backgroundProcessing = false;
         }
       }
-      if (backgroundProcessing) {
+      if (isAndroid && backgroundProcessing) {
         watchdog = Timer.periodic(const Duration(seconds: 12), (_) async {
           if (pending || _active != p) return;
           pending = true;
@@ -1277,12 +1297,14 @@ class Store extends ChangeNotifier {
             pending = false;
           }
         });
-      } else {
+      } else if (!backgroundProcessing) {
         await WakelockPlus.enable().catchError((_) {});
       }
       await save();
       Future<void> updateProgress() async {
-        if (backgroundProcessing) {
+        if (_iosProcessing case final ios?) {
+          await ios.update(m.stage, m.progress);
+        } else if (backgroundProcessing) {
           try {
             await audio.invokeMethod<void>('processingUpdate', {
               'stage': m.stage,
@@ -1314,6 +1336,7 @@ class Store extends ChangeNotifier {
         onMarkdownDelta: (chunk) {
           if (_active != p) return;
           _markdownStream.write(chunk);
+          _iosProcessing?.streaming(_markdownStream.length, m.progress);
           streamRefresh ??= Timer(const Duration(milliseconds: 100), () {
             streamRefresh = null;
             if (_active == p) notifyListeners();
@@ -1330,7 +1353,11 @@ class Store extends ChangeNotifier {
         m.error = '';
       } else {
         m.status = 'failed';
-        m.error = serviceLost ? '后台服务已被系统停止，已保存进度，请回到应用继续处理' : issue(e);
+        m.error = !serviceLost
+            ? issue(e)
+            : isIOS
+            ? '后台处理已取消或到期，可从已保存的步骤继续'
+            : '后台服务已被系统停止，已保存进度，请回到应用继续处理';
       }
     } finally {
       watchdog?.cancel();
@@ -1365,6 +1392,12 @@ class Store extends ChangeNotifier {
         if (context.mounted) toast(context, '任务状态未能保存，请检查可用空间，重试前核对已有结果');
         saved = false;
       } finally {
+        // Keep the iOS execution grant until the final vault write settles.
+        await _iosProcessing?.finish(
+          success: saved && completed,
+          review: review,
+        );
+        _iosProcessing = null;
         _endingCloud = false;
         notifyListeners();
       }

@@ -409,8 +409,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
         '下载模型并离线转写？',
         '${offlineModels.sizes}。默认仅用 Wi-Fi，已有下载会继续。\n\n'
             '模型就绪后，若仍在此会议，将自动在本机转写这段录音并区分发言人。'
-            '无需密钥，不上传录音，准确率可能低于在线转写。请保持应用在前台。'
-            '离开后请返回手动开始。生成纪要需另行确认发送文字。',
+            '无需密钥，不上传录音，准确率可能低于在线转写。'
+            '转写开始前请保持此页面在前台，离开后需返回手动开始。生成纪要需另行确认发送文字。',
         '下载并转写',
       );
       if (!accepted ||
@@ -1470,9 +1470,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
           ],
           Text(
             _processing
-                ? (store.backgroundProcessing
-                      ? '可切换应用，通知栏可查看进度。请勿强制停止声笺。'
-                      : '后台服务尚未启用，请保持应用在前台。')
+                ? store.processingHint
                 : failed && m.error.isNotEmpty
                 ? m.error
                 : local

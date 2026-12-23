@@ -63,7 +63,7 @@ Android 和 iOS 共享 [版本清单](../assets/offline_asr/manifest.json)。`py
 | 导入和回听 | 系统选择器及分享，MediaCodec | 系统文件和分享，AVAudioEngine | 选择、拖放、WebCodecs、Web Audio，格式取决于浏览器 |
 | 文件转写 | 长音频可选 AAC / WAV | WAV | 长音频 MP3 Worker，短音频 WAV |
 | 原生发言人、核对、纪要、修订与估价 | 同一 Dart 工作流 | 同左 | 同左，自定义服务须允许 CORS |
-| 长任务 | 支持后台处理服务 | 建议保持前台 | 保持页面打开，刷新后重新输入密钥并手动续查 |
+| 长任务 | 支持后台处理服务 | 转写及纪要在 iOS 26 起申请持续后台执行，受限时仅短时执行。导入保持前台 | 保持页面打开，刷新后重新输入密钥并手动续查 |
 | 会议与凭据 | Drift、Keystore | Drift、Keychain | IndexedDB、Web Crypto，API Key 仅在内存中 |
 | 导出 | 系统分享 | 系统分享 | 下载、可用时系统分享、单独下载原件 |
 | 备份 | VMB1 | VMB1 | VMB1，标准化 PCM，原始容器另存 |

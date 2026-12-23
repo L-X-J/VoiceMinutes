@@ -20,6 +20,12 @@
 - `read({dir,start,end})` 使用整数毫秒、左闭右开区间，返回小端 PCM16 单声道 16 kHz，每毫秒 32 字节。分块长度由音频元数据决定，恢复备份与现场录音可能不同。Web 编解码以 5 秒窗口提交。禁止拼装整场 PCM 进行模型上传。
 - `play({dir,ms,speed})` 建立播放窗口。position 返回整数毫秒、播放标志和错误。定位时替换旧播放队列，最多提前调度三个音频块。暂停和停止分别调用 pausePlayer、stopPlayer。Web 的音量范围是 0 至 1，倍速会改变音调。禁止把通道的错误栈、原件内容或认证信息写入日志。
 
+## iOS 会议处理
+
+[`vm/processing`](../lib/platforms/ios_processing.dart) 将一次前台发起的处理绑定到 [MeetingProcessing](../ios/Runner/MeetingProcessing.swift)。`start` 传本次随机编号及通用任务标题，返回 `continued`、`limited` 或 `foreground`。`update` 传同一编号、应用生成的阶段文案及百分比。系统持续任务取消或到期时，原生层用 `expired` 和本次编号通知 Dart 停止。最终存储完成后用 `end` 传成功标志及通用结束文案。迟到的其他任务消息无效。
+
+iOS 26 起按 `$(PRODUCT_BUNDLE_IDENTIFIER).meeting.*` 注册每次运行的唯一标识。系统接管时通过任务的 `Progress` 与标题更新实时活动，未接管时由 UIKit 提供短时后台执行，iOS 16.1 起可使用独立的会议实时活动。两条路径共用同一份 Dart 工作和加密断点，均不启动新的模型请求。
+
 ## 数据与文件
 
 [迁移与故障恢复](data-migration.md)说明同源约束、事务和 Web Locks。文件备份使用[共用 VMB1 格式](web-files.md)。恢复时先排除重复编号，再暂存音频、校验元数据、提交会议，失败回滚此次预留的分块。相同编号的既有会议不覆盖。
