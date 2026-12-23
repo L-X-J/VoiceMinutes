@@ -438,7 +438,7 @@ class Pipeline {
       ..remove('cursor')
       ..remove('taskId')
       ..['asrDone'] = true;
-    if (recognize != null) cp['asrModel'] = 'voxweave-nemotron-x-asr';
+    if (recognize != null) cp['asrModel'] = Meeting.offlineAsrModel;
     await stage('转写已完成', .71);
   }
 }

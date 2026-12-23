@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'ai/catalog.dart';
+import 'ai/offline_models.dart';
 import 'ai/text_endpoint.dart';
 import 'import_progress.dart';
 import 'models.dart';
@@ -21,6 +22,47 @@ import 'usage.dart';
 export 'platforms/bridge.dart' show audio;
 
 final store = Store();
+
+/// Kept only by the originating detail page. This grant never authorizes
+/// cloud processing, and is consumed before starting any asynchronous work.
+class OfflineGrant {
+  OfflineGrant(Meeting meeting, this.generation)
+    : _meeting = meeting,
+      _id = meeting.id,
+      _dir = meeting.dir,
+      _archived = meeting.archived,
+      _ms = meeting.ms;
+  final Meeting _meeting;
+  final String _id, _dir;
+  final bool _archived;
+  final int _ms, generation;
+  bool _spent = false;
+
+  bool matches(Store library, Meeting meeting) =>
+      !_spent &&
+      identical(meeting, _meeting) &&
+      meeting.id == _id &&
+      meeting.dir == _dir &&
+      meeting.archived == _archived &&
+      meeting.ms == _ms &&
+      _ms > 0 &&
+      library.meetings.contains(meeting) &&
+      !library.busy &&
+      !library.running &&
+      library.recording == null &&
+      !meeting.pendingReview &&
+      !meeting.transcriptionComplete &&
+      meeting.status != 'recording' &&
+      meeting.status != 'processing' &&
+      meeting.checkpoint['taskId'] == null;
+
+  bool consume(Store library, Meeting meeting, int currentGeneration) {
+    final valid = currentGeneration == generation && matches(library, meeting);
+    _spent = true;
+    return valid;
+  }
+}
+
 void toast(BuildContext context, String message) {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
@@ -153,6 +195,7 @@ class Store extends ChangeNotifier {
   bool auto = false, notice = false, busy = false;
   bool autoUpdateCheck = true;
   bool onboarded = true;
+  bool offlineIntroShown = false;
   final _demos = DemoLibrary();
   Set<String> get demoIds => _demos.idsIn(meetings);
   bool get showDemoNotice =>
@@ -527,6 +570,7 @@ class Store extends ChangeNotifier {
     db = await Vault.open(path);
     final rows = await db.readAll();
     final options = rows.remove('_settings') ?? {};
+    offlineIntroShown = options['offlineIntroShown'] == true;
     onboarded =
         options['onboarded'] == true ||
         (options['onboarded'] == null &&
@@ -625,6 +669,7 @@ class Store extends ChangeNotifier {
         'theme': theme.name,
         ..._minuteSettings,
         'onboarded': onboarded,
+        if (offlineIntroShown) 'offlineIntroShown': true,
         if (isBrowser) ..._demos.preferences(meetings),
         'promptHintShown': promptHintShown,
         'textEndpoint': textEndpoint.toJson(),
@@ -934,7 +979,17 @@ class Store extends ChangeNotifier {
     bool automatic = false,
     bool resubmit = false,
     bool offline = false,
+    OfflineGrant? grant,
   }) async {
+    if (grant != null &&
+        (!offline ||
+            !offlineModels.ready ||
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed ||
+            ModalRoute.of(context)?.isCurrent != true ||
+            !grant.consume(this, m, offlineModels.generation))) {
+      return;
+    }
     if (running || busy) {
       toast(context, '已有任务在执行，请稍后重试');
       return;
@@ -999,15 +1054,19 @@ class Store extends ChangeNotifier {
     final prompt = markdownPrompt;
     var review = offline;
     if (offline) {
-      final accepted = await confirm(
-        context,
-        '在本机离线转写？',
-        'VoxWeave 将在本机区分发言人并生成逐字稿，'
-            '无需密钥，录音和文字都留在设备上。长录音处理时间较长，请保持应用在前台。'
-            '完成后可核对逐字稿，再决定是否发送文字生成纪要。',
-        '离线转写',
-      );
+      final accepted =
+          grant != null ||
+          await confirm(
+            context,
+            '在本机离线转写？',
+            'VoxWeave 将在本机区分发言人并生成逐字稿，'
+                '无需密钥，录音和文字都留在设备上。长录音处理时间较长，请保持应用在前台。'
+                '完成后可核对逐字稿，再决定是否发送文字生成纪要。',
+            '离线转写',
+          );
       if (!accepted ||
+          recording != null ||
+          m.pendingReview ||
           m.transcriptionComplete ||
           m.checkpoint['taskId'] != null) {
         return;

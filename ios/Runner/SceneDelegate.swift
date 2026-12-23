@@ -16,6 +16,7 @@ class SceneDelegate: FlutterSceneDelegate {
 
   private func receive(_ contexts: Set<UIOpenURLContext>) {
     guard let url = contexts.first?.url, let app = UIApplication.shared.delegate as? AppDelegate else { return }
+    if app.offlineModels.receive(url) { return }
     app.audio.receive(url)
   }
 }

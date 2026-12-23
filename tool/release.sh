@@ -27,5 +27,6 @@ for apk in "$out/$base.apk" "$out/$base-arm64.apk"; do
   "$tools/apksigner" verify --verbose --print-certs "$apk"
   "$tools/zipalign" -c -P 16 -v 4 "$apk" | tail -1
 done
+python3 tool/check_apk.py "$out/$base.aab"
 jarsigner -verify "$out/$base.aab"
 (cd "$out" && sha256sum "$base.apk" "$base-arm64.apk" "$base.aab" >SHA256SUMS)

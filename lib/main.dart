@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai/offline_models.dart';
 import 'audio_storage.dart';
 import 'onboarding.dart';
 import 'transitions.dart';
@@ -14,6 +15,7 @@ import 'detail.dart';
 import 'export_preview.dart';
 import 'revision.dart';
 import 'ui/desktop_window.dart';
+import 'ui/offline_models.dart';
 import 'import_progress.dart';
 import 'updates.dart';
 import 'models.dart';
@@ -244,10 +246,15 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   DateTime? date;
   Timer? timer;
   bool reviewing = false;
+  bool _startupDone = false, _introducing = false, _preparing = false;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (supportsOfflineModels) {
+      offlineModels.addListener(_modelChanged);
+      offlineModels.attach();
+    }
     // The library outlives the detail route, including when the user switches
     // meetings while a background job finishes. Resolve the active navigator
     // again when the user taps an action.
@@ -293,24 +300,29 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (mounted) {
-        if (store.recording != null) {
-          record();
-        } else {
-          if (store.migratedAutomatic) {
-            toast(context, '原模型已不在可选列表，自动处理已暂停。请在设置中核对模型和费用后重新开启。');
+        try {
+          if (store.recording != null) {
+            await record();
+          } else {
+            if (store.migratedAutomatic) {
+              toast(context, '原模型已不在可选列表，自动处理已暂停。请在设置中核对模型和费用后重新开启。');
+            }
+            final pending = _pending;
+            if (pending != null) {
+              await _review(pending, automatic: false);
+              return;
+            }
+            await incoming();
+            if (isAndroid &&
+                mounted &&
+                store.autoUpdateCheck &&
+                ModalRoute.of(context)?.isCurrent == true) {
+              await checkUpdates(context, manual: false);
+            }
           }
-          final pending = _pending;
-          if (pending != null) {
-            await _review(pending, automatic: false);
-            return;
-          }
-          await incoming();
-          if (isAndroid &&
-              mounted &&
-              store.autoUpdateCheck &&
-              ModalRoute.of(context)?.isCurrent == true) {
-            unawaited(checkUpdates(context, manual: false));
-          }
+        } finally {
+          _startupDone = true;
+          if (mounted) _offerModels();
         }
       }
     });
@@ -329,14 +341,75 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
           if (ended != null) await _review(ended);
         } else if (_pending case final m?) {
           await _review(m, automatic: false);
+        } else {
+          _offerModels();
         }
       } catch (_) {}
     });
   }
 
+  void _modelChanged() {
+    if (!mounted) return;
+    if (_preparing && offlineModels.ready) {
+      toast(context, '离线转写已就绪');
+    }
+    _preparing = offlineModels.active;
+    if (offlineModels.takeOpenRequest()) {
+      unawaited(showModelProgress(context));
+    }
+  }
+
+  Future<void> _offerModels() async {
+    if (!supportsOfflineModels ||
+        !_startupDone ||
+        _introducing ||
+        store.offlineIntroShown ||
+        !store.onboarded ||
+        offlineModels.state != ModelState.idle ||
+        library ||
+        _selected != null ||
+        recorderOpen ||
+        reviewing ||
+        sharedBusy ||
+        store.running ||
+        store.busy ||
+        _pending != null ||
+        store.recording != null ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _introducing = true;
+    try {
+      final choice = showOfflineIntro(context, automatic: store.auto);
+      // Record the presentation, including dismissal via Back or a scrim tap.
+      // A deferred recommendation must not consume the single presentation.
+      store.offlineIntroShown = true;
+      unawaited(
+        store.save().catchError((_) {
+          if (mounted) toast(context, '未能保存引导记录，下次启动可能再次显示');
+        }),
+      );
+      final result = await choice;
+      if (!mounted) return;
+      if (result == IntroChoice.settings) {
+        _settings();
+      } else if (result == IntroChoice.download) {
+        unawaited(offlineModels.start());
+        await showModelProgress(context);
+      }
+    } finally {
+      _introducing = false;
+    }
+  }
+
   @override
   void dispose() {
     timer?.cancel();
+    if (supportsOfflineModels) {
+      offlineModels.removeListener(_modelChanged);
+      offlineModels.detach();
+    }
     WidgetsBinding.instance.removeObserver(this);
     store.onCompleted = null;
     if (isBrowser) _routes.removeListener(_onRoute);
@@ -664,6 +737,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                                 ImportPanel(progress)
                               else
                                 _CapturePanel(onRecord: record, onImport: pick),
+                              if (supportsOfflineModels) const ModelSummary(),
                               if (store.key.isEmpty) ...[
                                 const SizedBox(height: 12),
                                 Card(

@@ -1,0 +1,53 @@
+{
+  "version": "xasr-20260603-nemotron-20261221",
+  "files": [
+    {
+      "id": "x-asr",
+      "bytes": 136396739,
+      "sha256": "5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224",
+      "primary": "https://file.voiceminutes.icxl.net/models/v1/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
+      "fallback": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
+      "entries": [
+        {
+          "path": "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/encoder-epoch-99-avg-1.int8.onnx",
+          "name": "x-asr-encoder.onnx",
+          "bytes": 161015713,
+          "sha256": "7f6aa62056efd8af9da13e0faa81cd3f284d2fb2e3b63de56fd2dfd3450910dc"
+        },
+        {
+          "path": "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/decoder-epoch-99-avg-1.onnx",
+          "name": "x-asr-decoder.onnx",
+          "bytes": 11309084,
+          "sha256": "72f47405d3c1033bebccbef82f90071e7b4ba3e71b9c986f2b74244b25723aed"
+        },
+        {
+          "path": "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/joiner-epoch-99-avg-1.int8.onnx",
+          "name": "x-asr-joiner.onnx",
+          "bytes": 2581422,
+          "sha256": "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3"
+        },
+        {
+          "path": "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/tokens.txt",
+          "name": "x-asr-tokens.txt",
+          "bytes": 58806,
+          "sha256": "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c"
+        }
+      ]
+    },
+    {
+      "id": "nemotron",
+      "bytes": 67813246,
+      "sha256": "cbc655c4bead88b20d4b229b84db6084631a1699170d3c8c5ea38bfa3e5ccf53",
+      "primary": "https://file.voiceminutes.icxl.net/models/v1/sherpa-onnx-nemotron-3-diarization-int8-2026-12-21.tar.bz2",
+      "fallback": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-nemotron-3-diarization-int8-2026-12-21.tar.bz2",
+      "entries": [
+        {
+          "path": "sherpa-onnx-nemotron-3-diarization-int8-2026-12-21/nemotron-3-diarization.int8.onnx",
+          "name": "nemotron-3-diarization.int8.onnx",
+          "bytes": 104148546,
+          "sha256": "f8080df07a3d4f9410cca87d2af09f07d0d71eb293665a7913ae13a262af3040"
+        }
+      ]
+    }
+  ]
+}

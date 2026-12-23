@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'platforms/bridge.dart' show isBrowser;
 
 import 'ai/bailian.dart';
+import 'ai/offline_models.dart';
 import 'model_settings.dart';
 import 'models.dart';
 import 'onboarding.dart';
@@ -13,6 +14,7 @@ import 'updates.dart';
 import 'pipeline.dart';
 import 'store.dart';
 import 'ui/desktop_window.dart';
+import 'ui/offline_models.dart';
 import 'ui/settings_guard.dart';
 
 part 'ui/settings_window.dart';
@@ -47,6 +49,18 @@ void _registerLicenses() {
         names,
         await rootBundle.loadString(path),
       );
+    }
+    if (supportsOfflineModels) {
+      for (final (name, file) in const [
+        ('X-ASR', 'x-asr'),
+        ('Nemotron 3 Diarization', 'nemotron-3-diarization'),
+      ]) {
+        final base = 'assets/offline_asr/$file';
+        yield LicenseEntryWithLineBreaks(
+          [name],
+          '${await rootBundle.loadString('$base.NOTICE')}\n${await rootBundle.loadString('$base.LICENSE')}',
+        );
+      }
     }
   });
 }
@@ -353,6 +367,19 @@ class _OverviewState extends State<_Overview> {
                       activeTrackColor: _accent(context),
                     ),
                   ),
+                  if (supportsOfflineModels) ...[
+                    _divider(),
+                    ListenableBuilder(
+                      listenable: offlineModels,
+                      builder: (context, _) => _row(
+                        Icons.offline_bolt_outlined,
+                        '离线转写模型',
+                        () => showModelProgress(context),
+                        note:
+                            '${offlineModels.label} ${offlineModels.percent}\n${offlineModels.subtitle}',
+                      ),
+                    ),
+                  ],
                 ]),
               if (recording || backup)
                 _section(context, isBrowser ? '浏览器数据' : '本机数据'),
@@ -1053,7 +1080,7 @@ class _KeyPageState extends State<KeyPage> {
 class _InfoPage extends StatelessWidget {
   const _InfoPage({required this.privacy});
   final bool privacy;
-  static const _privacy = [
+  static final _privacy = [
     (
       '录音和授权',
       '在开始录音、导入或云端处理之前，请告知所有参会人使用目的、处理范围、存储方式和第三方服务，并取得必要授权。请遵守所在组织和当地的相关要求。',
@@ -1064,9 +1091,14 @@ class _InfoPage extends StatelessWidget {
           ? '会议文字、进度与纪要提示词加密保存在当前站点，录音默认加密。密钥由当前浏览器保管，无法防止同源恶意脚本。清理站点数据将删除本地资料，请定期创建加密备份。API Key 仅在页面内存中使用。部分百炼请求由同源 Cloudflare 函数转发。'
           : '录音默认加密。关闭「本机录音加密」后，新录音和导入的音频以明文保存在应用私有目录，能访问该目录的人可读取音频。已有录音的保护方式不会变。会议文字、进度与纪要提示词仍加密，API Key 单独保存在系统安全存储中。备份始终用密码加密，恢复的录音也会加密。',
     ),
+    if (supportsOfflineModels)
+      (
+        '离线模型与本机转写',
+        '首次下载模型会连接 Cloudflare R2（file.voiceminutes.icxl.net），失败时自动切换至 GitHub。下载服务可见 IP 地址、请求时间和文件路径。下载请求不含录音、会议内容或密钥。离线转写在本机完成，生成纪要需另行确认发送文字。下载模型不会关闭自动云端处理。',
+      ),
     (
       '云端处理及费用',
-      '开启转写后，录音发送至阿里云百炼北京地域。逐字稿和纪要由你指定的文字服务处理，默认使用百炼，也可选择 DeepSeek 或其他兼容服务。自由 Markdown 会发送系统提示词、逐字稿、发言人显示名和时间。对话修订将发送当前纪要、指令和必要的上下文。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。请了解每个服务的使用条款与数据留存政策。开启自动处理后，新会议无需逐次确认，请按需关闭。',
+      '选择在线转写后，录音发送至阿里云百炼北京地域。逐字稿和纪要由你指定的文字服务处理，默认使用百炼，也可选择 DeepSeek 或其他兼容服务。自由 Markdown 会发送系统提示词、逐字稿、发言人显示名和时间。对话修订将发送当前纪要、指令和必要的上下文。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。请了解每个服务的使用条款与数据留存政策。开启自动处理后，新会议无需逐次确认，请按需关闭。',
     ),
     ('云端发言人区分', '同一场会议使用一次云端转写，百炼为发言人分配匿名编号。声笺不保存声纹，不跨会议识别身份。旧版已保存的声纹会在升级时清除。'),
     (

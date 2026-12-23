@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 private const val REQUEST_MIC = 8031
 private const val REQUEST_DOCUMENT = 8032
 private const val REQUEST_JOB = 8033
+private const val REQUEST_MODEL_NOTIFICATIONS = 8034
 
 class MainActivity : FlutterActivity() {
     private val player by lazy { AudioPlayer(applicationContext) }
@@ -23,7 +24,7 @@ class MainActivity : FlutterActivity() {
     private var shared: Uri? = null
     private var permissionReady: (() -> Unit)? = null
     private var resumeReady: (() -> Unit)? = null
-    private var visible = false
+    @Volatile private var visible = false
     private var permission: Pair<MethodCall, MethodChannel.Result>? = null
     private var document: Pair<MethodCall, MethodChannel.Result>? = null
 
@@ -33,6 +34,7 @@ class MainActivity : FlutterActivity() {
         private val io = Executors.newSingleThreadExecutor()
         private val reader = Executors.newSingleThreadExecutor()
         private val encoding = Executors.newSingleThreadExecutor()
+        private val offlineModels = Executors.newSingleThreadExecutor()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +49,10 @@ class MainActivity : FlutterActivity() {
 
     @Suppress("DEPRECATION")
     private fun incoming(intent: Intent?) {
+        if (intent?.action == OfflineModelNotifications.OPEN) {
+            OfflineModels.get(applicationContext).markOpen()
+            return
+        }
         if (intent?.action != Intent.ACTION_SEND || intent.type?.startsWith("audio/") != true) return
         val uri = runCatching { intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) }.getOrNull()
         if (uri != null && externalContent(uri)) shared = uri
@@ -60,6 +66,36 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vm/offline_models")
+            .setMethodCallHandler { call, result ->
+                offlineModels.execute {
+                    try {
+                        val models = OfflineModels.get(applicationContext)
+                        val value = when (call.method) {
+                            "snapshot" -> models.snapshot()
+                            "start" -> models.start(call.arguments as? Map<*, *> ?: emptyMap<Any, Any>(), visible)
+                            "allowCellular" -> models.allowCellular(visible)
+                            "cancel" -> models.cancel()
+                            "installation" -> {
+                                models.installation(call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
+                                null
+                            }
+                            else -> {
+                                runOnUiThread { result.notImplemented() }
+                                return@execute
+                            }
+                        }
+                        runOnUiThread {
+                            result.success(value)
+                            if (call.method == "start") requestModelNotifications()
+                        }
+                    } catch (error: Exception) {
+                        val message = if (error is IllegalArgumentException || error is IllegalStateException)
+                            error.message else "模型下载操作失败，请稍后重试"
+                        runOnUiThread { result.error("vm_offline_models", message, null) }
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vm/audio")
             .setMethodCallHandler { call, result ->
                 try {
@@ -212,6 +248,19 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    // The transfer has already been scheduled. Notification denial must not
+    // interfere with it or reuse the recording/processing permission callback.
+    private fun requestModelNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || !visible || permission != null || permissionReady != null ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("active_mic", MODE_PRIVATE)
+        if (prefs.getBoolean("notified", false)) return
+        prefs.edit().putBoolean("notified", true).apply()
+        runCatching {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_MODEL_NOTIFICATIONS)
+        }
+    }
+
     private fun beginJob(importing: Boolean, ready: (ProcessingJob, Boolean) -> Unit) {
         val task = ProcessingJob(importing)
         task.register()
@@ -271,6 +320,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
+        if (code == REQUEST_MODEL_NOTIFICATIONS) return
         if (code == REQUEST_JOB) {
             val launch = permissionReady
             permissionReady = null

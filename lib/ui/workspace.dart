@@ -298,6 +298,7 @@ extension _Workspace on _LibraryState {
                   const LinearProgressIndicator(),
                 ],
               ],
+              if (supportsOfflineModels) const ModelSummary(),
               const SizedBox(height: 12),
               for (final (value, label, icon) in const [
                 ('全部', '会议记录', Icons.history_rounded),

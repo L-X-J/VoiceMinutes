@@ -4,6 +4,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   let audio = AudioBridge()
+  let offlineModels = OfflineModelDownloads()
 
   override func application(
     _ application: UIApplication,
@@ -26,5 +27,17 @@ import UIKit
     let channel = FlutterMethodChannel(
       name: "vm/audio", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler(audio.handle)
+    let models = FlutterMethodChannel(
+      name: "vm/offline_models", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    models.setMethodCallHandler(offlineModels.handle)
+  }
+
+  override func application(
+    _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    if !offlineModels.handleBackground(identifier, completion: completionHandler) {
+      super.application(application, handleEventsForBackgroundURLSession: identifier, completionHandler: completionHandler)
+    }
   }
 }

@@ -132,6 +132,10 @@ class Meeting {
       checkpoint['asrDone'] == true ||
       (segments.isNotEmpty && !checkpoint.containsKey('cursor'));
 
+  static const offlineAsrModel = 'voxweave-nemotron-x-asr';
+  bool get transcribedLocally =>
+      transcriptionComplete && checkpoint['asrModel'] == offlineAsrModel;
+
   String display(String speaker) {
     if (speaker == 'unknown') return '发言人待确认';
     if (speaker == "overlap") return "多人重叠";

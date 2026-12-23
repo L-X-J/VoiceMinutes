@@ -1,5 +1,7 @@
 # Android 正式签名
 
+调试包与签名包使用同一份[离线模型清单](architecture.md#移动端离线模型)，优先从 Cloudflare R2 下载，失败时自动切换到 GitHub。通用 APK、ARM64 APK 和 AAB 均检查原生推理库、清单、声明和大模型排除情况。升级检查会跳过一次离线模型推荐，再冷启动确认不重复提示和原会议保留。
+
 原有 [Android CI](../.github/workflows/check.yml) 保持调试构建和原生测试。发行者可继续在受信任的本机运行 `tool/release.sh`，或从 [独立手动工作流](../.github/workflows/android-release.yml) 构建正式包。两者都要求原版密钥库，无法从 APK 或公开证书恢复私钥。
 
 1. 若使用 Actions，在原仓库设置受保护的 `android-release` Environment，限定 main，并由发行负责人审核运行和所选提交。仅在该环境配置 `VM_KEYSTORE_BASE64` 与 `VM_KEYSTORE_PASSWORD`，分别是原 PKCS12 的 Base64 和密钥库密码。别名为 `voiceminutes`。Base64 不提供加密，不应存进普通变量或粘贴到日志。若组织禁止托管签名文件，保留现有本机签名方式。

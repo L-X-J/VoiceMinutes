@@ -1,4 +1,4 @@
-"""Inspect an APK for bundled offline transcription models, ABI consistency and Android 16KiB support."""
+"""Check APK/AAB assets, runtime libraries, ABIs and Android 16 KiB alignment."""
 import struct
 import sys
 import zipfile
@@ -6,23 +6,21 @@ from pathlib import Path
 
 def check(path):
     with zipfile.ZipFile(path) as apk:
-        assert apk.testzip() is None, 'bad APK zip'
-        prefix = 'assets/flutter_assets/assets/models/'
-        models = {
-            'nemotron-3-diarization.int8.onnx', 'x-asr-encoder.onnx',
-            'x-asr-decoder.onnx', 'x-asr-joiner.onnx',
-        }
-        assert {f for f in apk.namelist() if f.endswith('.onnx')} == {
-            prefix + name for name in models
-        }
-        for name in models | {'x-asr-tokens.txt'}:
-            assert apk.getinfo(prefix + name).file_size > 0, name
+        assert apk.testzip() is None, 'bad Android package'
+        base = 'base/' if Path(path).suffix == '.aab' else ''
+        prefix = base + 'assets/flutter_assets/assets/'
+        assets = Path(__file__).resolve().parents[1] / 'assets'
+        for file in (assets / 'offline_asr').iterdir():
+            if file.suffix in ('.json', '.NOTICE', '.LICENSE'):
+                assert apk.read(prefix + 'offline_asr/' + file.name) == file.read_bytes(), file.name
+        assert apk.getinfo(prefix + 'probe.wav').file_size > 0
         abis = {}
         for f in apk.namelist():
             assert not f.endswith(('.p12','.jks','.pem','.keystore','.env')), f
-            if not f.startswith('lib/') or not f.endswith('.so'):
+            assert not f.lower().endswith(('.onnx', 'x-asr-tokens.txt', '.tar.bz2')), f
+            if not f.startswith(base + 'lib/') or not f.endswith('.so'):
                 continue
-            _, abi, name = f.split('/')
+            _, abi, name = f[len(base):].split('/')
             abis.setdefault(abi,set()).add(name)
             with apk.open(f) as fp:
                 data = fp.read(8192)
@@ -38,6 +36,12 @@ def check(path):
                 if abi in ('arm64-v8a','x86_64'):
                     assert align>=16384,(f,align)
         required={'libapp.so','libflutter.so','libvm_import.so','libonnxruntime.so','libsherpa-onnx-c-api.so'}
+        if Path(path).stem == 'app-debug':
+            # The CI arm64 JIT build also carries transitive libraries for
+            # other ABIs, but only packages the arm64 Flutter engine.
+            assert 'libflutter.so' in abis['arm64-v8a']
+            assert apk.getinfo(base + 'assets/flutter_assets/kernel_blob.bin').file_size > 0
+            required -= {'libapp.so', 'libflutter.so'}
         if Path(path).name.endswith('-arm64.apk'):
             assert set(abis) == {'arm64-v8a'}, abis.keys()
         elif Path(path).name.startswith('VoiceMinutes-'):

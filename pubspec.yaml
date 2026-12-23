@@ -40,7 +40,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - path: assets/models/
+    - path: assets/offline_asr/
       platforms: [android, ios]
     - assets/fonts/
     - assets/probe.wav

@@ -2,12 +2,20 @@
 // before the existing library-ready signal, without writing any transcript.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:voiceminutes/ai/model_manifest.dart';
 import 'package:voiceminutes/main.dart' as app;
 import 'package:voiceminutes/models.dart';
 import 'package:voiceminutes/pipeline.dart';
+import 'package:voiceminutes/platforms/model_files.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final manifest = await ModelManifest.load();
+  final root = await modelRoot(manifest);
+  if (retainedModelBytes(root, manifest) == manifest.downloadBytes) {
+    await installModels(root, manifest, (_) {});
+    await clearModelPackages(root, manifest);
+  }
   // The bundled probe is a canonical 16 kHz mono PCM16 WAV.
   final wav = await rootBundle.load('assets/probe.wav');
   final pcm = Uint8List.sublistView(wav, 44);

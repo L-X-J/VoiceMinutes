@@ -16,13 +16,16 @@ open ios/Runner.xcworkspace
 
 模拟器需要 Xcode 的本地签名和应用专用 Keychain 权限。请勿对要执行的模拟器构建添加 `--no-codesign`，该选项会禁用签名并可能触发 -34018。对未签名真机架构只能做编译检查。
 
-Flutter 通过 Swift Package Manager 生成 iOS 插件依赖。使用 Runner 方案，避免手动编辑 `Flutter/ephemeral` 或 `GeneratedPluginRegistrant`。GitHub Actions 的 iOS 工作流检查模拟器编译、应用标识和隐私清单。模拟器启动检查还通过 `tool/ios_launch_check.dart` 用内置的合成短音频执行一次本地分人和转写，检查带发言人编号的文字及零云端调用记录。模拟器产物无法安装到 iPhone。
+Flutter 通过 Swift Package Manager 生成 iOS 插件依赖。使用 Runner 方案，避免手动编辑 `Flutter/ephemeral` 或 `GeneratedPluginRegistrant`。普通构建只准备 ONNX Runtime 和模型声明。应用按[共享清单](architecture.md#移动端离线模型)优先从 Cloudflare R2 下载，失败时自动切换到 GitHub。
+
+GitHub Actions 使用 `python3 tool/prepare_offline_asr.py --ios --stage build/asr-probe` 单独准备两份校验过的原包。`tool/check-ios-launch.sh` 检查应用标识之外的模型资源、运行库和扩展签名，安装后只在第一次启动前向模拟器数据容器放入原包。`tool/ios_launch_check.dart` 使用正式安装逻辑和合成短音频，两次启动都要生成带发言人编号的文字、保持用量记录为空并打开加密资料库。模拟器产物无法安装到 iPhone。
 
 在 Xcode 中选择模拟器，执行 **Product → Test**。RunnerTests 包含跨分块读取、异常退出后可恢复的时长、篡改检测、立体声重采样、JVM 备份样本、错误口令和恢复后强制加密测试。若只需检查真机架构编译，可运行 `flutter build ios --release --no-codesign`。
 
 ## 真机与发布
 
 1. 在 Xcode 的 **Runner → Signing & Capabilities** 中选择有权签名此 Bundle ID 的 Apple Developer 团队。保留自动签名、应用专用钥匙串访问组和 Background Modes 中的 Audio 选项。
+   为 `OfflineModelWidget` 目标使用同一团队，核对 `net.icxl.app.voiceminutes.OfflineModelWidget` 的签名和嵌入。后台传输由 URLSession 管理。iOS 16.1 起按系统授权显示实时活动，低版本或关闭实时活动时仍可在应用内查看。真机需分别验证锁屏、灵动岛、点击返回和禁用后的下载。手动强退可能终止传输，重开应用后核对进度。
 2. 在设备上启用开发者模式，选择已连接的设备并运行。要发布时，确认构建号递增，使用 **Product → Archive** 或 `flutter build ipa --release`，在 Organizer 中验证签名、描述文件与隐私报告。
 3. 按实际启用的云端服务核对 App Store Connect 隐私说明。只有用户确认或开启自动处理后，音频或文字才会发送至相应服务。自定义局域网 HTTPS 纪要服务可能请求本地网络权限。工程保留系统默认的网络传输安全要求。
 4. 应用使用 AES-GCM、PBKDF2 和 Dart 加密库。由发行者按发行地区核对加密出口合规信息，工程未预填豁免结论。

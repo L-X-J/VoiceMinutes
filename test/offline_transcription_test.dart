@@ -69,6 +69,7 @@ void main() {
       expect(m.segments[3].text, '〔重叠发言，待回听〕');
       expect(m.segments.last.start, 5000);
       expect(m.transcriptionComplete, isTrue);
+      expect(m.transcribedLocally, isTrue);
       expect(m.usage, isEmpty);
       expect(m.minutes, isEmpty);
       expect(m.checkpoint.containsKey('taskId'), isFalse);
