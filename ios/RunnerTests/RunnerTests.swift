@@ -1,4 +1,5 @@
 import AVFoundation
+import Flutter
 import XCTest
 @testable import Runner
 
@@ -53,6 +54,28 @@ final class RunnerTests: XCTestCase {
     XCTAssertThrowsError(try AudioVault.open(dir).read(from: 0, to: 10))
     XCTAssertThrowsError(try AudioVault.directory(dir.appendingPathComponent("../../outside").path))
     XCTAssertFalse(AudioVault.validID("../files"))
+  }
+
+  func testImportReadsThroughLastPartialBuffer() throws {
+    let source = try XCTUnwrap(Bundle.main.url(
+      forResource: FlutterDartProject.lookupKey(forAsset: "assets/probe.wav"), withExtension: nil))
+    let expectedMs = 1890 // 30,240 frames at 16 kHz, including a final 1,568-frame read.
+    let folder = try fresh(".importing/")
+    let bridge = AudioBridge()
+    bridge.receive(source)
+    let done = expectation(description: "Import the bundled WAV")
+    let call = FlutterMethodCall(methodName: "importShare", arguments: [
+      "dir": folder.path, "encrypted": true,
+    ])
+    bridge.handle(call) { result in
+      defer { done.fulfill() }
+      guard let data = result as? [String: Any] else {
+        return XCTFail((result as? FlutterError)?.message ?? "Missing import result")
+      }
+      XCTAssertEqual(data["ms"] as? Int, expectedMs)
+    }
+    wait(for: [done], timeout: 10)
+    XCTAssertEqual(try AudioVault.open(folder).duration(), expectedMs)
   }
 
   func testDecoderPreservesContinuousStereoTime() throws {

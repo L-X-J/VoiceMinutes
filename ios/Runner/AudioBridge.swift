@@ -204,18 +204,34 @@ final class AudioBridge: NSObject, UIDocumentPickerDelegate {
     }) {
       try Self.withFile(url) { source -> [String: Any]? in
         if progress.isCancelled { return nil }
-        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let input: AVAudioFile
+        do {
+          input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
+        } catch {
+          guard FileManager.default.isReadableFile(atPath: source.path) else {
+            throw AudioProblem("无法访问录音，请在「文件」中下载到本机后重新选择")
+          }
+          throw AudioProblem("无法打开音频，请确认文件完整且格式受支持")
+        }
         let format = input.processingFormat
-        guard format.sampleRate > 0, input.length > 0,
+        var remaining = input.length
+        guard format.sampleRate > 0, remaining > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096)
         else { throw AudioProblem("未能读取有效的录音") }
-        progress.totalUnitCount = Int64(Double(input.length) * 1000 / format.sampleRate)
+        progress.totalUnitCount = Int64(Double(remaining) * 1000 / format.sampleRate)
         let folder = try AudioVault.directory(dir, importing: true)
         let vault = try AudioVault.create(folder, encrypted: encrypted, importing: true)
         let writer = try PCMWriter(format: format, vault: vault)
-        while !progress.isCancelled {
-          try input.read(into: buffer, frameCount: buffer.frameCapacity)
-          if buffer.frameLength == 0 { break }
+        // iOS 27 throws at EOF instead of returning an empty buffer.
+        while remaining > 0 && !progress.isCancelled {
+          let count = min(remaining, AVAudioFramePosition(buffer.frameCapacity))
+          do {
+            try input.read(into: buffer, frameCount: AVAudioFrameCount(count))
+          } catch {
+            throw AudioProblem("无法继续读取音频，请确认文件已下载完整且可播放")
+          }
+          guard buffer.frameLength > 0 else { throw AudioProblem("录音提前结束，请确认文件完整") }
+          remaining -= AVAudioFramePosition(buffer.frameLength)
           try autoreleasepool { try writer.consume(buffer) }
           progress.completedUnitCount = Int64(vault.ms)
         }
