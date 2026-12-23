@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'ai/offline_models.dart';
 import 'export_preview.dart';
 import 'markdown_reader.dart';
 import 'minute_editor.dart';
@@ -11,6 +12,7 @@ import 'revision.dart';
 import 'store.dart';
 import 'platforms/bridge.dart' as bridge;
 import 'ui/split_view.dart';
+import 'ui/offline_models.dart';
 import 'ui/usage_details.dart';
 
 String _stamp(int ms) => durationLabel(ms);
@@ -356,11 +358,113 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   MinuteMode get _mode => _selection ?? store.modeFor(m);
   bool _wasProcessing = false;
   bool _source = false;
+  OfflineGrant? _offlineGrant;
+  bool _askingOffline = false;
+  int _visibility = 0;
 
   void _followJob() {
+    if (_offlineGrant?.matches(store, m) == false) _offlineGrant = null;
     if (_processing && !_wasProcessing) _selection = null;
     _wasProcessing = _processing;
   }
+
+  Future<void> _modelChanged() async {
+    final grant = _offlineGrant;
+    if (grant == null || !mounted) return;
+    if (offlineModels.active || offlineModels.state == ModelState.inspecting) {
+      return;
+    }
+    if (offlineModels.ready) {
+      final closed = modelProgressClosedFor(context);
+      if (closed != null) {
+        await closed;
+        // Hiding the app, changing meetings or cancelling invalidates the grant
+        // even if the progress sheet is still on screen.
+        if (!mounted || !identical(_offlineGrant, grant)) return;
+      }
+    }
+    setState(() => _offlineGrant = null);
+    if (!offlineModels.ready) return;
+    unawaited(
+      store.process(context, m, mode: _mode, offline: true, grant: grant),
+    );
+  }
+
+  Future<void> _requestOffline() async {
+    if (_askingOffline || _offlineGrant != null) return;
+    if (offlineModels.ready) {
+      await store.process(context, m, mode: _mode, offline: true);
+      return;
+    }
+    _askingOffline = true;
+    final visibility = _visibility;
+    final meeting = m;
+    final grant = OfflineGrant(
+      meeting,
+      offlineModels.generation + (offlineModels.canStart ? 1 : 0),
+    );
+    try {
+      final accepted = await confirm(
+        context,
+        '下载模型并离线转写？',
+        '${offlineModels.sizes}。默认仅用 Wi-Fi，已有下载会继续。\n\n'
+            '模型就绪后，若仍在此会议，将自动在本机转写这段录音并区分发言人。'
+            '无需密钥，不上传录音，准确率可能低于在线转写。请保持应用在前台。'
+            '离开后请返回手动开始。生成纪要需另行确认发送文字。',
+        '下载并转写',
+      );
+      if (!accepted ||
+          !mounted ||
+          visibility != _visibility ||
+          !grant.matches(store, m) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      setState(() => _offlineGrant = grant);
+      if (offlineModels.canStart) {
+        await offlineModels.start();
+      } else {
+        await _modelChanged();
+      }
+    } finally {
+      _askingOffline = false;
+    }
+  }
+
+  Widget _offlineAction() => ListenableBuilder(
+    listenable: offlineModels,
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (offlineModels.active || offlineModels.state == ModelState.failed)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: modelProgress(context),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => showModelProgress(context),
+          ),
+        if (_offlineGrant != null)
+          TextButton(
+            onPressed: () => setState(() => _offlineGrant = null),
+            child: const Text('取消自动开始，继续下载'),
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: offlineModels.state == ModelState.inspecting
+                ? null
+                : _requestOffline,
+            icon: const Icon(Icons.offline_bolt_outlined, size: 19),
+            label: Text(
+              offlineModels.ready
+                  ? '离线转写 · 无需密钥'
+                  : offlineModels.active
+                  ? '就绪后离线转写'
+                  : '下载并转写 · 本机免费',
+            ),
+          ),
+      ],
+    ),
+  );
 
   // A failure or pause belongs to the selected generation job. When the
   // other document is opened its actions must not accidentally start a retry.
@@ -441,6 +545,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     audio = _Audio(m.dir, m.ms, _notify);
+    if (supportsOfflineModels) offlineModels.addListener(_modelChanged);
     _followJob();
     store.addListener(_followJob);
     HardwareKeyboard.instance.addHandler(_handleKey);
@@ -458,6 +563,14 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A notification permission sheet can transiently make the app inactive.
+    // Once hidden, the grant is never restored, even if installation resumes.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _visibility++;
+      if (_offlineGrant != null) setState(() => _offlineGrant = null);
+    }
     if (state == AppLifecycleState.paused) unawaited(audio.pause());
   }
 
@@ -466,6 +579,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_handleKey);
     store.removeListener(_followJob);
+    if (supportsOfflineModels) offlineModels.removeListener(_modelChanged);
     audio.dispose();
     super.dispose();
   }
@@ -1303,6 +1417,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
 
   Widget _status() {
     final cs = Theme.of(context).colorScheme;
+    final local = m.status == 'transcribed' && m.transcribedLocally;
     final failed =
         m.status == 'failed' &&
         (!m.transcriptionComplete || _mode == m.minuteMode);
@@ -1330,6 +1445,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       ? (m.stage.isEmpty ? '处理中' : m.stage)
                       : failed
                       ? '未完成处理'
+                      : local
+                      ? '本机转写已完成'
                       : _paused
                       ? '已转写 · 纪要已暂停'
                       : '录音已保存在本机',
@@ -1358,6 +1475,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       : '后台服务尚未启用，请保持应用在前台。')
                 : failed && m.error.isNotEmpty
                 ? m.error
+                : local
+                ? '请核对逐字稿和发言人。继续生成纪要时，经你确认后才会发送文字。'
                 : _paused
                 ? '核对完成后可用当前逐字稿继续生成纪要，无需重新上传录音。'
                 : [
@@ -1365,7 +1484,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     store.externalText
                         ? '可在本机添加纪要。云端处理时，录音由阿里云百炼转写，逐字稿发送至${store.textDestination} 生成纪要。'
                         : '可在本机回听和添加纪要，也可以用阿里云百炼转写录音并生成纪要。',
-                    '${store.estimate(m, mode: _mode)}，以实际用量结算。',
+                    '${supportsOfflineModels ? '在线处理' : ''}${store.estimate(m, mode: _mode)}，以实际用量结算。',
                   ].join('\n'),
             style: TextStyle(color: cs.onSurfaceVariant, height: 1.55),
           ),
@@ -1437,6 +1556,14 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     ? (m.checkpoint['taskId'] != null ? '继续查询原任务' : '继续处理')
                     : '转写并生成纪要',
               ),
+            ),
+          if (!_processing &&
+              (bridge.isAndroid || bridge.isIOS) &&
+              !m.transcriptionComplete &&
+              m.checkpoint['taskId'] == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: _offlineAction(),
             ),
           if (failed && m.checkpoint['taskId'] != null)
             TextButton(

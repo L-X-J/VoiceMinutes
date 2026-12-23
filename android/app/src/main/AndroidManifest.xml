@@ -1,5 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -40,6 +44,11 @@
             android:exported="false" android:stopWithTask="false" />
         <service android:name=".RecordingService" android:foregroundServiceType="microphone"
             android:exported="false" android:stopWithTask="false" />
+        <service android:name=".OfflineModelJobService" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync" tools:node="merge" />
+        <receiver android:name=".OfflineModelCancelReceiver" android:exported="false" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>
     <queries>

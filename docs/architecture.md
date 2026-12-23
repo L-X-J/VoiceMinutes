@@ -11,6 +11,10 @@ flowchart TB
   Store --> Vault[Vault 与音频分块]
   Store --> Pipeline[Pipeline]
   Pipeline --> ASR[一次整场 ASR 与云端分人]
+  Library --> Models[移动端模型下载与安装]
+  Models --> Local[本机转写与分人]
+  Pipeline --> Local
+  Local --> Rename
   ASR --> Save[提交逐字稿与检查点]
   Save --> Rename[立即核对发言人姓名]
   Save --> Free[自由 Markdown · 整场生成或分段整理与汇总]
@@ -32,6 +36,18 @@ flowchart TB
 - 浏览器使用 Flutter Router 和默认 hash 策略。地址中只出现本地会议编号、视图、纪要模式和设置分类。页面宽度小于 750 个逻辑像素时使用单页，较宽时会议库与详情并排。详情可用宽度达到 736 且文字缩放允许时，逐字稿与纪要同时可见。分隔条支持拖动、双击复位和辅助技术调节。逐字稿和会议库按需构建。
 - [统一窗口](../lib/ui/desktop_window.dart)承载设置、导出与分享、AI 对话修订。可用尺寸达到 900 × 480 个逻辑像素时居中显示，否则占满屏幕。变更窗口大小只切换排版，表单、选项和对话仍由原页面持有。浏览器返回和前进由[路由代理](../lib/ui/browser_routes.dart)处理，先检查未保存的改动。导出预览和文件写入共用同一份所选内容快照，调整选项时才重新生成。
 - JS 生产包使用本地 CanvasKit、字体和解码模块。Wasm 包包含 JS 后备入口，未启用跨源隔离时 Skwasm 单线程运行。保留 JS 生产路径以减少额外构建和部署体积，未做足以判定运行速度优劣的基准比较。
+
+## 移动端离线模型
+
+Android 和 iOS 共享 [版本清单](../assets/offline_asr/manifest.json)。`python3 tool/prepare_offline_asr.py` 对照锁定的 VoxWeave 检查原包、包内路径、五个文件的长度与摘要以及附带声明。正常构建不拉取模型。模拟器可另加 `--stage build/asr-probe`，按清单中的主备顺序下载并验证原包。暂存目录使用应用内部的短文件名，仅用于本地安装。
+
+每个包的 `primary` 是 Cloudflare R2 上的完整地址，使用 `https://file.voiceminutes.icxl.net/models/v1/` 下的上游原文件名。`fallback` 是对应的 GitHub Release 地址。构建时直接打包清单。主源暂时失败最多重试两次后切换，备用源最多重试一次。坏包不启用，换源只重下受影响的包。手动重试时保留能续传的源和已验证的包，缺少可续传数据的包优先回到 R2。更换版本前应逐包核对主备源的长度、SHA-256、Range 返回的 206 与实际字节，并检查主源缓存命中。上传和域名变更需单独确认。
+
+`vm/offline_models` 独立于录音和会议处理。Android 14 起用用户发起的数据传输任务，网络切换后只使用系统为该任务新分配的网络。旧版本用 WorkManager。iOS 将重试和换源请求提前交给后台 URLSession，通过 `earliestBeginDate` 指定最早重试时间。原生层持久化网络许可、每包进度和来源，完成长度及摘要校验后交给 Flutter。应用回到前台时重新读取任务，传输过程中每 500 毫秒核对一次。下载器不接触会议标识。
+
+重试前，Android 的 `snapshot` 可返回 `retainedBytes`，按包统计完整文件或可续传的部分文件，每包只计一次。Flutter 仅在版本一致时使用该值，缺少该字段时只扣除本地完整压缩包占用的空间。安装空间和 64 MiB 余量仍需预留。
+
+应用私有目录 `offline-asr/<版本>/` 下的 `downloads` 保存模型包。Dart isolate 再次核对摘要，流式解压允许的条目到 `installing`，五份文件全部验证后才重命名为 `ready`。识别前复核实际文件。模型目录位于会议音频目录之外，升级、备份恢复或安装中断不会覆盖其他版本。只有原会议页面持有一次性离线转写授权，离开应用后失效。
 
 ## 每次调用的计量
 

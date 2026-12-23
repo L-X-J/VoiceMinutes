@@ -58,6 +58,9 @@ app.*.map.json
 *.key
 /android/.kotlin/
 
+# FVM Version Cache
+.fvm/
+
 # Imported recordings and diagnostic audio are private. Only the synthetic
 # built-in probe is shipped. Never stage local voice recordings or archives.
 *.[mM]4[aA]

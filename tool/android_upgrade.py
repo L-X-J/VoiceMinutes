@@ -114,8 +114,13 @@ if __name__ == '__main__':
     adb('shell', 'am', 'force-stop', APP)
     adb('install', '-r', f'signed/VoiceMinutes-{version}.apk')
     start(version, build)
+    # Missing on-device models trigger one independent recommendation.
+    adb('shell', 'input', 'tap', *find('暂不下载'))
     # Both the onboarding setting and the imported meeting must survive.
     find('上传录音')
+    find(SAMPLE)
+    adb('shell', 'am', 'force-stop', APP)
+    start(version, build)
     find(SAMPLE)
     Path(os.environ['RUNNER_TEMP'], 'upgrade.png').write_bytes(adb('exec-out', 'screencap', '-p'))
     print(f'Signed 1.1.1+10 → {version}+{build} upgrade retained completed onboarding and the synthetic meeting.')

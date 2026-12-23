@@ -314,6 +314,10 @@ void showTaskNotice(
   bool hint, {
   required VoidCallback openSettings,
 }) {
+  if (transcriptionOnly && meeting.transcribedLocally && calls.isEmpty) {
+    toast(context, '离线转写完成，请核对逐字稿和发言人');
+    return;
+  }
   final messenger = ScaffoldMessenger.of(context);
   final theme = Theme.of(context);
   final buttonStyle = TextButton.styleFrom(

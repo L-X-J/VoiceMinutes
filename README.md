@@ -16,6 +16,12 @@
 
 [更多界面预览](docs/screens/README.md)使用虚构数据渲染。移动端首次安装后会议库为空。
 
+## Android 与 iOS 离线转写
+
+首次使用时请联网下载模型。首页只推荐一次，跳过后可在「设置 → 离线转写模型」下载，也可在会议详情选择「下载并转写」。两份压缩包共 204.2 MB，安装后约 279.1 MB，首次准备建议留出至少 551 MB。默认仅使用 Wi-Fi，移动网络需本次确认。支持后台下载，安装若被系统暂停，回到应用后继续。升级后若没有独立安装的模型，需要重新下载。
+
+在会议详情选择「离线转写 · 无需密钥」，[VoxWeave](https://github.com/L-X-J/VoxWeave) 在本机使用 Nemotron 3 INT8 和 X-ASR INT8 生成带时间戳的逐字稿。无需转写费，准确率可能低于在线转写。核对发言人和逐字稿后，点「继续生成纪要」并确认才会发送文字。下载不会更改在线处理设置。只想在本机处理时，请在录音或导入前关闭「自动转写与生成纪要」。详见[操作指南](docs/guide.md#离线转写)和[模型许可与来源](assets/offline_asr)。iOS 最低版本为 15.1。
+
 ## 1.1.2+11 · 桌面修订、导出与用量明细
 
 在会议里点「对话修订」，一边读原稿一边给出修改意见。确认应用前可以核对每轮草稿。点「导出与分享」，切换格式和内容时右侧会同步更新预览。手机继续使用全屏操作。
@@ -118,7 +124,7 @@ Flutter 3.50.3 / Dart 3.14.3，Android 包名和 Apple Bundle ID 均为 `net.icx
 | Web | Flutter、IndexedDB、Web Crypto、AudioWorklet、WebCodecs，按需使用 Cloudflare Pages Functions |
 | Android 音频 | Kotlin、Android NDK、AudioRecord、AudioTrack、MediaExtractor、MediaCodec 与系统文件选择器 |
 | iOS 音频 | Swift、AVAudioEngine、AVAudioConverter、系统文件选择器与 Keychain |
-| 发言人区分 | 百炼整段转写并返回时间戳和匿名发言人标签，本机保存本场手动标注 |
+| 发言人区分 | 移动端可选本机分人和转写，云端由百炼整段转写并返回时间戳和匿名发言人标签，本机保存本场手动标注 |
 | 云端 | 北京百炼，默认 `qwen-audio-3.1-asr-flash-filetrans` 和 `qwen-plus`，支持切换兼容模型 |
 | 多智能体 | ADK Dart 编排，按接口使用 JSON Schema 或 JSON Object，通过 SSE 接收，逐阶段校验并保存 |
 | 隐私 | Drift + SQLite 记录级 AES-GCM、默认开启的音频分块加密、Android Keystore 或 iOS Keychain、密码加密备份 |
@@ -129,6 +135,7 @@ Flutter 3.50.3 / Dart 3.14.3，Android 包名和 Apple Bundle ID 均为 `net.icx
 
 ```sh
 flutter pub get --enforce-lockfile
+python3 tool/prepare_offline_asr.py
 flutter analyze --no-pub
 flutter test --no-pub
 flutter build apk --debug --target-platform android-arm64

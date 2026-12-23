@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'ai/catalog.dart';
+import 'ai/offline_models.dart';
 import 'ai/text_endpoint.dart';
 import 'import_progress.dart';
 import 'models.dart';
@@ -21,6 +22,47 @@ import 'usage.dart';
 export 'platforms/bridge.dart' show audio;
 
 final store = Store();
+
+/// Kept only by the originating detail page. This grant never authorizes
+/// cloud processing, and is consumed before starting any asynchronous work.
+class OfflineGrant {
+  OfflineGrant(Meeting meeting, this.generation)
+    : _meeting = meeting,
+      _id = meeting.id,
+      _dir = meeting.dir,
+      _archived = meeting.archived,
+      _ms = meeting.ms;
+  final Meeting _meeting;
+  final String _id, _dir;
+  final bool _archived;
+  final int _ms, generation;
+  bool _spent = false;
+
+  bool matches(Store library, Meeting meeting) =>
+      !_spent &&
+      identical(meeting, _meeting) &&
+      meeting.id == _id &&
+      meeting.dir == _dir &&
+      meeting.archived == _archived &&
+      meeting.ms == _ms &&
+      _ms > 0 &&
+      library.meetings.contains(meeting) &&
+      !library.busy &&
+      !library.running &&
+      library.recording == null &&
+      !meeting.pendingReview &&
+      !meeting.transcriptionComplete &&
+      meeting.status != 'recording' &&
+      meeting.status != 'processing' &&
+      meeting.checkpoint['taskId'] == null;
+
+  bool consume(Store library, Meeting meeting, int currentGeneration) {
+    final valid = currentGeneration == generation && matches(library, meeting);
+    _spent = true;
+    return valid;
+  }
+}
+
 void toast(BuildContext context, String message) {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
@@ -153,6 +195,7 @@ class Store extends ChangeNotifier {
   bool auto = false, notice = false, busy = false;
   bool autoUpdateCheck = true;
   bool onboarded = true;
+  bool offlineIntroShown = false;
   final _demos = DemoLibrary();
   Set<String> get demoIds => _demos.idsIn(meetings);
   bool get showDemoNotice =>
@@ -527,6 +570,7 @@ class Store extends ChangeNotifier {
     db = await Vault.open(path);
     final rows = await db.readAll();
     final options = rows.remove('_settings') ?? {};
+    offlineIntroShown = options['offlineIntroShown'] == true;
     onboarded =
         options['onboarded'] == true ||
         (options['onboarded'] == null &&
@@ -625,6 +669,7 @@ class Store extends ChangeNotifier {
         'theme': theme.name,
         ..._minuteSettings,
         'onboarded': onboarded,
+        if (offlineIntroShown) 'offlineIntroShown': true,
         if (isBrowser) ..._demos.preferences(meetings),
         'promptHintShown': promptHintShown,
         'textEndpoint': textEndpoint.toJson(),
@@ -933,7 +978,18 @@ class Store extends ChangeNotifier {
     MinuteMode? mode,
     bool automatic = false,
     bool resubmit = false,
+    bool offline = false,
+    OfflineGrant? grant,
   }) async {
+    if (grant != null &&
+        (!offline ||
+            !offlineModels.ready ||
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed ||
+            ModalRoute.of(context)?.isCurrent != true ||
+            !grant.consume(this, m, offlineModels.generation))) {
+      return;
+    }
     if (running || busy) {
       toast(context, '已有任务在执行，请稍后重试');
       return;
@@ -947,7 +1003,15 @@ class Store extends ChangeNotifier {
       return;
     }
     final textOnly = regenerate || m.transcriptionComplete;
-    if (key.isEmpty && (!textOnly || !externalText)) {
+    if (offline &&
+        (automatic ||
+            textOnly ||
+            resubmit ||
+            m.checkpoint['taskId'] != null ||
+            !(isAndroid || isIOS))) {
+      return;
+    }
+    if (!offline && key.isEmpty && (!textOnly || !externalText)) {
       if (await confirm(
             context,
             '连接阿里云百炼',
@@ -959,7 +1023,7 @@ class Store extends ChangeNotifier {
       }
       if (key.isEmpty || !context.mounted) return;
     }
-    if (!canWriteMinutes) {
+    if (!offline && !canWriteMinutes) {
       toast(context, '请在设置的「模型与费用」中重新验证纪要服务密钥');
       return;
     }
@@ -969,7 +1033,7 @@ class Store extends ChangeNotifier {
     final remaining = m.ms - offset;
     final hasTask = !textOnly && m.checkpoint['taskId'] != null;
     final resume = hasTask && !resubmit;
-    if (!textOnly && remaining > 7200000) {
+    if (!offline && !textOnly && remaining > 7200000) {
       toast(context, '整场分人最多支持 2 小时。录音已保存在本机，未上传。');
       return;
     }
@@ -988,8 +1052,26 @@ class Store extends ChangeNotifier {
         !regenerate &&
         Pipeline.modelsChanged(m, selection, endpoint.identity, mode: chosen);
     final prompt = markdownPrompt;
-    var review = false;
-    if (!automatic ||
+    var review = offline;
+    if (offline) {
+      final accepted =
+          grant != null ||
+          await confirm(
+            context,
+            '在本机离线转写？',
+            'VoxWeave 将在本机区分发言人并生成逐字稿，'
+                '无需密钥，录音和文字都留在设备上。长录音处理时间较长，请保持应用在前台。'
+                '完成后可核对逐字稿，再决定是否发送文字生成纪要。',
+            '离线转写',
+          );
+      if (!accepted ||
+          recording != null ||
+          m.pendingReview ||
+          m.transcriptionComplete ||
+          m.checkpoint['taskId'] != null) {
+        return;
+      }
+    } else if (!automatic ||
         modelChanged() ||
         tooLong ||
         resubmit ||
@@ -1137,7 +1219,7 @@ class Store extends ChangeNotifier {
       );
       if (accepted != true) return;
     }
-    final changed = modelChanged();
+    final changed = !offline && modelChanged();
     if (running || busy || !meetings.contains(m) || !context.mounted) return;
     if (textEndpoint.identity != endpoint.identity) return;
     m.archived = false;
@@ -1158,14 +1240,16 @@ class Store extends ChangeNotifier {
       onRecord: (record) => UsageRecord.upsert(calls, record),
     );
     try {
-      final p = Pipeline(
-        key: key,
-        workspace: workspace,
-        asrModel: selection,
-        textModel: textModel,
-        textEndpoint: endpoint,
-        textKey: textKey,
-      );
+      final p = offline
+          ? Pipeline.offline()
+          : Pipeline(
+              key: key,
+              workspace: workspace,
+              asrModel: selection,
+              textModel: textModel,
+              textEndpoint: endpoint,
+              textKey: textKey,
+            );
       _active = p;
       _activeMeeting = m;
       notifyListeners();
