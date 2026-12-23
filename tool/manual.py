@@ -39,10 +39,9 @@ desktop = ''.join(
         ('desktop', '会议库、逐字稿与会议纪要'),
         ('demo-delete', '清除前核对内置演示会议'),
         ('settings', '在工作区上方打开设置'),
-        ('markdown', '自由 Markdown 纪要'),
+        ('markdown', 'Markdown 纪要'),
         ('prompt-hint', '第一次生成纪要后自定义提示词'),
-        ('revision', '核对结构化纪要的修订草稿'),
-        ('markdown-revision', '自由 Markdown 修订预览'),
+        ('markdown-revision', 'Markdown 修订预览'),
         ('usage', '单场会议用量与费用（模拟服务响应）'),
         ('export', '选择导出内容与实时预览'),
         ('about', '开发者与项目地址'),
@@ -74,7 +73,7 @@ page="""<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport 
 </style><header><img src="__icon__"><b>声笺</b> VoiceMinutes <small>Web · Android · iOS · __version__</small></header>
 <main>
 <nav><a href="#guide">跳到使用步骤</a><a href="#models">转写与发言人</a><a href="#privacy">隐私与数据</a></nav>
-<p><small>下图使用虚构会议和模拟修订回复。移动端首次打开时会议库为空，网页版提供合成示例。完整设置页和长列表可在手机上滚动查看。</small></p>
+<p><small>下图使用虚构会议和模拟修订回复。旧版截图中的纪要模式选择已移除，现统一使用 Markdown。移动端首次打开时会议库为空，网页版提供合成示例。完整设置页和长列表可在手机上滚动查看。</small></p>
 __desktop__
 <details><summary>查看移动端录音与结构化纪要操作示意（1.0.6 历史界面）</summary>
 <section>"""+gallery+"""</section></details><article id="guide">"""+article('guide.md')+'</article>'+'<article id="models">'+article('models.md')+'</article>'+pricing+'<article id="privacy">'+article('privacy.md')+'</article></main></html>'

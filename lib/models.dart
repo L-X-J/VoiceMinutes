@@ -1,17 +1,6 @@
-import 'dart:convert';
-
 import 'usage.dart';
 
-enum MinuteMode {
-  structured('结构化纪要'),
-  markdown('自由 Markdown');
-
-  const MinuteMode(this.label);
-  final String label;
-
-  static MinuteMode parse(Object? value) =>
-      value == markdown.name ? markdown : structured;
-}
+part 'legacy_minutes.dart';
 
 const defaultMarkdownPrompt =
     '''你是一名专业的会议记录与信息整理助手。请根据提供的逐字稿、发言人和时间信息，写出准确、清晰、完整、便于查阅的会议纪要。
@@ -67,17 +56,11 @@ class Meeting {
   String id, title, dir, status = 'local', stage = '', error = '';
   String notes = '';
   final usage = <UsageRecord>[];
-  MinuteMode minuteMode = MinuteMode.structured;
-  bool minuteModeConfirmed = false;
   String markdown = '';
   List<Map<String, dynamic>> markdownRevisions = [];
-  bool minutesStale = false, markdownStale = false;
-
-  bool hasMinutes(MinuteMode mode) =>
-      mode == MinuteMode.markdown ? markdown.isNotEmpty : minutes.isNotEmpty;
+  bool markdownStale = false;
 
   void markTranscriptChanged() {
-    minutesStale = minutes.isNotEmpty;
     markdownStale = markdown.isNotEmpty;
   }
 
@@ -96,7 +79,6 @@ class Meeting {
     markdownStale = false;
   }
 
-  List<Map<String, dynamic>> revisions = [];
   DateTime created;
   int ms;
   final bool audioEncrypted;
@@ -107,25 +89,7 @@ class Meeting {
   List<int> marks = [];
   List<Segment> segments = [];
   Map<String, String> names = {};
-  Map<String, dynamic> minutes = {}, checkpoint = {};
-
-  /// Revisions contain only the previous minutes, never prompts or secrets.
-  /// Deep-copy mutable action lists so later checkboxes cannot rewrite history.
-  void applyMinutes(Map<String, dynamic> next) {
-    if (minutes.isNotEmpty) {
-      revisions = [
-        {
-          'savedAt': DateTime.now().toUtc().toIso8601String(),
-          'minutes': jsonDecode(jsonEncode(minutes)),
-        },
-        ...revisions.take(9),
-      ];
-    }
-    // A restored version may still be retained in revisions. Edits such as
-    // speaker merges mutate nested action entries on the active copy.
-    minutes = jsonDecode(jsonEncode(next)) as Map<String, dynamic>;
-    minutesStale = false;
-  }
+  Map<String, dynamic> checkpoint = {};
 
   // Legacy jobs can already contain turns while a later window is pending.
   bool get transcriptionComplete =>
@@ -152,13 +116,12 @@ class Meeting {
     'title': title,
     'notes': notes,
     if (usage.isNotEmpty) 'usage': [for (final call in usage) call.toJson()],
-    'minuteMode': minuteMode.name,
-    'minuteModeConfirmed': minuteModeConfirmed,
+    // Older VMB1 readers require a non-null map and otherwise open the wrong tab.
+    'minuteMode': 'markdown',
+    'minutes': const <String, dynamic>{},
     'markdown': markdown,
     'markdownRevisions': markdownRevisions,
-    'minutesStale': minutesStale,
     'markdownStale': markdownStale,
-    'revisions': revisions,
     'created': created.toIso8601String(),
     'ms': ms,
     'audioEncrypted': audioEncrypted,
@@ -174,7 +137,6 @@ class Meeting {
     'marks': marks,
     'segments': segments.map((e) => e.toJson()).toList(),
     'names': names,
-    'minutes': minutes,
     'checkpoint': checkpoint,
   };
   static List<Map<String, dynamic>> _markdownHistory(Object? raw) {
@@ -197,43 +159,43 @@ class Meeting {
     if (!RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(id)) {
       throw const FormatException('会议编号无效');
     }
-    return Meeting(
-        id: id,
-        title: j['title'],
-        dir: '$root/$id',
-        ms: j['ms'],
-        audioEncrypted: j['audioEncrypted'] != false,
-        created: DateTime.parse(j['created']),
-      )
-      ..notes = j['notes'] ?? ''
-      ..usage.addAll(
-        UsageRecord.readList(j['usage']).where((call) => call.meetingId == id),
-      )
-      ..minuteMode = MinuteMode.parse(j['minuteMode'])
-      // A pre-1.1.1 meeting, including a suspended job, always starts in
-      // structured mode. Only new, unconfirmed meetings follow preferences.
-      ..minuteModeConfirmed = j['minuteModeConfirmed'] != false
-      ..markdown = j['markdown'] ?? ''
-      ..markdownRevisions = _markdownHistory(j['markdownRevisions'])
-      ..minutesStale = j['minutesStale'] == true
-      ..markdownStale = j['markdownStale'] == true
-      ..revisions = List<Map<String, dynamic>>.from(j['revisions'] ?? const [])
-      ..status = j['status']
-      ..stage = j['stage']
-      ..error = j['error']
-      ..progress = (j['progress'] as num).toDouble()
-      ..favorite = j['favorite']
-      ..pendingReview = j['pendingReview'] == true
-      ..quiet = j['quiet'] == true
-      ..archived = j['archived'] == true
-      ..tags = List<String>.from(j['tags'])
-      ..marks = List<int>.from(j['marks'])
-      ..segments = [for (final s in j['segments']) Segment.fromJson(s)]
-      ..names = Map<String, String>.from(j['names'])
-      ..minutes = j['minutes']
-      ..checkpoint = (Map<String, dynamic>.from(j['checkpoint'] ?? const {})
-        ..remove('centers')
-        ..remove('vectors'));
+    final meeting =
+        Meeting(
+            id: id,
+            title: j['title'],
+            dir: '$root/$id',
+            ms: j['ms'],
+            audioEncrypted: j['audioEncrypted'] != false,
+            created: DateTime.parse(j['created']),
+          )
+          ..notes = j['notes'] ?? ''
+          ..usage.addAll(
+            UsageRecord.readList(j['usage'])
+                .where((call) => call.meetingId == id),
+          )
+          ..markdown = j['markdown'] ?? ''
+          ..markdownRevisions = _markdownHistory(j['markdownRevisions'])
+          ..markdownStale = j['markdownStale'] == true
+          ..status = j['status']
+          ..stage = j['stage']
+          ..error = j['error']
+          ..progress = (j['progress'] as num).toDouble()
+          ..favorite = j['favorite']
+          ..pendingReview = j['pendingReview'] == true
+          ..quiet = j['quiet'] == true
+          ..archived = j['archived'] == true
+          ..tags = List<String>.from(j['tags'])
+          ..marks = List<int>.from(j['marks'])
+          ..segments = [for (final s in j['segments']) Segment.fromJson(s)]
+          ..names = Map<String, String>.from(j['names'])
+          ..checkpoint = (Map<String, dynamic>.from(j['checkpoint'] ?? const {})
+            ..remove('centers')
+            ..remove('vectors')
+            ..remove('agents')
+            ..remove('structuredJob')
+            ..remove('textModel'));
+    _readLegacyMinutes(meeting, j);
+    return meeting;
   }
 }
 

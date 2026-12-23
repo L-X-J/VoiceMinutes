@@ -174,7 +174,7 @@ def run_app(origin, browser):
         first, second = json.loads(data["test1"]), json.loads(data["test2"])
         assert first["favorite"] and first["notes"] == "memo"
         assert len(first["segments"]) == 14
-        assert first["minutes"]["decisions"][0]["evidenceSegmentIds"] == ["t3"]
+        assert "首页采用第二版设计，首屏保留搜索框和最近访问。（00:31）" in first["markdown"]
         assert second["checkpoint"]["taskId"] == "job_123"
         assert page.evaluate("async () => (await vmDB.getOriginal('test1')).size") > 0
     other = context.new_page()

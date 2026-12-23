@@ -32,7 +32,6 @@ void main() {
       ..segments = [
         Segment(id: '1', start: 1000, end: 5000, speaker: 'S1', text: '周一验收'),
       ]
-      ..minutes = {'summary': '验收结果'}
       ..markdown = document;
     store.db = vault = _Memory();
     store.meetings
@@ -181,21 +180,15 @@ print("code");
   );
 
   testWidgets(
-    'desktop mode changes only the reader, without submitting ASR or mutating the meeting',
+    'desktop opens Markdown directly, without submitting ASR or mutating the meeting',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 720);
       addTearDown(tester.view.reset);
       final original = jsonEncode(m);
       await openMeeting(tester, theme: ThemeData(fontFamily: 'VM Sans'));
-      for (final mode in MinuteMode.values) {
-        final button = tester.widget<TextButton>(
-          find.widgetWithText(TextButton, mode.label),
-        );
-        expect(button.style?.textStyle?.resolve({})?.fontFamily, 'VM Sans');
-      }
-      expect(find.text('验收结果'), findsOneWidget);
-      await tap(tester, find.text('自由 Markdown'));
+      expect(find.text('结构化纪要'), findsNothing);
+      expect(find.text('自由 Markdown'), findsNothing);
       expect(find.text('周一验收'), findsOneWidget);
       expect(find.byType(SafeMarkdown), findsOneWidget);
       expect(find.text('会议摘要'), findsNothing);
@@ -216,8 +209,6 @@ print("code");
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(SafeMarkdown), findsOneWidget);
-      await tap(tester, find.text('结构化纪要'));
-      expect(find.text('验收结果'), findsOneWidget);
       expect(calls, isEmpty);
       expect(vault.records, isEmpty);
       expect(jsonEncode(m), original);
@@ -229,17 +220,23 @@ print("code");
     'empty result offers generation from the current transcript without an automatic request',
     (tester) async {
       m.markdown = '';
+      m.markdownRevisions.add({
+        'savedAt': '2026-01-01T00:00:00Z',
+        'markdown': '旧纪要',
+      });
       await openMeeting(tester);
-      await tap(tester, find.text('自由 Markdown'));
-      expect(find.text('生成自由 Markdown'), findsOneWidget);
+      expect(find.text('生成纪要'), findsOneWidget);
       expect(find.textContaining('无需重新上传录音'), findsOneWidget);
       expect(calls, isEmpty);
+      await tap(tester, find.text('历史版本'));
+      expect(find.text('旧纪要'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tap(tester, find.text('手动编写 Markdown'));
       await tester.enterText(find.byType(TextField), ' 手写笔记  \n');
       await tester.pump();
       await tap(tester, find.text('保存'));
       expect(m.markdown, ' 手写笔记  \n');
-      expect(m.minutes['summary'], '验收结果');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -250,8 +247,6 @@ print("code");
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 800);
       addTearDown(tester.view.reset);
-      m.minuteMode = MinuteMode.markdown;
-      final structured = jsonEncode(m.minutes);
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData.dark(),
@@ -292,8 +287,6 @@ print("code");
       await tap(tester, find.text('确认恢复'));
       expect(m.markdown, document);
       expect(m.markdownRevisions.first['markdown'], revised);
-      expect(m.revisions, isEmpty);
-      expect(jsonEncode(m.minutes), structured);
       expect(m.segments.single.text, '周一验收');
       expect(jsonDecode(vault.records[m.id]!)['markdown'], document);
       expect(tester.takeException(), isNull);
@@ -305,7 +298,6 @@ print("code");
     testWidgets('clipboard preserves the selected format using $label', (
       tester,
     ) async {
-      m.minuteMode = MinuteMode.markdown;
       final copied = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -338,39 +330,30 @@ print("code");
     });
   }
 
-  testWidgets(
-    'the confirmed job becomes visible and unrelated results do not retry failed work',
-    (tester) async {
-      await openMeeting(tester);
-      await tap(tester, find.text('结构化纪要'));
-      m
-        ..status = 'processing'
-        ..minuteMode = MinuteMode.markdown;
-      await store.save();
-      await tester.pump();
-      expect(find.byType(SafeMarkdown), findsOneWidget);
-      expect(find.text('暂停处理'), findsOneWidget);
-      m.status = 'failed';
-      await store.save();
-      await tester.pumpAndSettle();
-      expect(find.text('继续生成纪要'), findsOneWidget);
-      await tap(tester, find.text('结构化纪要'));
-      expect(find.text('验收结果'), findsOneWidget);
-      expect(find.text('继续生成纪要'), findsNothing);
-      expect(calls, isEmpty);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  testWidgets('show job progress and offer manual retry after a failure', (
+    tester,
+  ) async {
+    await openMeeting(tester);
+    m.status = 'processing';
+    await store.save();
+    await tester.pump();
+    expect(find.byType(SafeMarkdown), findsOneWidget);
+    expect(find.text('暂停处理'), findsOneWidget);
+    m.status = 'failed';
+    await store.save();
+    await tester.pumpAndSettle();
+    expect(find.text('继续生成纪要'), findsOneWidget);
+    expect(calls, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
-    'an interrupted document can resume after the other mode succeeded',
+    'an interrupted Markdown job remains resumable alongside a saved version',
     (tester) async {
       m.checkpoint['markdownJob'] = {
         'memo': {'test': '片段'},
       };
       await openMeeting(tester);
-      expect(find.text('继续生成纪要'), findsNothing);
-      await tap(tester, find.text('自由 Markdown'));
       expect(find.text('继续生成纪要'), findsOneWidget);
       expect(find.byType(SafeMarkdown), findsOneWidget);
       expect(m.checkpoint['markdownJob']['memo']['test'], '片段');
@@ -379,22 +362,18 @@ print("code");
     },
   );
 
-  testWidgets(
-    'speaker edits mark both outputs stale without overwriting either',
-    (tester) async {
-      await openMeeting(tester);
-      await tap(tester, find.text('发言人'));
-      await tap(tester, find.byTooltip('设置姓名'));
-      await tester.enterText(find.byType(TextFormField), '小周');
-      await tap(tester, find.text('保存'));
-      await tap(tester, find.text('纪要'));
-      expect(find.textContaining('逐字稿或发言人已修改'), findsOneWidget);
-      await tap(tester, find.text('自由 Markdown'));
-      expect(find.textContaining('逐字稿或发言人已修改'), findsOneWidget);
-      expect(m.markdown, document);
-      expect(m.minutes['summary'], '验收结果');
-      expect(calls, isEmpty);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  testWidgets('speaker edits mark Markdown stale without overwriting it', (
+    tester,
+  ) async {
+    await openMeeting(tester);
+    await tap(tester, find.text('发言人'));
+    await tap(tester, find.byTooltip('设置姓名'));
+    await tester.enterText(find.byType(TextFormField), '小周');
+    await tap(tester, find.text('保存'));
+    await tap(tester, find.text('纪要'));
+    expect(find.textContaining('逐字稿或发言人已修改'), findsOneWidget);
+    expect(m.markdown, document);
+    expect(calls, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

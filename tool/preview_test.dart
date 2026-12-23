@@ -1,7 +1,6 @@
 // Run explicitly with: flutter test --no-pub tool/preview_test.dart
 // These previews render the production widgets. They do not exercise the
 // microphone, secure storage or a cloud service.
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
@@ -14,7 +13,7 @@ import 'package:voiceminutes/audio_storage.dart';
 import 'package:voiceminutes/detail.dart';
 import 'package:voiceminutes/import_progress.dart';
 import 'package:voiceminutes/main.dart' show LibraryPage, appTheme;
-import 'package:voiceminutes/minute_editor.dart';
+import 'package:voiceminutes/markdown_reader.dart';
 import 'package:voiceminutes/models.dart';
 import 'package:voiceminutes/onboarding.dart';
 import 'package:voiceminutes/recorder.dart';
@@ -67,36 +66,18 @@ Meeting _example() {
       ),
     );
   }
-  m.minutes = {
-    'summary': '发布会将通过户外实拍展示新品。团队确定了拍摄地点与雨天备选方案，分镜和场地预约由两人分别跟进。',
-    'decisions': [
-      {
-        'text': '开场演示在滨江公园拍摄，下雨时改用室内场地。',
-        'evidenceSegmentIds': ['t3'],
-      },
-    ],
-    'actions': [
-      {
-        'text': '整理拍摄分镜，发给团队确认。',
-        'ownerId': 'S2',
-        'dueText': '周五前',
-        'evidenceSegmentIds': ['t4'],
-      },
-      {
-        'text': '确认场地预约。',
-        'ownerId': 'S3',
-        'dueText': '明天中午前',
-        'evidenceSegmentIds': ['t5'],
-      },
-    ],
-    'speakerSummaries': [
-      {
-        'text': '确定拍摄场地和雨天备选方案。',
-        'ownerId': 'S1',
-        'evidenceSegmentIds': ['t3'],
-      },
-    ],
-  };
+  m.markdown = '''## 会议摘要
+
+发布会将通过户外实拍展示新品。团队确定了拍摄地点与雨天备选方案，分镜和场地预约由两人分别跟进。
+
+## 拍摄方案
+
+开场演示在滨江公园拍摄，下雨时改用室内场地。
+
+## 后续行动
+
+- 周五前整理拍摄分镜，发给团队确认。
+- 明天中午前确认场地预约。''';
   return m;
 }
 
@@ -326,13 +307,13 @@ void main() {
     await tester.tap(find.text(m.title));
     await tester.pumpAndSettle();
     // The ASR response is available while the text model is still busy.
-    final completed = m.minutes;
+    final completed = m.markdown;
     final labels = m.names;
     m
       ..status = 'processing'
       ..progress = .78
-      ..stage = '提取决议和待办'
-      ..minutes = {}
+      ..stage = '生成 Markdown 纪要'
+      ..markdown = ''
       ..names = {'S1': '林夏'};
     store.backgroundProcessing = true;
     tester.element(find.byType(DetailPage)).markNeedsBuild();
@@ -346,7 +327,7 @@ void main() {
       ..status = 'ready'
       ..progress = 0
       ..stage = ''
-      ..minutes = completed
+      ..markdown = completed
       ..names = labels;
     tester.element(find.byType(DetailPage)).markNeedsBuild();
     await tester.pumpAndSettle();
@@ -355,9 +336,9 @@ void main() {
     tester.view.physicalSize = const Size(780, 1688);
     await tester.pumpAndSettle();
     final detail = tester.element(find.byTooltip('导出与分享'));
-    showMinuteEditor(detail, m, 'actions', entry: m.minutes['actions'].first);
+    showMarkdownDocument(detail, m, edit: true);
     await tester.pumpAndSettle();
-    expect(find.text('编辑待办事项'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
     await snap('edit');
     await back();
 
@@ -366,19 +347,8 @@ void main() {
       MaterialPageRoute<void>(
         builder: (_) => RevisionPage(
           meeting: m,
-          respond: (_) async => jsonEncode({
-            'answer': '已在草稿中补上拍摄地点和雨天方案，两个待办的负责人和期限保持不变。',
-            'changes': [
-              {
-                'op': 'edit',
-                'section': 'summary',
-                'index': 0,
-                'text': '新品发布会的开场演示定在滨江公园拍摄，雨天改到室内。团队将分别跟进分镜和场地预约。',
-                'ownerId': '',
-                'dueText': '',
-              },
-            ],
-          }),
+          respond: (_) async =>
+              m.markdown.replaceFirst('团队确定了拍摄地点与雨天备选方案', '拍摄地点选在滨江公园，雨天改到室内'),
         ),
       ),
     );
@@ -391,24 +361,16 @@ void main() {
     await back();
 
     await tap(find.byTooltip('导出与分享'));
-    await tap(find.text('全部取消'));
-    for (final option in [
-      '会议摘要',
-      '会议决议',
-      '待办事项',
-      '会议名称',
-      '时间与时长',
-      '发言人姓名',
-      '原音时间点',
-    ]) {
+    await tap(find.text('PDF'));
+    for (final option in ['会议名称', '会议时间', '会议时长', '发言人姓名']) {
       await tap(find.text(option));
     }
     await snap('export-options');
     await tap(find.text('预览文件'));
     expect(find.text('${m.title}.pdf'), findsOneWidget);
-    expect(find.text('逐字稿'), findsNothing);
+    expect(find.textContaining(m.segments.first.text), findsNothing);
     await snap('export-preview');
-    await back();
+    await tap(find.byTooltip('调整导出内容'));
     await back();
 
     await tester.tap(find.text('逐字稿'));
@@ -444,8 +406,7 @@ void main() {
     await tester.pumpAndSettle();
     // The model picker uses the bundled catalog without an account.
     store.key = '';
-    await tester.tap(find.text('模型与费用'));
-    await tester.pumpAndSettle();
+    await tap(find.text('模型与费用'));
     expect(find.text('推荐 · 原生区分发言人'), findsOneWidget);
     expect(find.textContaining('文件转写 · 整段最长 2 小时'), findsOneWidget);
     expect(find.textContaining('录音整段提交一次，不会切分'), findsOneWidget);

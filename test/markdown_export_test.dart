@@ -8,7 +8,6 @@ import 'package:voiceminutes/export_preview.dart';
 import 'package:voiceminutes/exports.dart';
 import 'package:voiceminutes/models.dart';
 
-const _mode = MinuteMode.markdown;
 const _source = '''
 # 小组 **进展**
 
@@ -40,7 +39,6 @@ Meeting _meeting() =>
         ms: 85000,
       )
       ..markdown = _source
-      ..minutes = {'summary': '结构化内容'}
       ..checkpoint = {'prompt': '仅存本机'}
       ..notes = '个人备注'
       ..names = {'S1': '小林'}
@@ -55,21 +53,20 @@ void main() {
     const raw =
         '\r\n# 标题\r\n\r\n![图](file:///test)\n<script>1</script>  \r\n  ';
     final m = _meeting()..markdown = raw;
-    final doc = Exports.preview(m, 'md', mode: _mode);
+    final doc = Exports.preview(m, 'md');
     m.markdown = '预览后的修改';
     expect(doc.filename, '会议记录.md');
     expect(doc.entries.single.$2, raw);
     expect(await doc.bytes(), utf8.encode(raw));
-    final sections = Exports.available(m, mode: _mode);
+    final sections = Exports.available(m);
     expect(sections, contains(ExportSection.markdown));
-    expect(sections, isNot(contains(ExportSection.summary)));
-    expect(Exports.available(m), isNot(contains(ExportSection.markdown)));
+    expect(utf8.decode(await Exports.bytes(m, 'MD')), '预览后的修改');
     expect(
-      utf8.decode(await Exports.bytes(m, 'MD')),
-      isNot(contains(m.markdown)),
-    );
-    expect(
-      () => Exports.preview(m..markdown = ' ', 'MD', mode: _mode),
+      () => Exports.preview(
+        m..markdown = ' ',
+        'MD',
+        sections: {ExportSection.markdown},
+      ),
       throwsFormatException,
     );
   });
@@ -81,29 +78,20 @@ void main() {
       ExportSection.title,
       ExportSection.date,
       ExportSection.transcript,
-      ExportSection.summary,
     };
-    final doc = Exports.preview(m, 'MD', mode: _mode, sections: selected);
+    final doc = Exports.preview(m, 'MD', sections: selected);
     final raw = utf8.decode(await doc.bytes());
     expect(raw, contains(_source));
     expect(doc.filename, '内部项目.md');
     expect(raw, contains('2026 年 9 月 10 日'));
     expect(raw, contains('当前逐字稿'));
-    for (final omitted in [
-      '00:01:25',
-      '小林',
-      '结构化内容',
-      '个人备注',
-      '仅存本机',
-      '00:00:06',
-    ]) {
+    for (final omitted in ['00:01:25', '小林', '个人备注', '仅存本机', '00:00:06']) {
       expect(raw, isNot(contains(omitted)));
     }
     final extra = utf8.decode(
       await Exports.bytes(
         m,
         'TXT',
-        mode: _mode,
         sections: {
           ExportSection.markdown,
           ExportSection.duration,
@@ -121,9 +109,7 @@ void main() {
   });
 
   test('TXT 与复制纯文本共享 GFM 解析，保留任务和表格，不使用外部资源地址', () async {
-    final text = utf8.decode(
-      await Exports.bytes(_meeting(), 'TXT', mode: _mode),
-    );
+    final text = utf8.decode(await Exports.bytes(_meeting(), 'TXT'));
     expect(text, markdownToPlainText(_source));
     for (final included in [
       '小组 进展',
@@ -137,20 +123,14 @@ void main() {
     ]) {
       expect(text, contains(included));
     }
-    for (final omitted in [
-      '**',
-      '##',
-      'javascript:',
-      'tracker.invalid',
-      '结构化内容',
-    ]) {
+    for (final omitted in ['**', '##', 'javascript:', 'tracker.invalid']) {
       expect(text, isNot(contains(omitted)));
     }
   });
 
   test('DOCX 使用标题层级、引用、表格和转义文本，未嵌入链接、图片和页脚', () async {
     final m = _meeting()..markdown += '\n\n###### 末尾\n\n<script>\x0b</script>';
-    final doc = Exports.preview(m, 'DOCX', mode: _mode);
+    final doc = Exports.preview(m, 'DOCX');
     final table = doc.entries.indexWhere((row) => row.$1 == ExportStyle.table);
     expect(doc.tableAt(table)[1], ['甲 & 乙', 'a < b']);
     expect(() => doc.tableAt(table).first.clear(), throwsUnsupportedError);
@@ -199,8 +179,8 @@ ${'| 2 | 甲 | 乙 | 丙 | 丁 | 戊 | 己 | 庚 | 辛 |\n' * 85}
 
 ${'长段落需要自动换行并跨页。' * 500}
 ''';
-    final pdf = Exports.preview(m, 'PDF', mode: _mode);
-    final word = Exports.preview(m, 'DOCX', mode: _mode);
+    final pdf = Exports.preview(m, 'PDF');
+    final word = Exports.preview(m, 'DOCX');
     expect(pdf.entries, word.entries);
     final data = latin1.decode(await pdf.bytes());
     expect(data, startsWith('%PDF-'));
@@ -233,7 +213,7 @@ ${'长段落需要自动换行并跨页。' * 500}
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => showExportPreview(context, m, mode: _mode),
+              onPressed: () => showExportPreview(context, m),
               child: const Text('导出'),
             ),
           ),

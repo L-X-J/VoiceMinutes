@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'platforms/bridge.dart' show isBrowser;
 
 import 'ai/bailian.dart';
-import 'models.dart';
 import 'store.dart';
 import 'ui/settings_guard.dart';
 
@@ -38,7 +37,6 @@ class _TextServicePageState extends State<TextServicePage> {
   late final model = TextEditingController(
     text: initial.provider == TextProvider.custom ? initial.model : '',
   );
-  late bool strict = initial.strictSchema;
   final key = TextEditingController();
   late final input = TextEditingController(
     text: initial.inputPrice?.toString() ?? '',
@@ -81,7 +79,6 @@ class _TextServicePageState extends State<TextServicePage> {
     model: modelId,
     effort: effort,
     baseUrl: provider == TextProvider.custom ? url.text.trim() : '',
-    strictSchema: provider == TextProvider.custom && strict,
     inputPrice: _rate(input),
     outputPrice: _rate(output),
     currency: provider == TextProvider.custom
@@ -165,7 +162,7 @@ class _TextServicePageState extends State<TextServicePage> {
     if (!await confirm(
           context,
           '验证纪要服务？',
-          '${ep.label}\n思考强度 · ${ep.effortLabel}\n$address\n\n向上述服务发送固定短句，检查${store.defaultMinuteMode.label}输出，可能计费。不会发送会议、录音或自定义提示词。请确认服务地址可信。',
+          '${ep.label}\n思考强度 · ${ep.effortLabel}\n$address\n\n向上述服务发送固定短句，检查 Markdown 纪要输出，可能计费。不会发送会议、录音或自定义提示词。请确认服务地址可信。',
           '开始验证',
         ) ||
         !mounted) {
@@ -186,9 +183,7 @@ class _TextServicePageState extends State<TextServicePage> {
           textEndpoint: ep,
           textKey: secret,
         );
-        await client!.probeText(
-          markdown: store.defaultMinuteMode == MinuteMode.markdown,
-        );
+        await client!.probeText();
       }
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop<VerifiedTextService>(context, selection);
@@ -246,7 +241,6 @@ class _TextServicePageState extends State<TextServicePage> {
         provider != initial.provider ||
         effort != initial.effort ||
         modelId != initial.model ||
-        strict != initial.strictSchema ||
         url.text != initial.baseUrl ||
         _priceChanged ||
         key.text.isNotEmpty,
@@ -316,15 +310,6 @@ class _TextServicePageState extends State<TextServicePage> {
                     : '支持 API 根地址或完整的 /chat/completions 地址。请勿把密钥放在网址中。',
               ),
               _field(model, '模型 ID', '按服务商提供的模型名称填写'),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('严格 JSON Schema'),
-                subtitle: const Text(
-                  '仅作用于结构化纪要，关闭时使用 JSON Object。自由 Markdown 不指定输出格式。',
-                ),
-                value: strict,
-                onChanged: checking ? null : (v) => setState(() => strict = v),
-              ),
             ] else if (!local) ...[
               title('DeepSeek 模型'),
               Wrap(
@@ -381,13 +366,13 @@ class _TextServicePageState extends State<TextServicePage> {
             const SizedBox(height: 10),
             Text(
               options.length == 1
-                  ? '当前模型生成结构化纪要时仅支持关闭思考。可改用支持思考的模型。'
+                  ? '当前模型仅提供默认的思考设置。可改用支持思考的模型。'
                   : '更高强度可能增加等待时间和费用。${local ? '' : '默认由服务商决定。'}',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 14),
             Text(
-              '录音仅交给百炼转写。逐字稿、纪要和修订对话会发送给选定的文字服务。自由 Markdown 还会发送系统提示词和发言人显示名。更换服务会移除上一个外部服务的本机密钥，并暂停自动处理。',
+              '录音仅交给百炼转写。逐字稿、纪要和修订对话会发送给选定的文字服务。生成纪要时还会发送系统提示词和发言人显示名。更换服务会移除上一个外部服务的本机密钥，并暂停自动处理。',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
             ),
           ],

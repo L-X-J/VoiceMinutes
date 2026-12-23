@@ -43,7 +43,6 @@ class TextEndpoint {
     this.model = 'qwen-plus',
     this.baseUrl = '',
     this.effort = ThinkingEffort.auto,
-    this.strictSchema = false,
     this.inputPrice,
     this.outputPrice,
     this.currency = 'CNY',
@@ -53,7 +52,6 @@ class TextEndpoint {
   final String model;
   final String baseUrl;
   final ThinkingEffort effort;
-  final bool strictSchema;
 
   // A pair of optional user-supplied rates per million tokens. Prices are
   // local accounting preferences, never part of the request or cache key.
@@ -65,8 +63,7 @@ class TextEndpoint {
   static const _defaultOnly = [ThinkingEffort.auto];
 
   // Show distinct effective levels only. For instance, Bailian maps medium
-  // to high for DeepSeek Pro. Older Qwen models require thinking to be off
-  // for structured output. Keep that as the legacy default across Bailian.
+  // to high for DeepSeek Pro. Preserve the previous Bailian defaults.
   static List<ThinkingEffort> efforts(TextProvider provider, [String? model]) {
     const deepseek = [
       ThinkingEffort.low,
@@ -190,12 +187,23 @@ class TextEndpoint {
     if (provider == TextProvider.bailian && effort == ThinkingEffort.auto) {
       return model;
     }
+    return _configHash(provider == TextProvider.bailian);
+  }
+
+  // Older custom endpoints included a JSON option in their cache key even
+  // though it never affected Markdown requests. Match either historical key
+  // only for the same provider, model, route and reasoning effort.
+  bool matchesCheckpoint(Object? saved) =>
+      saved == identity ||
+      (provider == TextProvider.custom && saved == _configHash(true));
+
+  String _configHash(bool legacyOption) {
     final config = [
       provider.name,
       model,
       uri?.toString(),
       effort.name,
-      useSchema,
+      legacyOption,
     ];
     return sha256.convert(utf8.encode(jsonEncode(config))).toString();
   }
@@ -206,7 +214,6 @@ class TextEndpoint {
     'effort': effort.name,
     if (provider == TextProvider.custom) ...{
       'baseUrl': baseUrl,
-      'strictSchema': strictSchema,
       'inputPrice': ?inputPrice,
       'outputPrice': ?outputPrice,
       if (inputPrice != null || outputPrice != null || currency != 'CNY')
@@ -222,13 +229,11 @@ class TextEndpoint {
       final effort = ThinkingEffort.values
           .asNameMap()[data['effort'] ?? 'auto'];
       final baseUrl = data['baseUrl'] ?? '';
-      final strict = data['strictSchema'] ?? false;
       final inputPrice = data['inputPrice'], outputPrice = data['outputPrice'];
       final currency = data['currency'] ?? 'CNY';
       if (providerId != null &&
           effort != null &&
           baseUrl is String &&
-          strict is bool &&
           inputPrice is num? &&
           outputPrice is num? &&
           currency is String) {
@@ -237,7 +242,6 @@ class TextEndpoint {
           model: model,
           baseUrl: baseUrl,
           effort: effort,
-          strictSchema: strict,
           inputPrice: inputPrice?.toDouble(),
           outputPrice: outputPrice?.toDouble(),
           currency: currency,
@@ -246,12 +250,6 @@ class TextEndpoint {
     }
     throw const ProcessingFailure('纪要模型配置无效，请在设置中重新选择');
   }
-
-  bool get useSchema => switch (provider) {
-    TextProvider.bailian => true,
-    TextProvider.deepseek => false,
-    TextProvider.custom => strictSchema,
-  };
 
   /// Chat Completions fields, with no SDK-specific extra_body wrapper.
   Map<String, Object> get thinkingParameters {

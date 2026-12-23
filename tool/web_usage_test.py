@@ -101,8 +101,7 @@ def exercise(page, origin, shots, check_input=False):
     page.keyboard.insert_text('synthetic-only')
     tap('仅本页使用')
     tap('关闭设置')
-    tap('自由 Markdown')
-    tap('生成自由 Markdown')
+    tap('继续生成纪要')
     tap('确认处理')
     locate('前往纪要设置').wait_for()
     wait(450)  # Let the completion bar finish entering before clicking.

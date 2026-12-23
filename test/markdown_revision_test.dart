@@ -67,7 +67,6 @@ void main() {
   setUp(() {
     meeting = Meeting(id: 'sample', title: '本机标题', dir: 'unused')
       ..markdown = original
-      ..minutes = {'summary': '结构化私有内容'}
       ..names = {'S1': '私有姓名'}
       ..segments = [
         Segment(id: 's', start: 0, end: 900, speaker: 'S1', raw: '原始逐字稿'),
@@ -124,11 +123,8 @@ void main() {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => RevisionPage(
-                    meeting: meeting,
-                    mode: MinuteMode.markdown,
-                    createClient: mockModel,
-                  ),
+                  builder: (_) =>
+                      RevisionPage(meeting: meeting, createClient: mockModel),
                 ),
               ),
               child: const Text('进入'),
@@ -196,7 +192,6 @@ void main() {
       });
       for (final secret in [
         '本机标题',
-        '结构化私有内容',
         '私有姓名',
         '原始逐字稿',
         '私有生成提示词',
@@ -235,10 +230,7 @@ void main() {
       await apply(t);
       expect(meeting.markdown, first);
       expect(meeting.markdownRevisions.single['markdown'], original);
-      expect(meeting.revisions, isEmpty);
-      expect(meeting.minutes['summary'], '结构化私有内容');
       expect(meeting.segments.single.raw, '原始逐字稿');
-      expect(meeting.minuteMode, MinuteMode.structured);
       expect(vault.writes, hasLength(3));
       expect(vault.writes.last[meeting.id], isNot(contains('精简这份文档')));
       expect(meeting.usage, hasLength(2));

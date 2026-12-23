@@ -61,7 +61,7 @@ python tool/web_audio_test.py
 python tool/web_ai_test.py
 ```
 
-Markdown 浏览器脚本只使用示例会议和拦截的流式响应。它会检查系统提示词、服务请求数量、两种纪要的独立存储、源码修改、导出文件字节和刷新后的内容。用 `BROWSER="$(command -v microsoft-edge)"` 可在另一份临时用户配置中复测 Edge。
+Markdown 浏览器脚本只使用示例会议和拦截的流式响应。它会检查系统提示词、服务请求数量、旧纪要转入历史、源码修改、导出文件字节和刷新后的内容。用 `BROWSER="$(command -v microsoft-edge)"` 可在另一份临时用户配置中复测 Edge。
 
 ## 权限和首次配置
 

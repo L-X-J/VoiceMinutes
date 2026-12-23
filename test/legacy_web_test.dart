@@ -33,10 +33,8 @@ void main() {
         expect(legacyMeeting(item).toJson(), m.toJson());
       }
       final m = legacyMeeting(sample);
-      expect(m.minutes['decisions'][0]['evidenceSegmentIds'], [
-        m.segments[3].id,
-      ]);
-      expect(m.display(m.minutes['actions'][0]['ownerId']), '陈雨桐');
+      expect(m.markdown, contains(durationLabel(m.segments[3].start)));
+      expect(m.markdown, contains('负责人 陈雨桐'));
       expect(m.ms, 141520);
       expect(m.marks, [31910, 100520]);
     },
@@ -65,14 +63,7 @@ void main() {
     expect(m.favorite, isTrue);
     expect(m.segments.first.end, 3400);
     expect(m.segments.last.end, m.ms);
-    expect(m.minutes['actions'].single, {
-      'text': '校对',
-      'evidenceSegmentIds': [],
-      'done': true,
-      'ownerName': '外部联络人',
-      'dueText': '周一',
-    });
-    expect(m.minutes['decisions'].first['evidenceSegmentIds'], isEmpty);
+    expect(m.markdown, contains('- [x] 校对（负责人 外部联络人，期限 周一）'));
   });
 
   test(

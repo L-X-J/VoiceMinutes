@@ -120,7 +120,7 @@ def exercise(page, origin, screenshots, live):
     launch()
     tap("跳过")
     tap("保留演示会议")
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     assert not requests
     with page.expect_response(API) as result:
         tap("客户端下载")
@@ -138,7 +138,7 @@ def exercise(page, origin, screenshots, live):
     verify_target("更新说明", f"{RELEASES}/tag/{TAG}")
     verify_target("全部发布版本", RELEASES)
     tap("关闭下载窗口")
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     tap("设置")
     tap("关于声笺")
     role("开发者 L-X-J").wait_for()
@@ -153,7 +153,7 @@ def exercise(page, origin, screenshots, live):
     role("下载通用版").wait_for()
     shot("download-dark")
     page.keyboard.press("Escape")
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     page.set_viewport_size({"width": 360, "height": 800})
     wait(1000)
     tap("客户端下载")

@@ -30,8 +30,8 @@ class ModelCatalog {
   static const pricingNote =
       '北京地域人民币参考价，优先使用本次查询的标准首档价，内置价核对日期为 2026-12-14。'
       '转写每分钟按 780 个音频输入、310 个文本输出 Token 估算，音频理解另计 30 个提示词输入 Token。'
-      '每分钟合计价以结构化纪要为例，按输入 2000、输出 500 Token 估算。'
-      '自由 Markdown 在处理前按提示词、逐字稿和预计输出单独估算。'
+      '每分钟合计价按文字输入 400、输出 100 Token 粗估。'
+      '生成纪要前按提示词、逐字稿和预计输出另行估算。'
       '实际费用受语速、文本长度、阶梯、重试与折扣影响，以百炼账单为准。';
 
   static const _speech = {
@@ -73,8 +73,7 @@ class ModelCatalog {
     _ => 0,
   };
 
-  // Family names and dated variants do not establish support for the
-  // structured-output contract. New selections also run a schema probe.
+  // Only offer known models. New selections also run a short text probe.
   static bool isText(String id) => _chat.containsKey(id);
 
   static _Rate? _rate(String id) => _rates[id] ?? _speech[id] ?? _chat[id];
@@ -112,7 +111,7 @@ class ModelCatalog {
     final (prompt, answer) = switch (id) {
       filetransAsr || flashAsr => (780, 310),
       understandingAsr => (810, 310),
-      _ => (2000, 500),
+      _ => (400, 100),
     };
     return (prompt * r.input + answer * r.output) / 1000000;
   }

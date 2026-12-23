@@ -20,12 +20,11 @@ String _event(String s, {String? reason, bool thinking = false}) {
 }
 
 const _end = 'data: [DONE]\n\n';
-const _ok =
-    '{"decisions":[{"text":"同意周五发布。","evidenceSegmentIds":["t0"]}],"proposals":[]}';
+const _ok = '同意周五发布。';
 const _sse = {'content-type': 'text/event-stream; charset=utf-8'};
 
 void main() {
-  test('each supported model probes the actual citation schema with split UTF-8 SSE', () async {
+  test('each supported model probes plain text with split UTF-8 SSE', () async {
     final models = ModelCatalog.offline().text;
     expect(models, containsAll(['qwen-plus', 'qwen4-max']));
     for (final id in models) {
@@ -35,20 +34,10 @@ void main() {
         expect(data['enable_thinking'], false);
         expect(data['model'], id);
         expect(data.containsKey('max_tokens'), false);
-        final fmt = data['response_format'];
-        expect(fmt['type'], 'json_schema');
-        final spec = fmt['json_schema'];
-        expect(spec['strict'], true);
-        expect(spec['name'], 'meeting_decisions');
-        final schema = spec['schema'];
-        expect(schema['required'], ['decisions', 'proposals']);
-        expect(
-          schema['properties']['decisions']['items']['required'],
-          contains('evidenceSegmentIds'),
-        );
+        expect(data.containsKey('response_format'), false);
         expect(request.followRedirects, false);
         final bytes = utf8.encode(
-          ': heartbeat\r\n\r\n${_event('secret', thinking: true)}${_event(_ok.substring(0, 19))}${_event(_ok.substring(19), reason: 'stop')}data: {"choices":[]}\n\n$_end',
+          ': heartbeat\r\n\r\n${_event('secret', thinking: true)}${_event(_ok.substring(0, 3))}${_event(_ok.substring(3), reason: 'stop')}data: {"choices":[]}\n\n$_end',
         );
         return http.StreamedResponse(
           Stream.fromIterable(bytes.map((b) => [b])),
@@ -70,7 +59,7 @@ void main() {
         _event(_ok, reason: 'content_filter') + _end,
         _event(_ok, reason: 'length') + _end,
         'data: {"error":{"message":"private"}}\n\n$_end',
-        _event(_ok.replaceAll('t0', 'bad'), reason: 'stop') + _end,
+        _event('bad', reason: 'stop') + _end,
       ]) {
         var calls = 0;
         final b = Bailian(
@@ -107,9 +96,9 @@ void main() {
           Stream<List<int>> slow() async* {
             for (var i = 0; i < 4; i++) {
               await Future<void>.delayed(const Duration(milliseconds: 120));
-              yield utf8.encode(_event(_ok.substring(i * 10, (i + 1) * 10)));
+              yield utf8.encode(_event(_ok.substring(i, i + 1)));
             }
-            yield utf8.encode(_event(_ok.substring(40), reason: 'stop') + _end);
+            yield utf8.encode(_event(_ok.substring(4), reason: 'stop') + _end);
           }
 
           return http.StreamedResponse(slow(), 200, headers: _sse);
@@ -148,7 +137,7 @@ void main() {
     b.close();
     await stalled.close();
   });
-  test('non stream fallback treats finish_reason length as a bounded repair case', () async {
+  test('non stream fallback treats finish_reason length as an incomplete document', () async {
     final b = Bailian(
       'test-key',
       '',

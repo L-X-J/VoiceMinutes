@@ -39,11 +39,11 @@ void main() {
       expect(find.text('欢迎使用声笺'), findsOneWidget);
       expect(tester.getSize(find.byType(OnboardingPage)).width, lessThan(1000));
       await tap('下一步');
-      expect(find.textContaining('自由 Markdown'), findsOneWidget);
+      expect(find.textContaining('Markdown 文档'), findsOneWidget);
       tester.view.physicalSize = const Size(360, 800);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(OnboardingPage)), const Size(360, 800));
-      expect(find.text('选择适合你的纪要'), findsOneWidget);
+      expect(find.text('自定义纪要内容和格式'), findsOneWidget);
       await tap('下一步');
       expect(find.textContaining('DeepSeek'), findsOneWidget);
       await tap('下一步');

@@ -16,7 +16,7 @@ class _Memory extends Fake implements Vault {
 
 void main() {
   testWidgets(
-    'desktop shares transcript, evidence, library actions and compact controls',
+    'desktop shares transcript, Markdown, library actions and compact controls',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1366, 840);
@@ -40,15 +40,7 @@ void main() {
                 text: '确认上线',
               ),
             ]
-            ..minutes = {
-              'summary': '总结',
-              'decisions': [
-                {
-                  'text': '确认交付日期',
-                  'evidenceSegmentIds': ['s2'],
-                },
-              ],
-            };
+            ..markdown = '# 总结\n\n确认交付日期';
       store.db = _Memory();
       store.meetings
         ..clear()

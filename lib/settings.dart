@@ -208,7 +208,7 @@ class _OverviewState extends State<_Overview> {
         !await confirm(
           context,
           '开启自动处理？',
-          '录音结束或导入成功后，声笺会自动将录音发至阿里云百炼，文字发至${store.textDestination}（${store.textEndpoint.model}），按所选模型计费。默认生成${store.defaultMinuteMode.label}，自由 Markdown 会发送系统提示词和发言人显示名。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。'
+          '录音结束或导入成功后，声笺会自动将录音发至阿里云百炼，文字发至${store.textDestination}（${store.textEndpoint.model}），按所选模型计费。生成 Markdown 纪要时会发送系统提示词、时间和发言人显示名。文件转写使用百炼临时存储，音频链接有效期 48 小时。请确保已获得参会者授权。可随时在此关闭。'
               '${supportsUploadChoice && !store.compressLongAudio ? '\n\n当前默认直接上传 WAV，每小时约 115.2 MB。' : ''}',
           '同意并开启',
         )) {
@@ -350,8 +350,7 @@ class _OverviewState extends State<_Overview> {
                       Icons.article_outlined,
                       '纪要设置',
                       () => widget.select(_Category.minutes),
-                      note:
-                          '默认生成${store.defaultMinuteMode.label} · 编辑 Markdown 系统提示词',
+                      note: '编辑 Markdown 系统提示词',
                     ),
                     _divider(),
                   ],
@@ -359,8 +358,7 @@ class _OverviewState extends State<_Overview> {
                     Icons.auto_awesome_outlined,
                     '自动转写与生成纪要',
                     () => _auto(!store.auto),
-                    note:
-                        '自动上传语音和文字，按用量计费。默认生成${store.defaultMinuteMode.label}',
+                    note: '自动上传语音和文字，生成 Markdown 纪要，按用量计费',
                     end: Switch(
                       value: store.auto,
                       onChanged: _auto,
@@ -720,7 +718,7 @@ class _KeyPageState extends State<KeyPage> {
     if (!await confirm(
           context,
           '测试两个模型？',
-          '将使用 ${store.asrModel} 和 ${store.textEndpoint.model}。向百炼发送内置短音频，向${store.textDestination}发送${store.defaultMinuteMode.label}测试文字，不会使用你的会议或自定义提示词。按实际调用计费。',
+          '将使用 ${store.asrModel} 和 ${store.textEndpoint.model}。向百炼发送内置短音频，向${store.textDestination}发送固定测试文字，不会使用你的会议或自定义提示词。按实际调用计费。',
           '开始测试',
         ) ||
         !mounted) {
@@ -742,9 +740,7 @@ class _KeyPageState extends State<KeyPage> {
         textKey: store.textKey,
       );
       _probe = probe;
-      await probe.test(
-        markdown: store.defaultMinuteMode == MinuteMode.markdown,
-      );
+      await probe.test();
       _success = true;
       _message = '转写和纪要模型均已连接。';
     } on ProcessingFailure catch (e) {
@@ -1098,7 +1094,7 @@ class _InfoPage extends StatelessWidget {
       ),
     (
       '云端处理及费用',
-      '选择在线转写后，录音发送至阿里云百炼北京地域。逐字稿和纪要由你指定的文字服务处理，默认使用百炼，也可选择 DeepSeek 或其他兼容服务。自由 Markdown 会发送系统提示词、逐字稿、发言人显示名和时间。对话修订将发送当前纪要、指令和必要的上下文。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。请了解每个服务的使用条款与数据留存政策。开启自动处理后，新会议无需逐次确认，请按需关闭。',
+      '选择在线转写后，录音发送至阿里云百炼北京地域。逐字稿和纪要由你指定的文字服务处理，默认使用百炼，也可选择 DeepSeek 或其他兼容服务。生成纪要时会发送系统提示词、逐字稿、发言人显示名和时间。对话修订将发送当前纪要、指令和必要的上下文。文件转写使用百炼临时存储，录音链接有效期 48 小时，结果链接有效期 24 小时。声音和文字中可能包含姓名及其他敏感信息。请了解每个服务的使用条款与数据留存政策。开启自动处理后，新会议无需逐次确认，请按需关闭。',
     ),
     ('云端发言人区分', '同一场会议使用一次云端转写，百炼为发言人分配匿名编号。声笺不保存声纹，不跨会议识别身份。旧版已保存的声纹会在升级时清除。'),
     (
@@ -1121,10 +1117,10 @@ class _InfoPage extends StatelessWidget {
       '不足 1 分钟会询问是否保存、在本机存档或放弃。未检测到明显人声时不会自动转写。可在会议库中回听并决定是否手动提交。',
     ),
     (
-      '怎样生成自由 Markdown？',
-      '在「纪要设置」修改默认模式和系统提示词，也可以在处理前单独选择模式。两种纪要各自保存并共享逐字稿，切换查看不会调用模型。请勿在提示词中填写密钥。',
+      '怎样自定义 Markdown 纪要？',
+      '在「纪要设置」里修改系统提示词，指定要保留的内容和排版。保存后对新任务生效，已有纪要可用原逐字稿重新生成。请勿在提示词中填写密钥。',
     ),
-    ('怎么修改和导出纪要？', '在纪要页点铅笔编辑或删除条目，也可添加条目。对话修订先预览改动，确认后应用。导出前可勾选内容，不影响原会议。'),
+    ('怎么修改和导出纪要？', '在纪要页点铅笔编辑 Markdown 源码。对话修订先预览改动，确认后应用。导出前可勾选内容，不影响原会议。'),
     ('如何上传已有录音？', '选择上传录音，或从其他应用分享音频到声笺。应用会将音频导入本机。未开启自动处理时，确认转写后才会上传录音。'),
     (
       '为什么导入录音需要时间？',

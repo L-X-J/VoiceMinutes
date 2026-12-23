@@ -8,15 +8,13 @@ class _MinuteSettings extends StatefulWidget {
 }
 
 class _MinuteSettingsState extends State<_MinuteSettings> {
-  MinuteMode _mode = store.defaultMinuteMode;
   final _prompt = TextEditingController(text: store.markdownPrompt);
   final _focus = FocusNode();
   bool _expanded = false;
   bool _saving = false;
   String? _error;
 
-  bool get _changed =>
-      _mode != store.defaultMinuteMode || _prompt.text != store.markdownPrompt;
+  bool get _changed => _prompt.text != store.markdownPrompt;
 
   @override
   void dispose() {
@@ -58,7 +56,6 @@ class _MinuteSettingsState extends State<_MinuteSettings> {
       return;
     }
     if (store.auto &&
-        _mode == MinuteMode.markdown &&
         !await confirm(
           context,
           '自动处理将使用这份提示词',
@@ -70,7 +67,7 @@ class _MinuteSettingsState extends State<_MinuteSettings> {
     if (!mounted) return;
     setState(() => _saving = true);
     try {
-      await store.setMinuteSettings(_mode, _prompt.text);
+      await store.setMinuteSettings(_prompt.text);
       if (mounted) toast(context, '纪要设置已保存');
     } catch (_) {
       if (mounted) toast(context, '未能保存纪要设置，编辑内容已保留，请稍后重试');
@@ -117,31 +114,6 @@ class _MinuteSettingsState extends State<_MinuteSettings> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!_expanded) ...[
-                    _section(context, '默认纪要模式'),
-                    RadioGroup<MinuteMode>(
-                      groupValue: _mode,
-                      onChanged: (mode) {
-                        if (mode != null && !_saving) {
-                          setState(() => _mode = mode);
-                        }
-                      },
-                      child: _panel(context, [
-                        for (final mode in MinuteMode.values)
-                          RadioListTile<MinuteMode>(
-                            value: mode,
-                            selected: mode == _mode,
-                            enabled: !_saving,
-                            title: Text(mode.label),
-                            subtitle: Text(
-                              mode == MinuteMode.markdown
-                                  ? '按你的提示词自由组织内容和格式。'
-                                  : '整理摘要、决议、待办和发言人观点，支持原文回听。',
-                            ),
-                          ),
-                      ]),
-                    ),
-                  ],
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -191,7 +163,7 @@ class _MinuteSettingsState extends State<_MinuteSettings> {
                   ),
                   if (!_expanded)
                     Text(
-                      '保存后加密存储，随加密备份导出。自由 Markdown 会将提示词、发言人显示名、时间和逐字稿发给所选文字服务。请勿填写密钥。已有纪要不会被修改。',
+                      '保存后加密存储，随加密备份导出。生成纪要时会将提示词、发言人显示名、时间和逐字稿发给所选文字服务。请勿填写密钥。已有纪要不会被修改。',
                       style: TextStyle(
                         color: colors.onSurfaceVariant,
                         fontSize: 13,

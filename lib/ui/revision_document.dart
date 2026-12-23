@@ -5,7 +5,6 @@ part of '../revision.dart';
 class _RevisionDocument extends StatelessWidget {
   const _RevisionDocument({
     required this.meeting,
-    required this.mode,
     required this.version,
     required this.total,
     required this.source,
@@ -16,7 +15,6 @@ class _RevisionDocument extends StatelessWidget {
   });
 
   final Meeting meeting;
-  final MinuteMode mode;
   final int version, total;
   final bool source, live;
   final ValueChanged<int> onSelect;
@@ -48,9 +46,9 @@ class _RevisionDocument extends StatelessWidget {
                       live
                           ? '正在修订 · 临时预览'
                           : total == 0
-                          ? '当前纪要 · ${mode.label}'
+                          ? '当前纪要'
                           : version == 0
-                          ? '最初版本 · ${mode.label}'
+                          ? '最初版本'
                           : '修订预览 · 第 $version 轮',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -70,7 +68,7 @@ class _RevisionDocument extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!live && mode == MinuteMode.markdown)
+              if (!live)
                 IconButton(
                   tooltip: source ? '预览' : '源码',
                   onPressed: onToggleSource,
@@ -104,104 +102,6 @@ class _RevisionDocument extends StatelessWidget {
           child: SizedBox(width: double.infinity, child: body),
         ),
       ],
-    );
-  }
-}
-
-class _StructuredDocument extends StatelessWidget {
-  const _StructuredDocument(this.meeting, this.document);
-  final Meeting meeting;
-  final Map<String, dynamic> document;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final body = theme.textTheme.bodyLarge?.copyWith(height: 1.65);
-    final times = {for (final s in meeting.segments) s.id: s.start};
-    Widget heading(String title) => Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
-      child: Text(
-        title,
-        style: theme.textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-    Widget item(String section, Map row) {
-      final id = row['ownerId'];
-      final owner = id is String && id.isNotEmpty
-          ? meeting.display(id)
-          : row['ownerName'];
-      final due = row['dueText'];
-      final refs = row['evidenceSegmentIds'];
-      final points = refs is List
-          ? (refs.map((ref) => times[ref]).whereType<int>().toSet().toList()
-              ..sort())
-          : const <int>[];
-      final metadata = [
-        if (owner is String && owner.isNotEmpty) owner,
-        if (due is String && due.isNotEmpty) due,
-        if (points.isNotEmpty) '原音 ${points.map(durationLabel).join('、')}',
-      ];
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 5, right: 10),
-              child: Icon(
-                section == 'actions'
-                    ? (row['done'] == true
-                          ? Icons.check_box_outlined
-                          : Icons.check_box_outline_blank_rounded)
-                    : Icons.arrow_right_rounded,
-                size: 17,
-                color: cs.primary,
-              ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(row['text']?.toString() ?? '', style: body),
-                  if (metadata.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      metadata.join(' · '),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return SelectionArea(
-      child: ListView(
-        primary: false,
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-        children: [
-          if (document['summary'] case final String summary
-              when summary.isNotEmpty) ...[
-            heading('会议摘要'),
-            Text(summary, style: body),
-            const SizedBox(height: 10),
-          ],
-          for (final section in minuteSections.keys)
-            if (document[section] case final List rows
-                when rows.isNotEmpty) ...[
-              heading(minuteSections[section]!.$1),
-              for (final row in rows.whereType<Map>()) item(section, row),
-            ],
-        ],
-      ),
     );
   }
 }

@@ -19,12 +19,6 @@ part 'markdown_export.dart';
 enum ExportSection {
   markdown('Markdown 正文'),
   notes('个人笔记'),
-  summary('会议摘要'),
-  decisions('会议决议'),
-  actions('待办事项'),
-  proposals('讨论提议'),
-  uncertainties('待确认'),
-  speakerSummaries('个人发言摘要'),
   transcript('逐字稿'),
   title('会议名称'),
   date('会议时间'),
@@ -32,27 +26,13 @@ enum ExportSection {
   tags('标签'),
   marks('重点标记'),
   speakers('发言人姓名'),
-  evidence('原音时间点'),
   timestamps('逐字稿时间码');
 
   const ExportSection(this.label);
   final String label;
 
-  bool get isContent =>
-      this == markdown ||
-      this == notes ||
-      this == summary ||
-      _groups.contains(this) ||
-      this == transcript;
+  bool get isContent => this == markdown || this == notes || this == transcript;
 }
-
-const _groups = [
-  ExportSection.decisions,
-  ExportSection.actions,
-  ExportSection.proposals,
-  ExportSection.uncertainties,
-  ExportSection.speakerSummaries,
-];
 
 enum ExportStyle {
   title,
@@ -140,41 +120,21 @@ abstract final class Exports {
   static Future<void> downloadAudio(Meeting meeting) =>
       platform.downloadAudio(meeting.dir, meeting.title);
 
-  static Set<ExportSection> available(
-    Meeting m, {
-    MinuteMode mode = MinuteMode.structured,
-  }) {
-    final markdown = mode == MinuteMode.markdown;
+  static Set<ExportSection> available(Meeting m) {
     final sections = {
       ExportSection.date,
       ExportSection.duration,
-      if (markdown && m.markdown.trim().isNotEmpty) ExportSection.markdown,
+      if (m.markdown.trim().isNotEmpty) ExportSection.markdown,
       if (_hasText(m.notes)) ExportSection.notes,
       if (_plain(m.title).isNotEmpty) ExportSection.title,
       if (m.tags.isNotEmpty) ExportSection.tags,
       if (m.marks.isNotEmpty) ExportSection.marks,
-      if (!markdown && _hasText(m.minutes['summary'])) ExportSection.summary,
     };
-    final ids = <String>{};
     for (final s in m.segments) {
-      ids.add(s.id);
       if (_hasText(_transcript(s))) {
         sections.addAll([ExportSection.transcript, ExportSection.timestamps]);
       }
       if (s.speaker.isNotEmpty) sections.add(ExportSection.speakers);
-    }
-    if (markdown) return sections;
-    for (final group in _groups) {
-      for (final row in _items(m, group)) {
-        sections.add(group);
-        if (_hasText(row['ownerId']) || _hasText(row['ownerName'])) {
-          sections.add(ExportSection.speakers);
-        }
-        final refs = row['evidenceSegmentIds'];
-        if (refs is List && refs.any(ids.contains)) {
-          sections.add(ExportSection.evidence);
-        }
-      }
     }
     return sections;
   }
@@ -183,11 +143,10 @@ abstract final class Exports {
     Meeting m,
     String format, {
     Set<ExportSection>? sections,
-    MinuteMode mode = MinuteMode.structured,
   }) {
     final type = format.toUpperCase();
     if (!_mime.containsKey(type)) throw const FormatException('不支持的导出格式');
-    final markdown = mode == MinuteMode.markdown;
+    final markdown = m.markdown.trim().isNotEmpty;
     final selected =
         sections ??
         (markdown && type != 'SRT'
@@ -204,7 +163,7 @@ abstract final class Exports {
         _srt(m, selected.contains(ExportSection.speakers)),
       );
     }
-    final entries = _entries(m, selected, mode: mode, type: type);
+    final entries = _entries(m, selected, type: type);
     if (entries.isEmpty) throw const FormatException('请至少选择一项可导出的内容');
     return ExportDocument._(type, title, entries, branded: !markdown);
   }
@@ -213,8 +172,7 @@ abstract final class Exports {
     Meeting m,
     String format, {
     Set<ExportSection>? sections,
-    MinuteMode mode = MinuteMode.structured,
-  }) async => preview(m, format, sections: sections, mode: mode).bytes();
+  }) async => preview(m, format, sections: sections).bytes();
 }
 
 String _textBlock(String type, ExportStyle kind, String value) {
@@ -542,23 +500,9 @@ List<_Block> _srt(Meeting m, bool speakers) {
 
 bool _hasText(Object? text) => text is String && _plain(text).isNotEmpty;
 
-Iterable<Map> _items(Meeting m, ExportSection group) {
-  final rows = m.minutes[group.name];
-  if (rows is! List) return const [];
-  return rows.whereType<Map>().where((item) => _hasText(item['text']));
-}
-
-String _owner(Meeting m, Map item) {
-  final id = item['ownerId'];
-  if (id is String && id.trim().isNotEmpty) return _plain(m.display(id));
-  final name = item['ownerName'];
-  return name is String ? _plain(name) : '';
-}
-
 List<_Block> _entries(
   Meeting m,
   Set<ExportSection> sections, {
-  required MinuteMode mode,
   required String type,
 }) {
   final entries = <_Block>[];
@@ -619,8 +563,7 @@ List<_Block> _entries(
     append(ExportStyle.meta, '重点标记    ${m.marks.map(_time).join('    ')}');
   }
 
-  if (mode == MinuteMode.markdown &&
-      sections.contains(ExportSection.markdown) &&
+  if (sections.contains(ExportSection.markdown) &&
       m.markdown.trim().isNotEmpty) {
     if (isText) {
       // Never parse, trim, normalise line endings or escape raw Markdown.
@@ -643,49 +586,6 @@ List<_Block> _entries(
   if (sections.contains(ExportSection.notes) && _hasText(m.notes)) {
     append(ExportStyle.heading, ExportSection.notes.label);
     body(m.notes);
-  }
-  if (mode == MinuteMode.structured) {
-    final summary = m.minutes['summary'];
-    if (sections.contains(ExportSection.summary) && _hasText(summary)) {
-      append(ExportStyle.heading, ExportSection.summary.label);
-      body(summary);
-    }
-    final lookup = {
-      if (sections.contains(ExportSection.evidence))
-        for (final segment in m.segments) segment.id: segment.start,
-    };
-    for (final group in _groups.where(sections.contains)) {
-      var index = 0;
-      for (final item in _items(m, group)) {
-        final text = item['text'] as String;
-        if (++index == 1) append(ExportStyle.heading, group.label);
-        final name = showNames ? _owner(m, item) : '';
-        final number = '${_two(index)}    ';
-        if (group == ExportSection.actions) {
-          final due = item['dueText'];
-          final deadline = due is String && due.trim().isNotEmpty ? due : '未定';
-          body('$number${item['done'] == true ? '已完成' : '待办'}    $text');
-          final owner = showNames
-              ? '负责人    ${name.isEmpty ? '未定' : name}      /      '
-              : '';
-          append(ExportStyle.meta, '$owner期限    $deadline');
-        } else if (group == ExportSection.speakerSummaries && name.isNotEmpty) {
-          append(ExportStyle.speaker, name);
-          body(text);
-        } else {
-          body('$number$text');
-        }
-        final ids = item['evidenceSegmentIds'];
-        if (lookup.isNotEmpty && ids is List) {
-          final times =
-              ids.map((id) => lookup[id]).whereType<int>().toSet().toList()
-                ..sort();
-          if (times.isNotEmpty) {
-            append(ExportStyle.meta, '原音    ${times.map(_time).join('    ')}');
-          }
-        }
-      }
-    }
   }
   if (sections.contains(ExportSection.transcript)) {
     var hasTranscript = false;

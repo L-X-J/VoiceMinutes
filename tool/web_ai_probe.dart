@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:voiceminutes/ai/bailian.dart';
 import 'package:voiceminutes/ai/mp3_web.dart';
-import 'package:voiceminutes/ai/workflow.dart';
 import 'package:voiceminutes/usage.dart';
 import 'package:web/web.dart' as web;
 
@@ -33,7 +32,7 @@ Future<void> main() async {
   final billed = <UsageRecord>[];
   service.usage = UsageSession(
     meetingId: 'synthetic',
-    mode: 'structured',
+    mode: 'markdown',
     onRecord: (call) {
       UsageRecord.upsert(billed, call);
     },
@@ -84,21 +83,7 @@ Future<void> main() async {
       baseUrl: 'https://text.example.invalid/v1',
     ),
   );
-  var proof = false, branches = 0;
-  Future<void> extract() async {
-    if (!proof) throw StateError('invalid stage order');
-    await custom.probeText();
-    branches++;
-  }
-
-  await runWorkflow(
-    proofread: () async => proof = true,
-    decisions: extract,
-    actions: extract,
-    verify: () async {
-      if (branches != 2) throw StateError('incomplete join');
-    },
-  );
+  await custom.probeText();
   custom.close();
   web.document.title = 'passed';
 }

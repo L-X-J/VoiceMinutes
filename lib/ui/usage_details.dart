@@ -66,7 +66,7 @@ class UsageTotals {
 String _group(UsageRecord row) => switch (row.stage) {
   UsageStage.asr => '语音转写',
   UsageStage.revision => '对话修订',
-  _ => MinuteMode.parse(row.mode).label,
+  _ => row.mode == 'markdown' ? 'Markdown 纪要' : '旧版纪要',
 };
 
 IconData _icon(UsageRecord row) => switch (row.stage) {
@@ -280,9 +280,7 @@ class _CallDetails extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
-                '${row.provider.label} · ${row.model} · ${MinuteMode.parse(row.mode).label}',
-              ),
+              Text('${row.provider.label} · ${row.model}'),
               Text(
                 row.summary,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -308,7 +306,6 @@ class _CallDetails extends StatelessWidget {
 void showTaskNotice(
   BuildContext context,
   Meeting meeting,
-  MinuteMode mode,
   List<UsageRecord> calls,
   bool transcriptionOnly,
   bool hint, {
@@ -351,11 +348,7 @@ void showTaskNotice(
                 if (summary.isNotEmpty) Text(summary),
                 if (hint) ...[
                   const SizedBox(height: 6),
-                  Text(
-                    mode == MinuteMode.markdown
-                        ? '想让纪要更符合你的习惯？在纪要设置里修改系统提示词，自定义内容和格式。'
-                        : '想自定义纪要的内容和格式？试试自由 Markdown，在纪要设置里编写自己的提示词。',
-                  ),
+                  const Text('想让纪要更符合你的习惯？在纪要设置里修改系统提示词，自定义内容和格式。'),
                 ],
                 Wrap(
                   spacing: 6,

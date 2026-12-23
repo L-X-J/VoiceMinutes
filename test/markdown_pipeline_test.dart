@@ -14,13 +14,11 @@ const custom = TextEndpoint(
   provider: TextProvider.custom,
   model: 'example',
   baseUrl: 'https://example.org/tenant/v1',
-  strictSchema: true,
   effort: ThinkingEffort.medium,
 );
 
 Meeting meeting([String text = '周一上线。']) =>
     Meeting(id: 'test', title: '隐私标题', dir: '', ms: 4000)
-      ..minuteMode = MinuteMode.markdown
       ..segments = [
         Segment(
           id: 't0',
@@ -32,7 +30,6 @@ Meeting meeting([String text = '周一上线。']) =>
         ),
       ]
       ..names = {'S1': '甲'}
-      ..minutes = {'summary': '手写结构化'}
       ..markdown = '原正文';
 
 http.Response reply(String content, {String? finish = 'stop'}) =>
@@ -155,8 +152,6 @@ void main() {
       expect(deltas.join(), document);
       expect(m.markdown, document);
       expect(m.markdownRevisions.single['markdown'], '原正文');
-      expect(m.minutes, {'summary': '手写结构化'});
-      expect(m.revisions, isEmpty);
       expect(m.segments.single.raw, '原话');
       expect(m.checkpoint, isEmpty);
       expect(m.progress, 1);
@@ -178,7 +173,7 @@ void main() {
         }),
       );
       addTearDown(client.close);
-      await client.probeText(markdown: true);
+      await client.probeText();
     },
   );
 
@@ -224,7 +219,6 @@ void main() {
         expect(count, 1);
         expect(m.markdown, '原正文');
         expect(m.markdownRevisions, isEmpty);
-        expect(m.minutes['summary'], '手写结构化');
         expect(m.checkpoint['markdownJob']['memo'], isEmpty);
       }
     },
@@ -302,7 +296,17 @@ void main() {
 
   test('single long turn keeps every code point, resumes only missing parts, preserves prompt', () async {
     final text = List.generate(18000, (i) => '第$i🎙。\n').join();
-    var m = meeting(text);
+    // A pre-upgrade custom endpoint with the old JSON option enabled.
+    const previousKey =
+        '67b32625a96972eb84756291f3d4940b13d56275ee808410ce8ecf5297a56f0d';
+    var m = meeting(text)
+      ..checkpoint['markdownJob'] = <String, dynamic>{
+        'textModel': previousKey,
+        'model': custom.model,
+        'provider': custom.provider.name,
+        'effort': custom.effort.name,
+        'prompt': prompt,
+      };
     var failOnce = true, completed = 0;
     final submitted = StringBuffer();
     final client = MockClient((req) async {
@@ -336,6 +340,7 @@ void main() {
     m = Meeting.fromJson(jsonDecode(saved), '/');
     expect(m.markdown, '原正文');
     expect(m.checkpoint['markdownJob']['prompt'], prompt);
+    expect(m.checkpoint['markdownJob']['textModel'], previousKey);
     expect(m.checkpoint['markdownJob']['model'], custom.model);
     expect(m.checkpoint['markdownJob']['effort'], custom.effort.name);
     expect(m.checkpoint['markdownJob']['memo'], hasLength(1));
@@ -377,18 +382,11 @@ void main() {
     },
   );
 
-  test('an interrupted task cannot change destination silently or consume another mode’s checkpoint', () async {
-    final m = meeting()
-      ..checkpoint = {
-        'asrDone': true,
-        'agents': {
-          'legacy': {'valid': true},
-        },
-        'textModel': Bailian.textModel,
-      };
+  test('an interrupted task cannot change destination silently', () async {
+    final m = meeting()..checkpoint = {'asrDone': true};
     final failing = MockClient((_) async => http.Response('', 503));
     await expectLater(run(m, failing), throwsA(isA<ProcessingFailure>()));
-    expect(Pipeline.modelsChanged(m, Bailian.asrModel, custom.identity), true);
+    expect(Pipeline.modelsChanged(m, Bailian.asrModel, custom), true);
     var count = 0;
     final success = MockClient((req) async {
       count++;
@@ -401,12 +399,6 @@ void main() {
     expect(count, 0);
     await run(m, success, endpoint: custom, approved: true);
     expect(count, 1);
-    expect(m.checkpoint['agents']['legacy']['valid'], true);
-    expect(m.checkpoint['textModel'], Bailian.textModel);
-    expect(m.checkpoint.containsKey('markdownJob'), false);
-    Pipeline.resetMinutes(m, MinuteMode.markdown);
-    expect(m.checkpoint['agents'], isNotEmpty);
-    Pipeline.resetMinutes(m, MinuteMode.structured);
     expect(m.checkpoint, isEmpty);
   });
 

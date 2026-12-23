@@ -111,7 +111,7 @@ def exercise(page, origin, screenshots):
         # Flutter autocomplete elements may outlive other editors.
         if not page.evaluate("document.activeElement.matches('input,textarea')"):
             click(page.get_by_role('textbox').filter(visible=True).last)
-        page.keyboard.press('Control+a')
+        page.keyboard.press('ControlOrMeta+a')
         page.keyboard.insert_text(text)
         wait(450)
 
@@ -131,7 +131,7 @@ def exercise(page, origin, screenshots):
         tap('下一步')
     tap('开始使用')
     tap('保留演示会议')
-    button('编辑摘要').wait_for()
+    button('编辑源码').wait_for()
     tap('产品迭代周会')
     page.wait_for_url('**/#/meeting/demo0')
     before = rows()['demo0']
@@ -147,22 +147,22 @@ def exercise(page, origin, screenshots):
     enter('offline-only-demo')
     tap('仅本页使用')
     tap('关闭设置')
-    tap('自由 Markdown')
-    assert not requests
-    tap('生成自由 Markdown')
+    assert not button('结构化纪要').count() and not requests
+    tap('Markdown 操作')
+    click(page.get_by_role('menuitem', name='重新生成', exact=True))
     shot('confirm')
     tap('确认处理')
     button('编辑源码').wait_for()
     assert len(requests) == 1
     until(lambda: rows()['demo0'].get('markdown') == DOCUMENT, 'Incomplete generation')
     after = rows()['demo0']
-    assert after['markdown'] == DOCUMENT and after['minutes'] == before['minutes']
+    assert after['markdown'] == DOCUMENT and after['markdownRevisions'][0]['markdown'] == before['markdown']
     assert after['segments'] == before['segments'] and after['names'] == before['names']
     [call] = after['usage']
     assert call['stage'] == 'markdown' and call['inputTokens'] == 2730 and call['outputTokens'] == 180
     assert call['usageSource'] == 'api' and call['amountSource'] == 'reference' and call['amount'] > 0
     assert PROMPT not in str(call) and '产品迭代简报' not in str(call)
-    assert rows()['_settings']['defaultMinuteMode'] == 'structured'
+    assert rows()['_settings']['defaultMinuteMode'] == 'markdown'
     wait(2000)
     shot('markdown')
     tap('源码')
@@ -177,9 +177,7 @@ def exercise(page, origin, screenshots):
     tap('保存')
     until(lambda: rows()['demo0']['markdown'].endswith('本地补充。'), 'Edited document not saved')
     assert rows()['demo0']['markdownRevisions'][0]['markdown'] == DOCUMENT
-    tap('结构化纪要')
-    button('编辑摘要').wait_for()
-    tap('自由 Markdown')
+    assert not button('结构化纪要').count()
     assert len(requests) == 1
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=origin)
     tap('Markdown 操作')
@@ -190,7 +188,7 @@ def exercise(page, origin, screenshots):
     plain = page.evaluate('navigator.clipboard.readText()')
     assert '首页与搜索' in plain and '**' not in plain
     tap('导出与分享')
-    page.wait_for_url('**/#/meeting/demo0?view=export&mode=markdown')
+    page.wait_for_url('**/#/meeting/demo0?view=export')
     button('仅导出 Markdown 正文').wait_for()
     shot('markdown-export')
     with page.expect_download() as download:
@@ -220,7 +218,7 @@ def exercise(page, origin, screenshots):
     storage = page.evaluate('JSON.stringify([localStorage,sessionStorage])')
     assert PROMPT not in storage and 'offline-only-demo' not in storage + str(rows())
     assert len(requests) == 1 and not errors, errors
-    print('One mock text call, no ASR, isolated histories, safe preview, MD download and reload passed.')
+    print('One mock text call, no ASR, Markdown history, safe preview, MD download and reload passed.')
 
 
 if __name__ == '__main__':

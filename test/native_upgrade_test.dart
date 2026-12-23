@@ -21,10 +21,11 @@ void main() {
       final key = await cipher.newSecretKey();
       final old = Meeting(id: 'old1', title: 'fixture', dir: 'audio/old1')
         ..names = {'S1': '发言人甲'}
-        ..minutes = {'summary': 'first'}
         ..checkpoint = {'taskId': 'synthetic'};
       final row = old.toJson()
-        ..remove('revisions')
+        ..['minutes'] = {'summary': 'first'}
+        ..remove('markdown')
+        ..remove('minuteMode')
         ..remove('notes');
       // Reproduce the pre-upgrade database with a separate SQLite writer.
       final db = sqlite3.open(file.path);
@@ -65,10 +66,10 @@ void main() {
         final rows = await upgraded.readAll();
         final meeting = Meeting.fromJson(rows['old1'], '${root.path}/audio');
         expect(meeting.display('S1'), '发言人甲');
-        expect(meeting.revisions, isEmpty);
+        expect(meeting.markdownRevisions, isEmpty);
         expect(meeting.notes, isEmpty);
         expect(meeting.checkpoint['taskId'], 'synthetic');
-        meeting.applyMinutes({'summary': 'second'});
+        meeting.applyMarkdown('second');
         await upgraded.replace({
           '_settings': jsonEncode(rows['_settings']),
           'old1': jsonEncode(meeting.toJson()),
@@ -80,8 +81,11 @@ void main() {
       addTearDown(reopened.close);
       final rows = await reopened.readAll();
       expect(rows['_settings']['theme'], 'dark');
-      expect(rows['old1']['minutes']['summary'], 'second');
-      expect(rows['old1']['revisions'].single['minutes']['summary'], 'first');
+      expect(rows['old1']['markdown'], 'second');
+      expect(
+        rows['old1']['markdownRevisions'].single['markdown'],
+        contains('first'),
+      );
       expect(
         latin1.decode(await file.readAsBytes()),
         isNot(contains('fixture')),

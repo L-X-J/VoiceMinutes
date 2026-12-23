@@ -156,38 +156,42 @@ void main() {
     );
   });
 
-  test('Bailian JSON input/output, cache aliases and partial fields', () async {
-    final rows = <UsageRecord>[];
-    final b = _client(
-      rows,
-      (_) => _text(
-        '{}',
-        usage: {..._tokens, 'cache_hit_tokens': 25, 'cache_miss_tokens': 75},
-      ),
-    );
-    await b.json('task', _messages, name: 'meeting_proofread');
-    expect(rows.single.stage, UsageStage.proofread);
-    expect(rows.single.totalTokens, 125);
-    expect(
-      rows.single.amount,
-      closeTo((75 * .8 + 25 * .16 + 25 * 2) / 1e6, 1e-12),
-    );
-    final call = _session(rows).start(const TextEndpoint(), UsageStage.actions);
-    call.absorb({
-      'usage': {'input_tokens': 5, 'total_tokens': 9},
-    });
-    await call.finish(UsageStatus.success);
-    expect(rows.last.outputTokens, 4);
-    final incomplete = _session(rows)
-        .start(const TextEndpoint(), UsageStage.actions);
-    incomplete.absorb({
-      'usage': {'total_tokens': 5},
-    });
-    await incomplete.finish(UsageStatus.success);
-    expect(rows.last.totalTokens, 5);
-    expect(rows.last.amount, isNull);
-    expect(rows.last.costLabel, contains('用量不完整'));
-  });
+  test(
+    'Bailian Markdown input/output, cache aliases and partial fields',
+    () async {
+      final rows = <UsageRecord>[];
+      final b = _client(
+        rows,
+        (_) => _text(
+          '{}',
+          usage: {..._tokens, 'cache_hit_tokens': 25, 'cache_miss_tokens': 75},
+        ),
+      );
+      await b.chatMarkdown('task', _messages);
+      expect(rows.single.stage, UsageStage.markdown);
+      expect(rows.single.totalTokens, 125);
+      expect(
+        rows.single.amount,
+        closeTo((75 * .8 + 25 * .16 + 25 * 2) / 1e6, 1e-12),
+      );
+      final call = _session(rows)
+          .start(const TextEndpoint(), UsageStage.actions);
+      call.absorb({
+        'usage': {'input_tokens': 5, 'total_tokens': 9},
+      });
+      await call.finish(UsageStatus.success);
+      expect(rows.last.outputTokens, 4);
+      final incomplete = _session(rows)
+          .start(const TextEndpoint(), UsageStage.actions);
+      incomplete.absorb({
+        'usage': {'total_tokens': 5},
+      });
+      await incomplete.finish(UsageStatus.success);
+      expect(rows.last.totalTokens, 5);
+      expect(rows.last.amount, isNull);
+      expect(rows.last.costLabel, contains('用量不完整'));
+    },
+  );
 
   test(
     'only an explicit debit with a currency is presented as provider billing',
@@ -510,7 +514,7 @@ void main() {
   });
 
   test(
-    'parallel Agent stages, paid failure, checkpoint resume and regeneration',
+    'Markdown generation, paid failure, checkpoint resume and regeneration',
     () async {
       var meeting = Meeting(id: 'm', title: 'private', dir: '')
         ..segments = [
@@ -522,24 +526,20 @@ void main() {
             raw: 'private-transcript',
           ),
         ];
-      var failVerify = true;
+      var failFirst = true;
       Future<void> run() =>
           Pipeline(
             key: 'private-key',
             client: MockClient((req) async {
-              final name = jsonDecode(
-                req.body,
-              )['response_format']['json_schema']['name'];
-              if (name == 'meeting_verify' && failVerify) {
-                failVerify = false;
+              expect(
+                jsonDecode(utf8.decode(req.bodyBytes)),
+                isNot(contains('response_format')),
+              );
+              if (failFirst) {
+                failFirst = false;
                 return _response({'usage': _tokens}, status: 500);
               }
-              return _text(switch (name) {
-                'meeting_proofread' => '{"edits":[]}',
-                'meeting_decisions' => '{"decisions":[],"proposals":[]}',
-                'meeting_actions' => '{"actions":[]}',
-                _ => '{"summary":"private-answer","speakerSummaries":[],"decisions":[],"proposals":[],"actions":[],"uncertainties":[]}',
-              });
+              return _text('private-answer');
             }),
           ).run(
             meeting,
@@ -547,31 +547,22 @@ void main() {
             save: () async {},
           );
       await expectLater(run(), throwsA(isA<ProcessingFailure>()));
-      expect(
-        meeting.usage.map((r) => r.stage),
-        unorderedEquals([
-          UsageStage.proofread,
-          UsageStage.actions,
-          UsageStage.decisions,
-          UsageStage.verify,
-        ]),
-      );
+      expect(meeting.usage.single.stage, UsageStage.markdown);
       expect(meeting.usage.last.status, UsageStatus.failed);
       meeting = Meeting.fromJson(jsonDecode(jsonEncode(meeting)), 'local');
       await run();
-      expect(meeting.usage, hasLength(5));
-      expect(meeting.usage.last.stage, UsageStage.verify);
-      expect(meeting.usage.fold<int>(0, (sum, r) => sum + r.totalTokens!), 625);
+      expect(meeting.usage, hasLength(2));
+      expect(meeting.usage.last.stage, UsageStage.markdown);
+      expect(meeting.usage.fold<int>(0, (sum, r) => sum + r.totalTokens!), 250);
       await run();
-      expect(meeting.usage, hasLength(9));
-      expect(meeting.usage.map((r) => r.id).toSet(), hasLength(9));
+      expect(meeting.usage, hasLength(3));
+      expect(meeting.usage.map((r) => r.id).toSet(), hasLength(3));
       expect(jsonEncode(meeting.usage), isNot(contains('private')));
     },
   );
 
   test('long Markdown drafts and final synthesis accumulate exactly once per request', () async {
     final meeting = Meeting(id: 'm', title: 'private', dir: '')
-      ..minuteMode = MinuteMode.markdown
       ..segments = [
         Segment(
           id: 't0',

@@ -71,10 +71,10 @@ void main() {
       expect(m.transcriptionComplete, isTrue);
       expect(m.transcribedLocally, isTrue);
       expect(m.usage, isEmpty);
-      expect(m.minutes, isEmpty);
+      expect(m.markdown, isEmpty);
       expect(m.checkpoint.containsKey('taskId'), isFalse);
       expect(
-        Pipeline.modelsChanged(m, Bailian.fileModel, Bailian.textModel),
+        Pipeline.modelsChanged(m, Bailian.fileModel, const TextEndpoint()),
         isFalse,
       );
     },

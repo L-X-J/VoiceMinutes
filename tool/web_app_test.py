@@ -28,10 +28,7 @@ def exercise(page, origin, screenshots):
     page.on("pageerror", lambda e: errors.append(e.name))
     page.set_default_timeout(45000)
     wait = page.wait_for_timeout
-    reply = {"answer": "已更新摘要", "changes": [
-        {"op": "edit", "section": "summary", "index": 0, "text": "模拟会议结论", "ownerId": "", "dueText": ""}
-    ]}
-    chunk = json.dumps({"choices": [{"delta": {"content": json.dumps(reply)}, "finish_reason": "stop"}]})
+    chunk = json.dumps({"choices": [{"delta": {"content": "模拟会议结论"}, "finish_reason": "stop"}]})
     usage = json.dumps({"choices": [], "usage": {
         "prompt_tokens": 1322, "completion_tokens": 124, "total_tokens": 1446,
         "completion_tokens_details": {"reasoning_tokens": 18},
@@ -44,6 +41,7 @@ def exercise(page, origin, screenshots):
             assert "/models?" in route.request.headers["x-vm-target"]
             return route.fulfill(json={"data": [{"id": m} for m in (asr, asr + "-filetrans", "qwen-plus")]})
         if url == "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions":
+            assert "response_format" not in route.request.post_data_json
             return route.fulfill(headers={"Access-Control-Allow-Origin": origin},
                                  content_type="text/event-stream",
                                  body=f"data: {chunk}\n\ndata: {usage}\n\ndata: [DONE]\n\n")
@@ -83,7 +81,7 @@ def exercise(page, origin, screenshots):
 
     def enter(label, text):
         tap(label, "textbox")
-        page.keyboard.press("Control+a")
+        page.keyboard.press("ControlOrMeta+a")
         page.keyboard.insert_text(text)
         wait(350)
 
@@ -103,7 +101,7 @@ def exercise(page, origin, screenshots):
     shot("onboarding")
     tap("跳过")
     tap("保留演示会议")
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     initial = rows()
     assert initial["_settings"]["onboarded"]
     samples = Path(__file__).resolve().parents[1] / "web/demo/samples.json"
@@ -131,13 +129,14 @@ def exercise(page, origin, screenshots):
             assert not role("调整逐字稿和纪要宽度", "slider").count()
             shot(name)
     print("Workspace, theme, history and resizing passed", flush=True)
-    tap("00:31")
+    # The timestamp shares a row with selectable text and a speaker button.
+    role("00:31", "group").click(position={"x": 28, "y": 22}, force=True)
 
-    def playing_evidence():
+    def playing_transcript():
         position = page.evaluate("vmAudio.call('position')")
         return position["playing"] and position["ms"] >= 31910
 
-    until(playing_evidence, "evidence did not start playback at the requested time")
+    until(playing_transcript, "transcript did not start playback at the requested time")
     before_export = page.evaluate("vmAudio.call('position')")["ms"]
     tap("导出与分享")
     role("关闭导出与分享").wait_for()
@@ -147,28 +146,32 @@ def exercise(page, origin, screenshots):
     page.wait_for_url("**/#/meeting/demo0")
     role("暂停").wait_for()
     wait(400)
-    assert playing_evidence()
+    assert playing_transcript()
     tap("暂停")
     until(lambda: not page.evaluate("vmAudio.call('position')")["playing"], "playback did not pause")
     tap("林知远")
     enter("姓名", "讲者甲")
     tap("保存")
     until(lambda: rows()["demo0"]["names"]["S1"] == "讲者甲", "speaker name was not saved")
-    tap("编辑摘要")
-    enter("会议摘要", "本地验证摘要")
+    tap("编辑源码")
+    editor = page.get_by_role("textbox").filter(visible=True).last
+    editor.focus()
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.insert_text("本地验证摘要")
+    wait(350)
     tap("保存")
-    until(lambda: rows()["demo0"]["minutes"]["summary"] == "本地验证摘要", "manual summary was not saved")
+    until(lambda: rows()["demo0"]["markdown"] == "本地验证摘要", "manual summary was not saved")
     tap("导出与分享")
     page.wait_for_url("**/#/meeting/demo0?view=export")
     role("关闭导出与分享").wait_for()
     page.go_back()
     page.wait_for_url("**/#/meeting/demo0")
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     page.go_forward()
     page.wait_for_url("**/#/meeting/demo0?view=export")
     role("关闭导出与分享").wait_for()
     wait(500)
-    tap("MD", "checkbox")
+    assert role("MD", "checkbox").is_checked()
     shot("export")
     page.set_viewport_size({"width": 390, "height": 844})
     wait(800)
@@ -183,14 +186,14 @@ def exercise(page, origin, screenshots):
     assert "本地验证摘要" in download.value.path().read_text()
     tap("关闭导出与分享")
     page.wait_for_url("**/#/meeting/demo0")
-    print("Evidence playback, speaker edits, manual edits and download passed", flush=True)
+    print("Transcript playback, speaker edits, manual edits and download passed", flush=True)
     tap("设置")
     page.wait_for_url("**/#/meeting/demo0?view=settings")
     role("关闭设置").wait_for()
     shot("settings")
     page.go_back()
     page.wait_for_url("**/#/meeting/demo0")
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     page.go_forward()
     page.wait_for_url("**/#/meeting/demo0?view=settings")
     role("关闭设置").wait_for()
@@ -228,12 +231,12 @@ def exercise(page, origin, screenshots):
     role("发送").wait_for()
     page.go_back()
     page.wait_for_url("**/#/meeting/demo0")
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     page.go_forward()
     page.wait_for_url("**/#/meeting/demo0?view=revision")
     role("发送").wait_for()
     wait(3600)  # Allow the model selection notification to clear the input.
-    tap("把摘要精简到三句话", "checkbox")
+    tap("精简到 500 字以内", "checkbox")
     tap("发送")
     tap("同意并发送")
     role("撤销上轮").wait_for()
@@ -242,19 +245,19 @@ def exercise(page, origin, screenshots):
     wait(500)
     tap("取消")
     page.wait_for_url("**/#/meeting/demo0?view=revision")
-    assert rows()["demo0"]["minutes"]["summary"] == "本地验证摘要"
+    assert rows()["demo0"]["markdown"] == "本地验证摘要"
     tap("应用修订")
     tap("确认应用")
-    until(lambda: rows()["demo0"]["minutes"]["summary"] == "模拟会议结论", "revision was not applied")
+    until(lambda: rows()["demo0"]["markdown"] == "模拟会议结论", "revision was not applied")
     page.reload()
     show()
-    role("编辑摘要").wait_for()
+    role("编辑源码").wait_for()
     assert not role("跳过").count() and not role("保留演示会议").count()
     [call] = rows()["demo0"]["usage"]
     assert call["stage"] == "revision" and call["totalTokens"] == 1446
     assert call["outputTokens"] == 124 and call["reasoningTokens"] == 18
     assert "模拟会议结论" not in str(call) and "本地验证摘要" not in str(call)
-    assert rows()["demo0"]["revisions"][0]["minutes"]["summary"] == "本地验证摘要"
+    assert rows()["demo0"]["markdownRevisions"][0]["markdown"] == "本地验证摘要"
     assert "mock-offline-only" not in str(rows()) + page.evaluate("JSON.stringify(localStorage)")
     tap("设置")
     tap("阿里云百炼")

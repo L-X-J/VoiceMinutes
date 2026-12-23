@@ -7,7 +7,10 @@ import 'store.dart';
 
 const _steps = [
   (title: '录下讨论，标记重点', body: '征得参会人同意后，点「立即录音」。听到重点就点「标记」，方便会后回听。也可以导入已有录音。'),
-  (title: '把讨论整理成纪要', body: '在设置里连接阿里云百炼，再打开会议转写录音、整理决议和待办。点纪要里的时间就能回听原话。'),
+  (
+    title: '把讨论整理成纪要',
+    body: '在设置里连接阿里云百炼，再打开会议转写录音，生成 Markdown 纪要。点逐字稿里的时间就能回听原话。',
+  ),
   (
     title: '由你决定何时上传',
     body: '录音默认加密存于本机。云端处理会将音频发给百炼，文字发给所选纪要服务，按用量计费。开启自动处理后不再逐次询问。',
@@ -20,8 +23,8 @@ const _browserSteps = [
     body: '经同意后录下会议，或拖入已有音频。\nAI 能转写发言、提炼纪要。你可以通过多轮对话修订，再导出 Word、PDF、Markdown 或 TXT。',
   ),
   (
-    title: '选择适合你的纪要',
-    body: '结构化纪要提取摘要、决议、待办和发言人观点。点时间引用，回听讨论原话。\n\n自由 Markdown 支持自定义系统提示词，适合项目周报、访谈报告等文档。',
+    title: '自定义纪要内容和格式',
+    body: '在「纪要设置」中写下要求，让 AI 把讨论整理成项目周报、访谈报告等 Markdown 文档。\n\n你可以直接编辑正文，也可以点逐字稿里的时间回听原话。',
   ),
   (
     title: '按需连接 AI 服务',
@@ -404,7 +407,7 @@ class _Illustration extends StatelessWidget {
             children: [
               Icon(Icons.done_all_rounded, size: 22, color: accent),
               const SizedBox(width: 6),
-              const Text('会议待办', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text('行动计划', style: TextStyle(fontWeight: FontWeight.bold)),
             ],
           ),
           line(164),
@@ -412,7 +415,7 @@ class _Illustration extends StatelessWidget {
           const SizedBox(height: 16),
           const Text('周五前发出拍摄分镜', style: TextStyle(fontSize: 15)),
           const SizedBox(height: 6),
-          Text('▶  00:51', style: TextStyle(color: accent)),
+          Text('项目周报 · Markdown', style: TextStyle(color: accent)),
         ],
       ),
       3 => Column(

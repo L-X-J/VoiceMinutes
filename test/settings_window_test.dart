@@ -18,7 +18,6 @@ void main() {
     store.key = '';
     store.auto = false;
     store.markdownPrompt = defaultMarkdownPrompt;
-    store.defaultMinuteMode = MinuteMode.structured;
     store.meetings.clear();
   });
 
@@ -87,10 +86,10 @@ void main() {
         const Size(390, 844),
       );
       await tap(t, '纪要设置');
-      expect(find.text('默认纪要模式'), findsOneWidget);
+      expect(find.text('Markdown 系统提示词'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      expect(find.text('默认纪要模式'), findsNothing);
+      expect(find.text('Markdown 系统提示词'), findsNothing);
       expect(shell, findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
@@ -133,53 +132,46 @@ void main() {
     },
   );
 
-  testWidgets(
-    'mode and exact prompt survive resize, reset needs confirmation',
-    (t) async {
-      await open(t, const Size(1440, 900));
-      await tap(t, '纪要设置');
-      await tap(t, '自由 Markdown');
-      final editor = inside(find.byType(TextField));
-      await t.enterText(editor, '  ');
-      await tap(t, '保存修改');
-      expect(find.text('系统提示词不能为空'), findsOneWidget);
-      expect(store.defaultMinuteMode, MinuteMode.structured);
-      await t.tap(find.byTooltip('展开编辑'));
-      await t.pumpAndSettle();
-      const custom = '  保留原文  \n📝';
-      await t.enterText(editor, custom);
-      await t.pumpAndSettle();
-      expect(find.text('${custom.characters.length} 字符'), findsOneWidget);
-      await t.tap(find.byTooltip('关闭设置'));
-      await t.pumpAndSettle();
-      await tap(t, '取消');
-      t.view.physicalSize = const Size(390, 844);
-      await t.pumpAndSettle();
-      expect(window, findsNothing);
-      expect(t.widget<TextField>(editor).controller!.text, custom);
-      await tap(t, '保存修改');
-      expect(store.defaultMinuteMode, MinuteMode.markdown);
-      expect(store.markdownPrompt, custom);
-      await tap(t, '恢复默认提示词');
-      await tap(t, '取消');
-      expect(t.widget<TextField>(editor).controller!.text, custom);
-      await tap(t, '恢复默认提示词');
-      await tap(t, '恢复默认');
-      expect(store.markdownPrompt, custom);
-      expect(
-        t.widget<TextField>(editor).controller!.text,
-        defaultMarkdownPrompt,
-      );
-      await tap(t, '保存修改');
-      expect(store.markdownPrompt, defaultMarkdownPrompt);
-      t.view.physicalSize = const Size(1440, 900);
-      await t.pumpAndSettle();
-      await t.tap(find.byTooltip('关闭设置'));
-      await t.pumpAndSettle();
-      expect(shell, findsNothing);
-      await t.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  testWidgets('exact prompt survives resize, reset needs confirmation', (
+    t,
+  ) async {
+    await open(t, const Size(1440, 900));
+    await tap(t, '纪要设置');
+    final editor = inside(find.byType(TextField));
+    await t.enterText(editor, '  ');
+    await tap(t, '保存修改');
+    expect(find.text('系统提示词不能为空'), findsOneWidget);
+    await t.tap(find.byTooltip('展开编辑'));
+    await t.pumpAndSettle();
+    const custom = '  保留原文  \n📝';
+    await t.enterText(editor, custom);
+    await t.pumpAndSettle();
+    expect(find.text('${custom.characters.length} 字符'), findsOneWidget);
+    await t.tap(find.byTooltip('关闭设置'));
+    await t.pumpAndSettle();
+    await tap(t, '取消');
+    t.view.physicalSize = const Size(390, 844);
+    await t.pumpAndSettle();
+    expect(window, findsNothing);
+    expect(t.widget<TextField>(editor).controller!.text, custom);
+    await tap(t, '保存修改');
+    expect(store.markdownPrompt, custom);
+    await tap(t, '恢复默认提示词');
+    await tap(t, '取消');
+    expect(t.widget<TextField>(editor).controller!.text, custom);
+    await tap(t, '恢复默认提示词');
+    await tap(t, '恢复默认');
+    expect(store.markdownPrompt, custom);
+    expect(t.widget<TextField>(editor).controller!.text, defaultMarkdownPrompt);
+    await tap(t, '保存修改');
+    expect(store.markdownPrompt, defaultMarkdownPrompt);
+    t.view.physicalSize = const Size(1440, 900);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('关闭设置'));
+    await t.pumpAndSettle();
+    expect(shell, findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('纪要引导直达分类，平板键盘切换为全屏仍保留草稿', (t) async {
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(audio, (_) async => null);
@@ -202,8 +194,7 @@ void main() {
     );
     await tap(t, '前往纪要设置');
     expect(window, findsOneWidget);
-    expect(find.text('默认纪要模式'), findsOneWidget);
-    await tap(t, '自由 Markdown');
+    expect(find.text('默认纪要模式'), findsNothing);
     final editor = inside(find.byType(TextField));
     await t.enterText(editor, '以表格呈现决议');
     t.view.viewInsets = const FakeViewPadding(bottom: 320);
@@ -224,7 +215,7 @@ void main() {
     await t.pumpAndSettle();
     await tap(t, '前往纪要设置');
     expect(window, findsNothing);
-    expect(find.text('默认纪要模式'), findsOneWidget);
+    expect(find.text('Markdown 系统提示词'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
   });
 }

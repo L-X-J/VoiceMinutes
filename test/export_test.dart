@@ -35,30 +35,7 @@ Meeting _fixture() =>
           raw: '周三我来整理\n\n试点名单。',
         ),
       ]
-      ..minutes = {
-        'summary': '本期批准五万元试点额度。试点名单将在周三前整理完成。',
-        'decisions': [
-          {
-            'text': '试点额度确定为五万元。',
-            'evidenceSegmentIds': ['1', '1', 'unknown'],
-          },
-        ],
-        'actions': [
-          {
-            'text': '整理试点名单',
-            'ownerId': 'S2',
-            'dueText': '周三',
-            'evidenceSegmentIds': ['2'],
-          },
-        ],
-        'speakerSummaries': [
-          {
-            'text': '提出优先试点。',
-            'ownerId': 'S1',
-            'evidenceSegmentIds': ['1'],
-          },
-        ],
-      };
+      ..markdown = '# 产品评审\n\n本期批准五万元试点额度。';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -77,21 +54,23 @@ void main() {
     await expectLater(Exports.bytes(_fixture(), 'foo'), throwsFormatException);
   });
 
-  test('文本使用更正稿、最新姓名与有效证据，不包含内部状态', () async {
+  test('文本使用更正稿、最新姓名与逐字稿时间码，不包含内部状态', () async {
     final m = _fixture()..names['S2'] = '李明';
     for (final ext in ['TXT', 'MD']) {
-      final text = utf8.decode(await Exports.bytes(m, ext));
-      expect(text, contains('负责人    李明'));
-      expect(text, contains('原音    00:00:03'));
-      expect(text, isNot(contains('原音    00:00:03    00:00:03')));
+      final text = utf8.decode(
+        await Exports.bytes(m, ext, sections: Exports.available(m)),
+      );
+      expect(text, contains('李明'));
+      expect(text, contains('00:00:03'));
+      expect(text, contains('本期额度为五万'));
       expect(text, isNot(contains('secret')));
       expect(text, isNot(contains('十五万')));
       if (ext == 'MD') expect(text, contains(r'\<第二轮\>'));
     }
   });
 
-  test('DOCX 包含文档、页脚及安全转义的中文', () async {
-    final data = await Exports.bytes(_fixture(), 'docx');
+  test('逐字稿 DOCX 包含文档、页脚及安全转义的中文', () async {
+    final data = await Exports.bytes(_fixture()..markdown = '', 'docx');
     final zip = ZipDecoder().decodeBytes(data, verify: true);
     for (final name in [
       '[Content_Types].xml',
@@ -103,13 +82,13 @@ void main() {
     }
     final xml = utf8.decode(zip.findFile('word/document.xml')!.content);
     expect(xml, contains('产品评审 &amp; 计划 &lt;第二轮&gt;'));
-    expect(xml, contains('负责人    小李'));
+    expect(xml, contains('小李'));
     expect(xml, isNot(contains('secret')));
   });
 
   test('PDF 内嵌中文字体并支持多页长会', () async {
     final m = _fixture();
-    m.minutes['summary'] = '项目资料需要及时同步到所有与会人员。' * 170;
+    m.markdown = '项目资料需要及时同步到所有与会人员。' * 170;
     final data = await Exports.bytes(m, 'PDF');
     final raw = latin1.decode(data);
     expect(raw, startsWith('%PDF-'));

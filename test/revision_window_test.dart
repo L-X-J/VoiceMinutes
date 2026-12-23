@@ -30,22 +30,7 @@ void main() {
   setUp(() {
     store.db = _Vault();
     meeting = Meeting(id: 'synthetic', title: '产品例会', dir: 'unused')
-      ..markdown = '# 原稿\n\n$table'
-      ..segments = [
-        Segment(id: 's1', start: 1100, end: 3000, speaker: 'S1', raw: '核对'),
-      ]
-      ..minutes = {
-        'summary': '原始摘要',
-        'actions': [
-          {
-            'text': '复核数据',
-            'evidenceSegmentIds': ['s1'],
-            'ownerId': 'S1',
-            'dueText': '周二',
-            'done': true,
-          },
-        ],
-      };
+      ..markdown = '# 原稿\n\n$table';
     store.meetings
       ..clear()
       ..add(meeting);
@@ -63,7 +48,6 @@ void main() {
   Future<void> open(
     WidgetTester t, {
     Size size = desktop,
-    MinuteMode mode = MinuteMode.structured,
     double scale = 1,
     Future<String> Function(int turn)? reply,
   }) async {
@@ -85,32 +69,15 @@ void main() {
                 context,
                 WorkspaceView.revision,
                 meeting: meeting,
-                mode: mode,
                 child: RevisionPage(
                   meeting: meeting,
-                  mode: mode,
                   respond: (messages) async {
                     requests.add(
                       jsonDecode(messages.last['content']!)['request']
                           as String,
                     );
                     if (reply != null) return reply(requests.length);
-                    if (mode == MinuteMode.markdown) {
-                      return '# 第 ${requests.length} 轮\n\n$table';
-                    }
-                    return jsonEncode({
-                      'answer': '已核对。',
-                      'changes': [
-                        {
-                          'section': 'actions',
-                          'op': 'edit',
-                          'index': 0,
-                          'ownerId': '',
-                          'dueText': '',
-                          'text': '复核新数据',
-                        },
-                      ],
-                    });
+                    return '# 第 ${requests.length} 轮\n\n$table';
                   },
                 ),
               ),
@@ -133,8 +100,7 @@ void main() {
       expect(t.getCenter(window), const Offset(720, 450));
       expect(t.getSize(window).width, lessThanOrEqualTo(1440 * .94));
       expect(t.getSize(window).height, lessThanOrEqualTo(900 * .9));
-      expect(find.text('复核数据'), findsOneWidget);
-      expect(find.textContaining('原音 00:01'), findsOneWidget);
+      expect(find.text('原稿'), findsOneWidget);
       final grip = find.bySemanticsLabel('调整修订预览宽度');
       final before = t.getCenter(grip);
       await t.drag(grip, const Offset(-70, 0));
@@ -146,28 +112,22 @@ void main() {
       expect(requests, isEmpty);
       await tap(t, find.text('同意并发送'));
       expect(requests, ['修订待办']);
-      expect(find.text('复核新数据'), findsOneWidget);
+      expect(find.text('第 1 轮'), findsOneWidget);
       await tap(t, find.text('修订前'));
-      expect(find.text('复核数据'), findsOneWidget);
-      expect(meeting.revisions, isEmpty);
+      expect(find.text('原稿'), findsOneWidget);
+      expect(meeting.markdownRevisions, isEmpty);
       await tap(t, find.text('修订后'));
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();
       expect(find.text('离开对话？'), findsOneWidget);
       await tap(t, find.text('取消').last);
       await tap(t, find.text('应用修订'));
-      expect(meeting.revisions, isEmpty);
+      expect(meeting.markdownRevisions, isEmpty);
       await tap(t, find.text('确认应用'));
       expect(window, findsNothing);
       expect(find.text('会议工作区'), findsOneWidget);
-      final action = meeting.minutes['actions'].first as Map;
-      expect(action['text'], '复核新数据');
-      expect(action['evidenceSegmentIds'], ['s1']);
-      expect(action['done'], isTrue);
-      expect(
-        meeting.revisions.single['minutes']['actions'].first['text'],
-        '复核数据',
-      );
+      expect(meeting.markdown, '# 第 1 轮\n\n$table');
+      expect(meeting.markdownRevisions.single['markdown'], '# 原稿\n\n$table');
     },
   );
 
@@ -226,14 +186,14 @@ void main() {
       await tap(t, find.text('离开'));
       expect(window, findsNothing);
       expect(requests, isEmpty);
-      expect(meeting.revisions, isEmpty);
+      expect(meeting.markdownRevisions, isEmpty);
     },
   );
 
   testWidgets(
     'desktop Markdown turns, full-screen comparison and undo preserve original',
     (t) async {
-      await open(t, mode: MinuteMode.markdown);
+      await open(t);
       expect(t.widget<SafeMarkdown>(document).source, meeting.markdown);
       for (var n = 1; n <= 3; n++) {
         await t.enterText(input, '第 $n 轮修订');
@@ -275,7 +235,6 @@ void main() {
       await open(
         t,
         size: const Size(1024, 768),
-        mode: MinuteMode.markdown,
         scale: 1.6,
         reply: (turn) async => longMarkdown,
       );
@@ -306,7 +265,6 @@ void main() {
     final pending = Completer<String>();
     await open(
       t,
-      mode: MinuteMode.markdown,
       reply: (turn) async {
         if (turn == 1) return pending.future;
         return '# 重试结果';

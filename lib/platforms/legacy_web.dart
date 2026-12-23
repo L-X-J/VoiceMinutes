@@ -72,11 +72,11 @@ Meeting legacyMeeting(Map<String, dynamic> item) {
   final actions = points('tasks');
   final summary = item['summary'] as String? ?? '';
   if (summary.isNotEmpty || decisions.isNotEmpty || actions.isNotEmpty) {
-    m.minutes = {
+    m.markdown = legacyMarkdown(m, {
       'summary': summary,
       'decisions': decisions,
       'actions': actions,
-    };
+    });
     m.status = 'ready';
     m.progress = 1;
   } else if (rows.isNotEmpty) {

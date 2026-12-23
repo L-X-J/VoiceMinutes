@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'ai/offline_models.dart';
 import 'export_preview.dart';
 import 'markdown_reader.dart';
-import 'minute_editor.dart';
 import 'models.dart';
 import 'revision.dart';
 import 'store.dart';
@@ -349,14 +348,7 @@ class DetailPage extends StatefulWidget {
 class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   Meeting get m => widget.meeting;
   late final _Audio audio;
-  final _transcriptKey = GlobalKey<_TranscriptState>();
-  final _tabs = GlobalKey();
   bool _sideBySide = false;
-  // Selecting a document only changes this view. A newly confirmed job can
-  // choose a different mode in its cost dialog, including automatic jobs.
-  MinuteMode? _selection;
-  MinuteMode get _mode => _selection ?? store.modeFor(m);
-  bool _wasProcessing = false;
   bool _source = false;
   OfflineGrant? _offlineGrant;
   bool _askingOffline = false;
@@ -364,8 +356,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
 
   void _followJob() {
     if (_offlineGrant?.matches(store, m) == false) _offlineGrant = null;
-    if (_processing && !_wasProcessing) _selection = null;
-    _wasProcessing = _processing;
   }
 
   Future<void> _modelChanged() async {
@@ -385,15 +375,13 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     }
     setState(() => _offlineGrant = null);
     if (!offlineModels.ready) return;
-    unawaited(
-      store.process(context, m, mode: _mode, offline: true, grant: grant),
-    );
+    unawaited(store.process(context, m, offline: true, grant: grant));
   }
 
   Future<void> _requestOffline() async {
     if (_askingOffline || _offlineGrant != null) return;
     if (offlineModels.ready) {
-      await store.process(context, m, mode: _mode, offline: true);
+      await store.process(context, m, offline: true);
       return;
     }
     _askingOffline = true;
@@ -466,30 +454,11 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     ),
   );
 
-  // A failure or pause belongs to the selected generation job. When the
-  // other document is opened its actions must not accidentally start a retry.
   bool get _resumeDocument =>
       m.transcriptionComplete &&
       !_processing &&
-      (_mode == MinuteMode.markdown
-          ? m.checkpoint['markdownJob'] != null
-          : m.checkpoint['agents'] != null ||
-                m.checkpoint['structuredJob'] != null);
-  bool get _showStatus =>
-      _resumeDocument ||
-      (!_editable &&
-          (_processing || !m.transcriptionComplete || _mode == m.minuteMode));
-
-  void _listenAt(int ms) {
-    unawaited(audio.listenAt(ms));
-    if (_sideBySide) {
-      final target = _tabs.currentContext;
-      if (target != null) DefaultTabController.of(target).animateTo(0);
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _transcriptKey.currentState?._refresh(locate: true),
-      );
-    }
-  }
+      m.checkpoint['markdownJob'] != null;
+  bool get _showStatus => _resumeDocument || !_editable;
 
   bool _handleKey(KeyEvent event) {
     if (!mounted ||
@@ -522,7 +491,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     return true;
   }
 
-  bool _savingAction = false;
   bool get _processing => m.status == 'processing';
   bool get _editable => m.status == 'ready';
   bool get _canEditTurns =>
@@ -537,8 +505,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       s.speaker.isNotEmpty && s.speaker != 'unknown' && s.speaker != 'overlap';
   List<String> get _speakers =>
       m.segments.where(_hasLabel).map((s) => s.speaker).toSet().toList();
-  List<Map> _entries(String section) =>
-      (m.minutes[section] as List? ?? []).whereType<Map>().toList();
   String _from(String id) => m.display(id);
 
   @override
@@ -779,7 +745,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
             .toList();
         await _save();
       case 'regenerate':
-        await store.process(context, m, mode: _mode, regenerate: true);
+        await store.process(context, m, regenerate: true);
       case 'delete':
         if (await _confirm(
               '删除这场会议？',
@@ -804,51 +770,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _editMinute(String section, {Map? entry}) async {
-    if (audio.playing) await audio.pause();
-    if (!mounted || !_canEditMinutes) return;
-    await showMinuteEditor(context, m, section, entry: entry);
-  }
-
   Future<void> _reviseMinutes() async {
     if (!mounted || !_canEditMinutes) return;
-    await showRevisionChat(context, m, mode: _mode);
-  }
-
-  Future<void> _addEntry() async {
-    final section = await _sheet<String>(
-      '添加条目',
-      (ctx) => [
-        if (m.minutes['summary']?.toString().isNotEmpty != true)
-          ListTile(
-            leading: const Icon(Icons.notes_rounded),
-            title: const Text('会议摘要'),
-            onTap: () => Navigator.pop(ctx, 'summary'),
-          ),
-        for (final entry in minuteSections.entries)
-          ListTile(
-            leading: Icon(entry.value.$2),
-            title: Text(entry.value.$1),
-            onTap: () => Navigator.pop(ctx, entry.key),
-          ),
-      ],
-    );
-    if (section != null && mounted) await _editMinute(section);
-  }
-
-  Future<void> _toggleAction(Map row, bool checked) async {
-    if (_savingAction || !_canEditMinutes) return;
-    setState(() => _savingAction = true);
-    try {
-      await saveMinuteEntry(m, 'actions', row, {
-        ...row.cast<String, dynamic>(),
-        'done': checked,
-      });
-    } catch (_) {
-      _notify('保存失败，请检查可用空间后重试');
-    } finally {
-      if (mounted) setState(() => _savingAction = false);
-    }
+    await showRevisionChat(context, m);
   }
 
   void _mark() {
@@ -1020,10 +944,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                         (!_processing || m.transcriptionComplete) &&
                             (bridge.isBrowser ||
                                 m.segments.isNotEmpty ||
-                                m.minutes.isNotEmpty ||
                                 m.markdown.isNotEmpty ||
                                 m.notes.isNotEmpty)
-                        ? () => showExportPreview(context, m, mode: _mode)
+                        ? () => showExportPreview(context, m)
                         : null,
                     icon: const Icon(Icons.ios_share_rounded, size: 21),
                   ),
@@ -1089,7 +1012,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                         left: Column(
                           children: [
                             TabBar(
-                              key: _tabs,
                               tabs: const [
                                 Tab(text: '会议逐字稿'),
                                 Tab(text: '发言人'),
@@ -1097,19 +1019,29 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                             ),
                             Expanded(
                               child: TabBarView(
-                                children: [
-                                  _Transcript(this, key: _transcriptKey),
-                                  _participants(),
-                                ],
+                                children: [_Transcript(this), _participants()],
                               ),
                             ),
                           ],
                         ),
                         right: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _modeSwitch(),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              child: Text(
+                                'AI 会议纪要',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
                             const Divider(height: 1),
-                            Expanded(child: _minutes()),
+                            Expanded(child: _markdown()),
                           ],
                         ),
                       )
@@ -1118,12 +1050,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                           constraints: const BoxConstraints(maxWidth: 780),
                           child: TabBarView(
                             children: [
-                              Column(
-                                children: [
-                                  _modeSwitch(),
-                                  Expanded(child: _minutes()),
-                                ],
-                              ),
+                              _markdown(),
                               _Transcript(this),
                               _participants(),
                             ],
@@ -1141,88 +1068,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _modeSwitch() {
-    final cs = Theme.of(context).colorScheme;
-    final buttons = Material(
-      borderRadius: BorderRadius.circular(12),
-      color: cs.onSurface.withValues(alpha: .055),
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final item in MinuteMode.values)
-              Flexible(
-                child: Semantics(
-                  selected: _mode == item,
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      backgroundColor: _mode == item ? cs.surface : null,
-                      foregroundColor: _mode == item
-                          ? cs.primary
-                          : cs.onSurfaceVariant,
-                      textStyle: Theme.of(context).textTheme.labelLarge
-                          ?.copyWith(
-                            fontSize: 13,
-                            fontWeight: _mode == item
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                    ),
-                    onPressed: () => setState(() => _selection = item),
-                    child: Text(item.label, textAlign: TextAlign.center),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: _sideBySide
-          ? Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.auto_awesome_outlined,
-                      color: cs.primary,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    const Flexible(
-                      child: Text(
-                        'AI 会议纪要',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                buttons,
-              ],
-            )
-          : buttons,
-    );
-  }
-
   Widget _emptyDocument() {
     final cs = Theme.of(context).colorScheme;
     return Padding(
@@ -1231,15 +1076,12 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
         children: [
           Icon(Icons.description_outlined, color: cs.primary, size: 30),
           const SizedBox(height: 10),
-          Text(
-            '尚未生成${_mode.label}',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
+          Text('尚未生成纪要', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
           Text(
             m.transcriptionComplete
-                ? '沿用已有逐字稿，无需重新上传录音。两种纪要各自保存。'
-                : '先转写录音，再按所选模式生成纪要。',
+                ? '沿用已有逐字稿，无需重新上传录音。'
+                : '先转写录音，再生成 Markdown 纪要。',
             style: TextStyle(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
@@ -1247,8 +1089,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
             const SizedBox(height: 14),
             FilledButton.icon(
               icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-              onPressed: () => store.process(context, m, mode: _mode),
-              label: Text('生成${_mode.label}'),
+              onPressed: () => store.process(context, m),
+              label: Text('生成纪要'),
             ),
           ],
         ],
@@ -1291,6 +1133,14 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 label: const Text('手动编写 Markdown'),
                 onPressed: () => showMarkdownDocument(context, m, edit: true),
+              ),
+            ),
+          if (_canEditMinutes && m.markdownRevisions.isNotEmpty)
+            Center(
+              child: TextButton.icon(
+                icon: const Icon(Icons.history_rounded, size: 18),
+                label: const Text('历史版本'),
+                onPressed: () => showMarkdownHistory(context, m),
               ),
             ),
         ],
@@ -1353,7 +1203,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       case 'regenerate':
                         _more('regenerate');
                       case 'export':
-                        showExportPreview(context, m, mode: _mode);
+                        showExportPreview(context, m);
                     }
                   },
                   itemBuilder: (_) => [
@@ -1418,9 +1268,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   Widget _status() {
     final cs = Theme.of(context).colorScheme;
     final local = m.status == 'transcribed' && m.transcribedLocally;
-    final failed =
-        m.status == 'failed' &&
-        (!m.transcriptionComplete || _mode == m.minuteMode);
+    final failed = m.status == 'failed';
     return _block(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1482,15 +1330,12 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                     store.externalText
                         ? '可在本机添加纪要。云端处理时，录音由阿里云百炼转写，逐字稿发送至${store.textDestination} 生成纪要。'
                         : '可在本机回听和添加纪要，也可以用阿里云百炼转写录音并生成纪要。',
-                    '${supportsOfflineModels ? '在线处理' : ''}${store.estimate(m, mode: _mode)}，以实际用量结算。',
+                    '${supportsOfflineModels ? '在线处理' : ''}${store.estimate(m)}，以实际用量结算。',
                   ].join('\n'),
             style: TextStyle(color: cs.onSurfaceVariant, height: 1.55),
           ),
           const SizedBox(height: 16),
-          if (_processing &&
-              m.minuteMode == MinuteMode.markdown &&
-              _mode == MinuteMode.markdown &&
-              store.markdownDraft.isNotEmpty)
+          if (_processing && store.markdownDraft.isNotEmpty)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.only(bottom: 12),
@@ -1542,7 +1387,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
             )
           else
             FilledButton.icon(
-              onPressed: () => store.process(context, m, mode: _mode),
+              onPressed: () => store.process(context, m),
               icon: Icon(
                 failed ? Icons.refresh : Icons.auto_awesome_outlined,
                 size: 19,
@@ -1565,8 +1410,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
             ),
           if (failed && m.checkpoint['taskId'] != null)
             TextButton(
-              onPressed: () =>
-                  store.process(context, m, mode: _mode, resubmit: true),
+              onPressed: () => store.process(context, m, resubmit: true),
               child: const Text('原任务已失败或过期？重新提交'),
             ),
         ],
@@ -1588,308 +1432,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     child: child,
   );
 
-  Widget _minutes() {
-    if (_mode == MinuteMode.markdown) return _markdown();
-    final cs = Theme.of(context).colorScheme;
-    final byId = {for (final s in m.segments) s.id: s};
-    final summary = m.minutes['summary']?.toString() ?? '';
-    final localNotes = m.status == 'local' && m.minutes.isNotEmpty;
-    return ListView(
-      key: PageStorageKey('structured-${m.id}'),
-      primary: false,
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (_showStatus && !localNotes) _status(),
-        if (m.minutesStale) _staleNotice(),
-        if (!_showStatus && m.minutes.isEmpty) _emptyDocument(),
-        if (_canEditMinutes)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _addEntry,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 20),
-                    label: const Text('添加条目'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: _reviseMinutes,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    icon: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 18,
-                    ),
-                    label: const Text('对话修订'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if ((_editable && m.minutes.isNotEmpty) || summary.isNotEmpty)
-          _block(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      localNotes
-                          ? Icons.notes_rounded
-                          : Icons.auto_awesome_outlined,
-                      color: _teal(context),
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        '会议摘要',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (_canEditMinutes)
-                      IconButton(
-                        tooltip: '编辑摘要',
-                        onPressed: () => _editMinute('summary'),
-                        icon: const Icon(Icons.edit_outlined, size: 19),
-                      ),
-                  ],
-                ),
-                SelectableText(
-                  summary.isEmpty ? '这场会议暂无摘要' : summary,
-                  style: const TextStyle(height: 1.65, fontSize: 16),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
-                  children: [
-                    Text(
-                      '${_speakers.length} 个发言人标签',
-                      style: TextStyle(
-                        color: cs.onSurfaceVariant,
-                        fontSize: 13,
-                      ),
-                    ),
-                    Text(
-                      '${m.segments.length} 段发言',
-                      style: TextStyle(
-                        color: cs.onSurfaceVariant,
-                        fontSize: 13,
-                      ),
-                    ),
-                    if (m.marks.isNotEmpty)
-                      InkWell(
-                        onTap: _showMarks,
-                        child: Text(
-                          '${m.marks.length} 个标记',
-                          style: TextStyle(color: _teal(context), fontSize: 13),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        if (m.notes.isNotEmpty)
-          _block(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        '会议笔记',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 17,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '编辑笔记',
-                      onPressed: () => _more('notes'),
-                      icon: const Icon(Icons.edit_outlined, size: 19),
-                    ),
-                  ],
-                ),
-                SelectableText(m.notes, style: const TextStyle(height: 1.6)),
-              ],
-            ),
-          ),
-        for (final section in minuteSections.entries)
-          if (_entries(section.key).isNotEmpty)
-            _block(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        section.value.$2,
-                        color: section.key == 'uncertainties'
-                            ? const Color(0xffbf760a)
-                            : _teal(context),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          section.value.$1,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${_entries(section.key).length}',
-                        style: TextStyle(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                  for (final e in _entries(section.key))
-                    _entry(section.key, e, byId),
-                ],
-              ),
-            ),
-        if (localNotes) _status(),
-        if (_editable)
-          Text(
-            'AI 整理结果仅供参考。轻触时间戳回听原音，核对金额、日期和负责人。',
-            style: TextStyle(
-              color: cs.onSurfaceVariant,
-              fontSize: 12,
-              height: 1.5,
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _entry(String section, Map row, Map<String, Segment> byId) {
-    final isAction = section == 'actions';
-    final isDone = row['done'] == true;
-    final hasOwner = isAction || section == 'speakerSummaries';
-    final ownerId = row['ownerId']?.toString() ?? '';
-    final ownerName = row['ownerName']?.toString().trim() ?? '';
-    final owner = ownerId.isEmpty && ownerName.isNotEmpty
-        ? ownerName
-        : _from(ownerId);
-    final due = row['dueText']?.toString().trim() ?? '';
-    final refs = (row['evidenceSegmentIds'] as List? ?? [])
-        .map((key) => byId[key])
-        .whereType<Segment>();
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (isAction)
-            Checkbox(
-              value: isDone,
-              activeColor: _teal(context),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-              onChanged: _canEditMinutes && !_savingAction
-                  ? (v) => _toggleAction(row, v == true)
-                  : null,
-            ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (hasOwner)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      isAction
-                          ? '$owner  ·  ${due.isEmpty ? '期限未定' : due}'
-                          : owner,
-                      style: TextStyle(
-                        color: _teal(context),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                SelectableText(
-                  row['text']?.toString() ?? '',
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    height: 1.55,
-                    color: isDone ? cs.onSurfaceVariant : cs.onSurface,
-                    decoration: isDone ? TextDecoration.lineThrough : null,
-                  ),
-                ),
-                if (refs.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '无原文引用',
-                      style: TextStyle(
-                        color: cs.onSurfaceVariant,
-                        fontSize: 12,
-                      ),
-                    ),
-                  )
-                else
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final s in refs)
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            foregroundColor: _teal(context),
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: () => _listenAt(s.start),
-                          icon: const Icon(
-                            Icons.play_circle_outline_rounded,
-                            size: 16,
-                          ),
-                          label: Text(
-                            _stamp(s.start),
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-          if (_canEditMinutes)
-            IconButton(
-              icon: Icon(
-                Icons.edit_outlined,
-                size: 18,
-                color: cs.onSurfaceVariant,
-              ),
-              tooltip: '编辑条目',
-              onPressed: () => _editMinute(section, entry: row),
-            ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _renameSpeaker(String id) async {
     final name = await _edit(
       '设置发言人姓名',
@@ -1899,9 +1441,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
       allowEmpty: true,
     );
     if (name == null || !mounted || name == (m.names[id] ?? '')) return;
-    if (_processing &&
-        m.minuteMode == MinuteMode.markdown &&
-        !await _prepareTurnEdit()) {
+    if (_processing && !await _prepareTurnEdit()) {
       return;
     }
     m.markTranscriptChanged();
@@ -1941,7 +1481,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     if (target == null || !mounted) return;
     if (!await _confirm(
           '合并本场发言？',
-          '“${_from(source)}”的发言和关联事项将归入“${_from(target)}”。合并只在这场会议中生效，无法撤销。'
+          '“${_from(source)}”的发言将归入“${_from(target)}”。合并只在这场会议中生效，无法撤销。'
               '${_processing ? "\n\n$_pauseNote" : ""}',
           _processing ? '暂停并合并' : '确认合并',
         ) ||
@@ -1951,11 +1491,6 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     if (!await _prepareTurnEdit(confirmed: true)) return;
     for (final s in m.segments) {
       if (s.speaker == source) s.speaker = target;
-    }
-    for (final section in minuteSections.keys) {
-      for (final row in _entries(section)) {
-        if (row['ownerId'] == source) row['ownerId'] = target;
-      }
     }
     m.names.remove(source);
     m.markTranscriptChanged();
@@ -1977,11 +1512,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
         if (_processing && _canEditTurns)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              m.minuteMode == MinuteMode.markdown
-                  ? '生成 Markdown 时会发送发言人显示名。修改姓名将暂停生成，核对后可继续。'
-                  : '纪要生成中，现在就能改名。改名不会暂停生成，也不会把姓名作为标签发给模型。',
-            ),
+            child: const Text('生成 Markdown 时会发送发言人显示名。修改姓名将暂停生成，核对后可继续。'),
           ),
         if (_canEditTurns && pending.isNotEmpty)
           ListTile(
@@ -2231,22 +1762,12 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     s.end = at;
     m.segments.insert(m.segments.indexOf(s) + 1, tail);
     m.markTranscriptChanged();
-    for (final key in minuteSections.keys) {
-      for (final entry in _entries(key)) {
-        final refs = entry['evidenceSegmentIds'];
-        if (refs is List && refs.contains(s.id)) {
-          entry['evidenceSegmentIds'] = [
-            for (final ref in refs) ...[ref, if (ref == s.id) tail.id],
-          ];
-        }
-      }
-    }
     await _save();
   }
 }
 
 class _Transcript extends StatefulWidget {
-  const _Transcript(this.detail, {super.key});
+  const _Transcript(this.detail);
   final _DetailState detail;
 
   @override

@@ -7,17 +7,13 @@ import 'exports.dart';
 import 'models.dart';
 import 'ui/desktop_window.dart';
 
-Future<void> showExportPreview(
-  BuildContext context,
-  Meeting meeting, {
-  MinuteMode mode = MinuteMode.structured,
-}) => showWorkspaceWindow(
-  context,
-  WorkspaceView.export,
-  meeting: meeting,
-  mode: mode,
-  child: ExportOptions(meeting, mode),
-);
+Future<void> showExportPreview(BuildContext context, Meeting meeting) =>
+    showWorkspaceWindow(
+      context,
+      WorkspaceView.export,
+      meeting: meeting,
+      child: ExportOptions(meeting),
+    );
 
 const _formats = {
   'PDF': 'PDF 文档',
@@ -28,8 +24,7 @@ const _formats = {
 };
 
 class ExportOptions extends StatefulWidget {
-  const ExportOptions(this.meeting, this.mode, {super.key});
-  final MinuteMode mode;
+  const ExportOptions(this.meeting, {super.key});
   final Meeting meeting;
 
   @override
@@ -37,7 +32,7 @@ class ExportOptions extends StatefulWidget {
 }
 
 class _ExportOptionsState extends State<ExportOptions> {
-  late final _available = Exports.available(widget.meeting, mode: widget.mode);
+  late final _available = Exports.available(widget.meeting);
   late final _markdown = _available.contains(ExportSection.markdown);
   late final _selected = _markdown ? {ExportSection.markdown} : {..._available};
   late String _format = _markdown ? 'MD' : 'PDF';
@@ -83,12 +78,7 @@ class _ExportOptionsState extends State<ExportOptions> {
       return;
     }
     try {
-      _document = Exports.preview(
-        widget.meeting,
-        _format,
-        sections: _selected,
-        mode: widget.mode,
-      );
+      _document = Exports.preview(widget.meeting, _format, sections: _selected);
     } on FormatException catch (error) {
       _previewError = error.message;
     } catch (_) {
@@ -446,12 +436,7 @@ class _ExportOptionsState extends State<ExportOptions> {
                 Text(_subtitles ? '导出字幕需要勾选逐字稿。' : '请至少勾选一项正文。', style: hint),
               if (details.contains(ExportSection.speakers) &&
                   !_selected.contains(ExportSection.speakers))
-                Text(
-                  _markdown
-                      ? '正文中提到的姓名仍会保留，请在预览中核对。'
-                      : '已隐藏姓名标签和负责人。正文中提到的姓名仍会保留，请在预览中核对。',
-                  style: hint,
-                ),
+                Text('正文中提到的姓名仍会保留，请在预览中核对。', style: hint),
             ],
           ]),
           if (Exports.canDownload) ...[

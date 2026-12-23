@@ -54,7 +54,6 @@ class _BrowserRoutes extends RouterDelegate<Uri>
         ? null
         : {
             'view': _window!.view.name,
-            if (_window!.mode == MinuteMode.markdown) 'mode': 'markdown',
             if (_window!.initialMinutes) 'section': 'minutes',
           },
   );
@@ -76,13 +75,11 @@ class _BrowserRoutes extends RouterDelegate<Uri>
         meeting.pendingReview) {
       return null;
     }
-    final mode = MinuteMode.parse(query['mode']);
     if (query['view'] == WorkspaceView.export.name) {
       return WindowRequest(
         WorkspaceView.export,
         meeting: meeting,
-        mode: mode,
-        child: ExportOptions(meeting, mode),
+        child: ExportOptions(meeting),
       );
     }
     if (query['view'] == WorkspaceView.revision.name &&
@@ -90,12 +87,11 @@ class _BrowserRoutes extends RouterDelegate<Uri>
         !store.running &&
         !store.busy &&
         meeting.status != 'processing' &&
-        meeting.hasMinutes(mode)) {
+        meeting.markdown.isNotEmpty) {
       return WindowRequest(
         WorkspaceView.revision,
         meeting: meeting,
-        mode: mode,
-        child: RevisionPage(meeting: meeting, mode: mode),
+        child: RevisionPage(meeting: meeting),
       );
     }
     return null;

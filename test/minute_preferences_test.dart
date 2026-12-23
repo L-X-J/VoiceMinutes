@@ -41,115 +41,101 @@ void main() {
     local.dispose();
   });
 
-  test(
-    'v1.1.0 rows default to structured even after changing preferences',
-    () async {
-      final source = m.toJson()
-        ..removeWhere(
-          (k, _) => k.startsWith('minuteMode') || k.startsWith('markdown'),
-        );
-      source['checkpoint'] = {'cursor': 0, 'taskId': 'offline'};
-      source['minutes'] = {'summary': 's'};
-      final old = Meeting.fromJson(source, 'library');
-      await local.setMinuteSettings(MinuteMode.markdown, custom);
-      expect(local.modeFor(old), MinuteMode.structured);
-      expect(local.modeFor(m), MinuteMode.markdown);
-      expect(old.checkpoint, source['checkpoint']);
-      expect(old.markdown, isEmpty);
-      expect(old.markdownRevisions, isEmpty);
-      final again = Meeting.fromJson(old.toJson(), 'library');
-      expect(again.toJson(), old.toJson());
-      expect(
-        () => Meeting.fromJson({
-          ...source,
-          'markdownRevisions': [{}],
-        }, 'library'),
-        throwsFormatException,
+  test('v1.1.0 minutes migrate once without disturbing paid speech', () async {
+    final source = m.toJson()
+      ..removeWhere(
+        (k, _) => k.startsWith('minuteMode') || k.startsWith('markdown'),
       );
-    },
-  );
+    source['checkpoint'] = {'cursor': 0, 'taskId': 'offline'};
+    source['minutes'] = {'summary': 's'};
+    final old = Meeting.fromJson(source, 'library');
+    await local.setMinuteSettings(custom);
+    expect(old.checkpoint, source['checkpoint']);
+    expect(old.markdown, '## 会议摘要\n\ns');
+    expect(old.markdownRevisions, isEmpty);
+    final again = Meeting.fromJson(old.toJson(), 'library');
+    expect(again.toJson(), old.toJson());
+    expect(
+      () => Meeting.fromJson({
+        ...source,
+        'markdownRevisions': [{}],
+      }, 'library'),
+      throwsFormatException,
+    );
+  });
 
-  test(
-    'prompt, history and mode survive real encrypted SQLite reopen',
-    () async {
-      FlutterSecureStorage.setMockInitialValues({});
-      final temp = await Directory.systemTemp.createTemp('vm-doc-');
-      addTearDown(() => temp.delete(recursive: true));
-      Future<Store> open() async {
-        final library = Store();
-        await library.init(libraryPath: temp.path);
-        return library;
-      }
+  test('prompt, stale flag and automatic processing consent survive encrypted SQLite reopen', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final temp = await Directory.systemTemp.createTemp('vm-doc-');
+    addTearDown(() => temp.delete(recursive: true));
+    Future<Store> open() async {
+      final library = Store();
+      await library.init(libraryPath: temp.path);
+      return library;
+    }
 
-      final first = await open();
-      expect(first.defaultMinuteMode, MinuteMode.structured);
-      first.meetings.add(m);
-      await first.setMinuteSettings(MinuteMode.markdown, custom);
-      await first.replaceMarkdown(m, document);
-      await first.replaceMinutes(m, {'summary': 'first'});
-      await first.replaceMarkdown(m, 'edited');
-      await first.replaceMinutes(m, {'summary': 'second'});
-      m.markTranscriptChanged();
-      m
-        ..status = 'processing'
-        ..stage = '纪要已生成'
-        ..progress = 1
-        ..minuteMode = MinuteMode.markdown;
-      await first.save();
-      await first.db.close();
-      first.dispose();
-      final bytes = latin1.decode(
-        await File('${temp.path}/v1.db').readAsBytes(),
-      );
-      expect(bytes, isNot(contains('synthetic policy')));
-      expect(bytes, isNot(contains('Test 12345')));
-      final second = await open();
-      final loaded = second.meetings.single;
-      expect(loaded.status, 'ready');
-      expect(loaded.markdown, 'edited');
-      expect(loaded.markdownRevisions.single['markdown'], document);
-      expect(loaded.minutesStale && loaded.markdownStale, isTrue);
-      expect(loaded.revisions.single['minutes']['summary'], 'first');
-      expect(second.defaultMinuteMode, MinuteMode.markdown);
-      expect(second.markdownPrompt, custom);
-      await second.setMinuteSettings(
-        MinuteMode.structured,
-        defaultMarkdownPrompt,
-      );
-      await second.db.close();
-      second.dispose();
-      final last = await open();
-      expect(last.defaultMinuteMode, MinuteMode.structured);
-      expect(last.markdownPrompt, defaultMarkdownPrompt);
-      await last.db.close();
-      last.dispose();
-    },
-  );
+    final original = await open();
+    final rows = await original.db.readAll();
+    final options = rows['_settings']!;
+    options['auto'] = true;
+    options['defaultMinuteMode'] = 'structured';
+    await original.db.replace({'_settings': jsonEncode(options)});
+    await original.db.close();
+    original.dispose();
+
+    final first = await open();
+    expect(first.auto, isFalse);
+    expect(first.migratedAutomatic, isTrue);
+    first.auto = true;
+    first.meetings.add(m);
+    await first.setMinuteSettings(custom);
+    await first.replaceMarkdown(m, document);
+    await first.replaceMarkdown(m, 'edited');
+    m.markTranscriptChanged();
+    m
+      ..status = 'processing'
+      ..stage = '纪要已生成'
+      ..progress = 1;
+    await first.save();
+    await first.db.close();
+    first.dispose();
+    final bytes = latin1.decode(await File('${temp.path}/v1.db').readAsBytes());
+    expect(bytes, isNot(contains('synthetic policy')));
+    expect(bytes, isNot(contains('Test 12345')));
+    final second = await open();
+    expect(second.auto, isTrue);
+    final loaded = second.meetings.single;
+    expect(loaded.status, 'ready');
+    expect(loaded.markdown, 'edited');
+    expect(loaded.markdownRevisions.single['markdown'], document);
+    expect(loaded.markdownStale, isTrue);
+    expect(second.markdownPrompt, custom);
+    await second.setMinuteSettings(defaultMarkdownPrompt);
+    await second.db.close();
+    second.dispose();
+    final last = await open();
+    expect(last.markdownPrompt, defaultMarkdownPrompt);
+    await last.db.close();
+    last.dispose();
+  });
 
   test(
     'atomic changes reject blank prompts, blank documents and storage failure',
     () async {
-      await local.setMinuteSettings(MinuteMode.markdown, custom);
+      await local.setMinuteSettings(custom);
       await local.replaceMarkdown(m, document);
-      await expectLater(
-        local.setMinuteSettings(MinuteMode.structured, '  \n'),
-        throwsFormatException,
-      );
+      await expectLater(local.setMinuteSettings('  \n'), throwsFormatException);
       await expectLater(
         local.replaceMarkdown(m, '  \n'),
         throwsFormatException,
       );
       db.fail = true;
-      await expectLater(
-        local.setMinuteSettings(MinuteMode.structured, 'alternate'),
-        throwsStateError,
-      );
+      await expectLater(local.setMinuteSettings('alternate'), throwsStateError);
       await expectLater(
         local.replaceMarkdown(m, 'alternate'),
         throwsStateError,
       );
       expect(local.markdownPrompt, custom);
-      expect(local.defaultMinuteMode, MinuteMode.markdown);
       expect(m.markdown, document);
       expect(m.markdownRevisions, isEmpty);
       db.fail = false;
@@ -158,7 +144,6 @@ void main() {
       }
       expect(m.markdownRevisions.length, 10);
       expect(m.markdownRevisions.last['markdown'], 'edit 4');
-      expect(m.revisions, isEmpty);
     },
   );
 
@@ -177,7 +162,7 @@ void main() {
     });
     local.key = 'secret-placeholder';
     local.textKey = 'external-placeholder';
-    await local.setMinuteSettings(MinuteMode.markdown, custom);
+    await local.setMinuteSettings(custom);
     await local.replaceMarkdown(m, 'previous');
     await local.replaceMarkdown(m, document);
     await local.backup('synthetic-only', restore: false);
@@ -196,20 +181,19 @@ void main() {
     db.fail = false;
     await target.backup('synthetic-only', restore: true);
     expect(target.markdownPrompt, custom);
-    expect(target.defaultMinuteMode, MinuteMode.markdown);
     expect(target.meetings.single.markdown, document);
     expect(
       target.meetings.single.markdownRevisions.single['markdown'],
       'previous',
     );
-    await target.setMinuteSettings(MinuteMode.structured, 'local');
+    await target.setMinuteSettings('local');
     await target.backup('synthetic-only', restore: true);
     expect(target.markdownPrompt, 'local');
     expect(target.meetings.length, 1);
   });
 
   testWidgets(
-    'per-meeting selection and fee refresh require confirmation, never change default',
+    'Markdown fee and disclosure precede processing without a mode selection',
     (t) async {
       local.key = 'offline-only';
       const wakeLock =
@@ -233,28 +217,21 @@ void main() {
 
       final cancel = local.process(context, m);
       await t.pumpAndSettle();
-      await press('自由 Markdown');
+      expect(find.text('本场纪要模式'), findsNothing);
       expect(find.textContaining('预计输出'), findsOneWidget);
       expect(find.textContaining('发言人显示名'), findsOneWidget);
       expect(find.textContaining('推理强度'), findsOneWidget);
       await press('取消');
       await cancel;
-      expect(m.minuteModeConfirmed, isFalse);
       expect(m.checkpoint, isEmpty);
       final accepted = local.process(context, m);
       await t.pumpAndSettle();
-      await press('自由 Markdown');
       await press('确认处理');
       await accepted;
-      expect(local.defaultMinuteMode, MinuteMode.structured);
-      expect(local.modeFor(m), MinuteMode.markdown);
-      expect(m.minuteModeConfirmed, isTrue);
       expect(m.markdown, isEmpty);
       expect(m.status, 'failed');
-      expect(
-        Meeting.fromJson(jsonDecode(db.rows[m.id]!), 'root').minuteMode,
-        MinuteMode.markdown,
-      );
+      final saved = Meeting.fromJson(jsonDecode(db.rows[m.id]!), 'root');
+      expect(saved.checkpoint['markdownJob']['prompt'], defaultMarkdownPrompt);
     },
   );
 }

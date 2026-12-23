@@ -25,7 +25,7 @@ const _node = TextEndpoint(
 
 Future<void> record(Store local, Meeting m) async {
   final call = local
-      .usageSession(m, MinuteMode.markdown, revision: true)
+      .usageSession(m, revision: true)
       .start(_node, UsageStage.markdown);
   call.absorb({
     'usage': {
@@ -135,7 +135,7 @@ void main() {
       addTearDown(local.dispose);
       final m = _meeting();
       await record(local, m);
-      final session = local.usageSession(m, MinuteMode.structured);
+      final session = local.usageSession(m);
       final noData = session.start(const TextEndpoint(), UsageStage.proofread);
       await noData.finish(UsageStatus.failed);
       expect(m.usage.last.costLabel, '服务商未返回用量');

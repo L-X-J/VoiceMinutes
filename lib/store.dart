@@ -273,19 +273,17 @@ class Store extends ChangeNotifier {
   }
 
   bool promptHintShown = false;
-  void Function(Meeting, MinuteMode, List<UsageRecord>, bool, bool)?
-  onCompleted;
+  void Function(Meeting, List<UsageRecord>, bool, bool)? onCompleted;
 
   // Each actual request has its own ID. Save independently of document
   // application so cancelling, undoing or rejecting a draft keeps its usage.
   UsageSession usageSession(
-    Meeting meeting,
-    MinuteMode mode, {
+    Meeting meeting, {
     bool revision = false,
     void Function(UsageRecord)? onRecord,
   }) => UsageSession(
     meetingId: meeting.id,
-    mode: mode.name,
+    mode: 'markdown',
     revision: revision,
     onRecord: (record) async {
       if (!UsageRecord.upsert(meeting.usage, record)) return;
@@ -303,39 +301,37 @@ class Store extends ChangeNotifier {
   );
   bool usageWriteFailed = false;
 
-  bool shouldShowPromptHint(Meeting meeting, MinuteMode mode) =>
+  bool shouldShowPromptHint(Meeting meeting) =>
       !promptHintShown &&
       !demoIds.contains(meeting.id) &&
       meeting.status == 'ready' &&
-      meeting.hasMinutes(mode) &&
-      (mode != MinuteMode.markdown || meeting.markdown.trim().isNotEmpty);
-  MinuteMode defaultMinuteMode = MinuteMode.structured;
+      meeting.markdown.trim().isNotEmpty;
+
   String markdownPrompt = defaultMarkdownPrompt;
   bool _minuteSettingsConfigured = false;
   Map<String, Object> get _minuteSettings => {
-    'defaultMinuteMode': defaultMinuteMode.name,
+    // Keep the old preference as a record of consent to automatic
+    // processing with the prompt and speaker names.
+    'defaultMinuteMode': 'markdown',
     'markdownPrompt': markdownPrompt,
     'minuteSettingsConfigured': _minuteSettingsConfigured,
   };
 
   void _loadMinuteSettings(Map options) {
     final prompt = options['markdownPrompt'];
-    defaultMinuteMode = MinuteMode.parse(options['defaultMinuteMode']);
     markdownPrompt = prompt is String && prompt.trim().isNotEmpty
         ? prompt
         : defaultMarkdownPrompt;
     _minuteSettingsConfigured =
         options['minuteSettingsConfigured'] == true ||
-        markdownPrompt != defaultMarkdownPrompt ||
-        defaultMinuteMode != MinuteMode.structured;
+        markdownPrompt != defaultMarkdownPrompt;
   }
 
-  Future<void> setMinuteSettings(MinuteMode mode, String prompt) async {
+  Future<void> setMinuteSettings(String prompt) async {
     if (prompt.trim().isEmpty) throw const FormatException('系统提示词不能为空');
     if (busy || _savingPreferences) throw StateError('请等待保存完成');
     final previous = _minuteSettings;
     _savingPreferences = true;
-    defaultMinuteMode = mode;
     markdownPrompt = prompt;
     _minuteSettingsConfigured = true;
     try {
@@ -350,14 +346,6 @@ class Store extends ChangeNotifier {
   }
 
   bool _savingPreferences = false;
-
-  MinuteMode modeFor(Meeting m) =>
-      m.minuteModeConfirmed ||
-          m.minutes.isNotEmpty ||
-          m.markdown.isNotEmpty ||
-          m.checkpoint.isNotEmpty
-      ? m.minuteMode
-      : defaultMinuteMode;
 
   // Only the active, uncommitted text stream. Never saved or backed up.
   final _markdownStream = StringBuffer();
@@ -500,25 +488,6 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> replaceMinutes(Meeting m, Map<String, dynamic> next) async {
-    if (m.status == 'processing' || m.status == 'recording') {
-      throw StateError('会议正在处理');
-    }
-    final before = m.minutes;
-    final stale = m.minutesStale;
-    final history = m.revisions;
-    m.applyMinutes(next);
-    m.minutesStale = stale;
-    try {
-      await save();
-    } catch (_) {
-      m.minutes = before;
-      m.revisions = history;
-      notifyListeners();
-      rethrow;
-    }
-  }
-
   Future<void> replaceMarkdown(Meeting m, String next) async {
     if (m.status == 'processing' || m.status == 'recording' || busy) {
       throw StateError('会议正在处理');
@@ -562,7 +531,7 @@ class Store extends ChangeNotifier {
   // to regenerate a document which has already committed successfully.
   static void _recoverInterrupted(Meeting m) {
     if (m.status != 'processing') return;
-    if (m.progress == 1 && m.hasMinutes(m.minuteMode) && m.stage == '纪要已生成') {
+    if (m.progress == 1 && m.markdown.isNotEmpty && m.stage == '纪要已生成') {
       m.status = 'ready';
       m.error = '';
     } else {
@@ -595,9 +564,9 @@ class Store extends ChangeNotifier {
     final asr = options['asrModel'] as String?;
     final text = options['textModel'] as String?;
     if (asr != null && ModelCatalog.isAsr(asr)) asrModel = asr;
-    // The previous ASR only accepted locally segmented input. An opt-in to
-    // that model must not authorize billing with a different model.
-    if (auto && asr == null) {
+    // Old automatic processing could be limited to anonymous speaker IDs.
+    // Sending display names and a custom prompt requires a fresh opt-in.
+    if (auto && (asr == null || options['defaultMinuteMode'] != 'markdown')) {
       auto = false;
       migratedAutomatic = true;
     }
@@ -750,7 +719,7 @@ class Store extends ChangeNotifier {
       title: '${DateFormat('M月d日 HH:mm').format(DateTime.now())} 会议',
       dir: '$root/$id',
       audioEncrypted: encrypted ?? encryptAudio,
-    )..minuteMode = defaultMinuteMode;
+    );
   }
 
   Future<void> cancelImport() async {
@@ -945,7 +914,6 @@ class Store extends ChangeNotifier {
     Meeting m, {
     bool textOnly = false,
     String? asr,
-    MinuteMode? mode,
     String? prompt,
   }) {
     textOnly = textOnly || m.transcriptionComplete;
@@ -956,33 +924,21 @@ class Store extends ChangeNotifier {
           : '';
       return '$speech文字推理由$textDestination 按实际用量结算，未计入估价';
     }
-    if ((mode ?? modeFor(m)) == MinuteMode.markdown) {
-      final text = Pipeline.markdownEstimate(
-        m,
-        textEndpoint,
-        prompt ?? markdownPrompt,
-      );
-      final speech = textOnly ? 0.0 : ModelCatalog.perMinute(asr ?? asrModel);
-      if (text == null || speech == null) return '暂无完整估价，以百炼账单为准';
-      final total = text + speech * m.ms / 60000;
-      return '预计约 ¥${total.toStringAsFixed(4)}（含提示词及预计输出）';
-    }
-    final rate = textOnly
-        ? ModelCatalog.perMinute(textModel)
-        : ModelCatalog.combinedPerMinute(asr ?? asrModel, textModel);
-    if (rate == null || rate <= 0) return '暂无完整估价，以百炼账单为准';
-    final total = rate * m.ms / 60000;
-    final cost = total < 0.0001
-        ? '不足 ¥0.0001'
-        : '约 ¥${total.toStringAsFixed(4)}';
-    return '按整段估算$cost（约 ¥${rate.toStringAsFixed(5)} / 分钟）';
+    final text = Pipeline.markdownEstimate(
+      m,
+      textEndpoint,
+      prompt ?? markdownPrompt,
+    );
+    final speech = textOnly ? 0.0 : ModelCatalog.perMinute(asr ?? asrModel);
+    if (text == null || speech == null) return '暂无完整估价，以百炼账单为准';
+    final total = text + speech * m.ms / 60000;
+    return '预计约 ¥${total.toStringAsFixed(4)}（含提示词及预计输出）';
   }
 
   Future<void> process(
     BuildContext context,
     Meeting m, {
     bool regenerate = false,
-    MinuteMode? mode,
     bool automatic = false,
     bool resubmit = false,
     bool offline = false,
@@ -1054,10 +1010,8 @@ class Store extends ChangeNotifier {
         selection == ModelCatalog.filetransAsr &&
         remaining >= 300000;
     var compress = isBrowser || (chooseUpload && compressLongAudio);
-    var chosen = mode ?? modeFor(m);
-    bool modelChanged() =>
-        !regenerate &&
-        Pipeline.modelsChanged(m, selection, endpoint.identity, mode: chosen);
+    final modelChanged =
+        !regenerate && Pipeline.modelsChanged(m, selection, endpoint);
     final prompt = markdownPrompt;
     var review = offline;
     if (offline) {
@@ -1079,10 +1033,10 @@ class Store extends ChangeNotifier {
         return;
       }
     } else if (!automatic ||
-        modelChanged() ||
+        modelChanged ||
         tooLong ||
         resubmit ||
-        m.hasMinutes(chosen)) {
+        m.markdown.isNotEmpty) {
       final modelInfo = '${endpoint.model} · 推理强度 ${endpoint.effortLabel}';
       final models = textOnly
           ? '纪要 · $modelInfo'
@@ -1091,13 +1045,10 @@ class Store extends ChangeNotifier {
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, update) {
-            final changed = modelChanged();
-            final markdown = chosen == MinuteMode.markdown;
             final job = m.checkpoint['markdownJob'];
             final snapshot =
-                markdown &&
-                    !regenerate &&
-                    !changed &&
+                !regenerate &&
+                    !modelChanged &&
                     job is Map &&
                     job['prompt'] is String
                 ? job['prompt'] as String
@@ -1106,7 +1057,6 @@ class Store extends ChangeNotifier {
               m,
               textOnly: textOnly || resume,
               asr: selection,
-              mode: chosen,
               prompt: snapshot,
             );
             final summary = [
@@ -1118,12 +1068,9 @@ class Store extends ChangeNotifier {
                 '当前模型最多支持 ${ModelCatalog.maxAudioMinutes(asrModel)} 分钟。本次可改用整场转写，保留原设置。',
               if (m.quiet && !textOnly && !resume)
                 '本机未检测到明显人声，转写可能没有结果且仍会计费。建议先回听录音。',
-              if (m.hasMinutes(chosen))
-                '成功后将覆盖现有纪要（仅${chosen.label}），包括手动修改和对话修订。原版本会保存在该模式的历史中。',
-              if (markdown)
-                '逐字稿、发言人显示名、时间和系统提示词将发送至$target。请确认已获授权。'
-              else if (externalText)
-                '逐字稿与纪要内容将发送至$target。请确认信任该服务且已获授权。',
+              if (m.markdown.isNotEmpty)
+                '生成成功后将替换现有纪要，包括手动修改和对话修订。原文可在历史版本中恢复。',
+              '逐字稿、发言人显示名、时间和系统提示词将发送至$target。请确认已获授权。',
               if (snapshot != prompt) '继续任务会沿用上次的系统提示词。如需使用新提示词，请重新生成。',
               if (isBrowser &&
                   !textOnly &&
@@ -1131,7 +1078,7 @@ class Store extends ChangeNotifier {
                   remaining >= 300000 &&
                   selection == ModelCatalog.filetransAsr)
                 '浏览器将在本地压缩为 MP3 后上传，约 22 MB/小时。请保持页面打开。',
-              if (changed) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
+              if (modelChanged) '已有逐字稿将保留。更换纪要模型可能重新处理文字。',
               if (textOnly)
                 '仅发送文字至$target，无需重新上传或转写录音。'
               else if (resume)
@@ -1157,7 +1104,7 @@ class Store extends ChangeNotifier {
                     ? '继续查询原任务？'
                     : tooLong
                     ? '本次改用整场转写？'
-                    : changed
+                    : modelChanged
                     ? '确认更换处理模型？'
                     : regenerate
                     ? '重新生成纪要？'
@@ -1169,21 +1116,6 @@ class Store extends ChangeNotifier {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('本场纪要模式', style: Theme.of(ctx).textTheme.titleSmall),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 6,
-                        children: [
-                          for (final value in MinuteMode.values)
-                            ChoiceChip(
-                              selected: value == chosen,
-                              label: Text(value.label),
-                              onSelected: (_) => update(() => chosen = value),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
                       Text(models),
                       const SizedBox(height: 8),
                       if (chooseUpload)
@@ -1226,13 +1158,10 @@ class Store extends ChangeNotifier {
       );
       if (accepted != true) return;
     }
-    final changed = !offline && modelChanged();
     if (running || busy || !meetings.contains(m) || !context.mounted) return;
     if (textEndpoint.identity != endpoint.identity) return;
     m.archived = false;
-    m.minuteMode = chosen;
-    m.minuteModeConfirmed = true;
-    if (regenerate) Pipeline.resetMinutes(m, chosen);
+    if (regenerate) Pipeline.resetMinutes(m);
     if (resubmit) m.checkpoint.remove('taskId');
     m.status = 'processing';
     m.error = '';
@@ -1243,7 +1172,6 @@ class Store extends ChangeNotifier {
     final calls = <UsageRecord>[];
     final usage = usageSession(
       m,
-      chosen,
       onRecord: (record) => UsageRecord.upsert(calls, record),
     );
     try {
@@ -1330,7 +1258,7 @@ class Store extends ChangeNotifier {
           await save();
           await updateProgress();
         },
-        allowModelChange: changed,
+        allowModelChange: !offline && modelChanged,
         markdownPrompt: prompt,
         stopAfterTranscription: review,
         onMarkdownDelta: (chunk) {
@@ -1382,7 +1310,7 @@ class Store extends ChangeNotifier {
           completed &&
           !review &&
           onCompleted != null &&
-          shouldShowPromptHint(m, chosen);
+          shouldShowPromptHint(m);
       var saved = true;
       if (hint) promptHintShown = true;
       try {
@@ -1401,7 +1329,7 @@ class Store extends ChangeNotifier {
         _endingCloud = false;
         notifyListeners();
       }
-      if (saved && completed) onCompleted?.call(m, chosen, calls, review, hint);
+      if (saved && completed) onCompleted?.call(m, calls, review, hint);
     }
   }
 

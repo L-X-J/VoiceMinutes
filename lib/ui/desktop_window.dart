@@ -16,7 +16,7 @@ enum WorkspaceView {
 }
 
 /// The browser delegate owns the history entry. Only a local meeting ID,
-/// document mode and view name are used to reconstruct a window on Forward.
+/// settings section and view name are used to reconstruct a window on Forward.
 abstract interface class WorkspaceWindowDelegate {
   Future<void> openWindow(WindowRequest request);
 }
@@ -26,14 +26,12 @@ class WindowRequest {
     this.view, {
     required this.child,
     this.meeting,
-    this.mode = MinuteMode.structured,
     this.initialMinutes = false,
   });
 
   final WorkspaceView view;
   final Widget child;
   final Meeting? meeting;
-  final MinuteMode mode;
   final bool initialMinutes;
   final closed = Completer<void>();
   _DesktopWindowState? _frame;
@@ -51,7 +49,6 @@ Future<void> showWorkspaceWindow(
   WorkspaceView view, {
   required Widget child,
   Meeting? meeting,
-  MinuteMode mode = MinuteMode.structured,
   bool initialMinutes = false,
 }) async {
   // Handles rapid double activation before the next frame draws the barrier.
@@ -66,7 +63,6 @@ Future<void> showWorkspaceWindow(
         view,
         child: child,
         meeting: meeting,
-        mode: mode,
         initialMinutes: initialMinutes,
       ),
     );

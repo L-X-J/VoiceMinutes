@@ -21,7 +21,7 @@ void main() {
           ModelCatalog.defaultAsr,
           ModelCatalog.defaultText,
         ),
-        closeTo(.004061, 1e-8),
+        closeTo(.001981, 1e-8),
       );
       expect(catalog.asr, [
         'qwen-audio-3.1-asr-flash-filetrans',
@@ -50,7 +50,7 @@ void main() {
       );
       expect(
         ModelCatalog.combinedPerMinute(ModelCatalog.flashAsr, 'qwen-plus'),
-        closeTo(.004061, 1e-8),
+        closeTo(.001981, 1e-8),
       );
       expect(
         ModelCatalog.combinedPerMinute(
@@ -73,7 +73,7 @@ void main() {
           ModelCatalog.understandingAsr,
           'qwen-plus',
         ),
-        closeTo(.008297, 1e-8),
+        closeTo(.006217, 1e-8),
       );
     },
   );

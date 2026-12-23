@@ -26,7 +26,6 @@ dependencies:
   url_launcher: ^6.3.2
   intl: any
   http: ^1.5.0
-  adk_dart: 2026.12.12
   web: ^1.1.2
   pdf: ^3.11.3
   archive: ^4.0.7

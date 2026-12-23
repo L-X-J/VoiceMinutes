@@ -258,7 +258,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     // The library outlives the detail route, including when the user switches
     // meetings while a background job finishes. Resolve the active navigator
     // again when the user taps an action.
-    store.onCompleted = (meeting, mode, calls, transcriptionOnly, hint) async {
+    store.onCompleted = (meeting, calls, transcriptionOnly, hint) async {
       // A notice hidden behind a desktop route could expire before the
       // user sees it. Deliver it after the active document window closes.
       if (isBrowser) {
@@ -271,7 +271,6 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
       showTaskNotice(
         context,
         meeting,
-        mode,
         calls,
         transcriptionOnly,
         hint,
@@ -305,7 +304,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
             await record();
           } else {
             if (store.migratedAutomatic) {
-              toast(context, '原模型已不在可选列表，自动处理已暂停。请在设置中核对模型和费用后重新开启。');
+              toast(context, '自动处理已暂停。请在设置中核对模型、费用及发送给文字服务的提示词和发言人信息后重新开启。');
             }
             final pending = _pending;
             if (pending != null) {
@@ -593,13 +592,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     return store.meetings.where((m) {
       if (m.status == 'recording') return false;
       if (!library && !all) return !m.archived;
-      if (filter == '待办事项' &&
-          !(m.minutes['actions'] as List? ?? []).whereType<Map>().any(
-            (item) => item['done'] != true,
-          )) {
-        return false;
-      }
-      final hasMinutes = m.minutes.isNotEmpty || m.markdown.isNotEmpty;
+      final hasMinutes = m.markdown.isNotEmpty;
       if (filter == '收藏' && !m.favorite ||
           filter == '已有纪要' && !hasMinutes ||
           filter == '待处理' && (hasMinutes || m.archived) ||
@@ -613,7 +606,6 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
             m.notes,
             ...m.tags,
             ...m.names.values,
-            m.minutes.toString(),
             m.markdown,
           ].join(' ').toLowerCase().contains(q) ||
           m.segments.any(

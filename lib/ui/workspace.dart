@@ -303,7 +303,6 @@ extension _Workspace on _LibraryState {
               for (final (value, label, icon) in const [
                 ('全部', '会议记录', Icons.history_rounded),
                 ('收藏', '我的收藏', Icons.star_outline_rounded),
-                ('待办事项', '待办事项', Icons.check_box_outlined),
                 ('已存档', '已存档', Icons.inventory_2_outlined),
               ])
                 ListTile(

@@ -4,7 +4,6 @@ import 'package:offline_asr_module/model_directory.dart';
 import 'package:offline_asr_module/offline_asr.dart';
 
 import '../platforms/model_files.dart';
-import 'minutes.dart' show Json;
 import 'model_manifest.dart';
 import 'offline_models.dart';
 import 'text_endpoint.dart' show ProcessingFailure;
@@ -36,7 +35,7 @@ Future<OfflineAsrResult> recognizeLocally(
   );
 }
 
-List<Json> localTurns(OfflineAsrResult result, int durationMs) {
+List<Map<String, dynamic>> localTurns(OfflineAsrResult result, int durationMs) {
   if ((result.durationSeconds * 1000 - durationMs).abs() > 1) {
     throw const ProcessingFailure('本机转写时长与录音不符，请重试');
   }

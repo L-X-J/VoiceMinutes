@@ -30,32 +30,7 @@ Meeting _meeting() =>
           text: '逐字稿原文',
         ),
       ]
-      ..minutes = {
-        'summary': '公布 *进度*',
-        'decisions': [
-          {
-            'text': '维持排期',
-            'evidenceSegmentIds': ['e1'],
-          },
-        ],
-        'actions': [
-          {
-            'text': '完成复核',
-            'ownerId': 'S1',
-            'ownerName': '过期姓名',
-            'dueText': '周四',
-          },
-        ],
-        'uncertainties': [
-          {'text': '日期未定'},
-        ],
-        'proposals': [
-          {'text': '讨论方案'},
-        ],
-        'speakerSummaries': [
-          {'text': '发言摘要内容', 'ownerName': '外部顾问'},
-        ],
-      };
+      ..markdown = '公布 *进度*\n\n维持排期';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -65,20 +40,10 @@ void main() {
     final original = jsonEncode(m);
     const content = {
       ExportSection.notes: '仅个人可见的笔记',
-      ExportSection.summary: '公布 *进度*',
-      ExportSection.decisions: '维持排期',
-      ExportSection.actions: '完成复核',
-      ExportSection.proposals: '讨论方案',
-      ExportSection.uncertainties: '日期未定',
-      ExportSection.speakerSummaries: '发言摘要内容',
+      ExportSection.markdown: '公布 进度',
       ExportSection.transcript: '逐字稿原文',
     };
-    expect(
-      Exports.available(m),
-      unorderedEquals(
-        ExportSection.values.where((s) => s != ExportSection.markdown),
-      ),
-    );
+    expect(Exports.available(m), unorderedEquals(ExportSection.values));
     for (final section in content.keys) {
       final doc = Exports.preview(m, 'TXT', sections: {section});
       final text = utf8.decode(await doc.bytes());
@@ -113,12 +78,12 @@ void main() {
 
   test('预览只包含勾选的内容，导出快照不会读取预览后修改的会议', () async {
     final m = _meeting();
-    final selected = {ExportSection.summary, ExportSection.decisions};
+    final selected = {ExportSection.markdown};
     final docs = [
       for (final format in ['PDF', 'DOCX', 'MD', 'TXT'])
         Exports.preview(m, format, sections: selected),
     ];
-    m.minutes['summary'] = '修改后的私密内容';
+    m.markdown = '修改后的私密内容';
     selected.addAll(ExportSection.values);
 
     for (final doc in docs) {
@@ -145,40 +110,15 @@ void main() {
           }
         default:
           expect(utf8.decode(data), preview);
-          if (doc.type == 'MD') expect(preview, contains(r'\*进度\*'));
+          if (doc.type == 'MD') expect(preview, contains('*进度*'));
       }
     }
-  });
-
-  test('引用只显示时间，可单独去除；发言人和手填负责人受同一开关控制', () async {
-    final m = _meeting();
-    final selected = {
-      ExportSection.decisions,
-      ExportSection.actions,
-      ExportSection.speakerSummaries,
-      ExportSection.evidence,
-      ExportSection.speakers,
-    };
-    final text = utf8.decode(await Exports.bytes(m, 'TXT', sections: selected));
-    expect(text, contains('原音    00:00:08'));
-    expect(text, contains('负责人    小陈'));
-    expect(text, contains('外部顾问'));
-    expect(text, isNot(contains('过期姓名')));
-    expect(text, isNot(contains('逐字稿原文')));
-    selected.removeAll({ExportSection.speakers, ExportSection.evidence});
-    final hidden = utf8.decode(
-      await Exports.bytes(m, 'TXT', sections: selected),
-    );
-    expect(hidden, isNot(contains('00:00:08')));
-    expect(hidden, isNot(contains('小陈')));
-    expect(hidden, isNot(contains('外部顾问')));
-    expect(hidden, contains('期限    周四'));
   });
 
   test('字幕必须明确勾选逐字稿，可隐藏发言人和文件名中的标题', () async {
     final m = _meeting();
     expect(
-      () => Exports.preview(m, 'SRT', sections: {ExportSection.summary}),
+      () => Exports.preview(m, 'SRT', sections: {ExportSection.markdown}),
       throwsFormatException,
     );
     final doc = Exports.preview(m, 'SRT', sections: {ExportSection.transcript});
@@ -215,21 +155,22 @@ void main() {
     await tap(tester, '导出');
   }
 
-  testWidgets('窄屏可只选摘要，返回修改选择不丢失，切换字幕不会自动恢复逐字稿', (tester) async {
+  testWidgets('窄屏可只选 Markdown，返回修改选择不丢失，切换字幕不会自动恢复逐字稿', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final m = _meeting();
     final original = jsonEncode(m);
     await open(tester, m);
-    await tap(tester, '全部取消');
+    await tap(tester, 'PDF');
+    await tap(tester, 'Markdown 正文');
     await tap(tester, '预览文件');
     expect(find.text('导出预览'), findsNothing);
-    await tap(tester, '会议摘要');
+    await tap(tester, 'Markdown 正文');
     await tap(tester, '预览文件');
     expect(find.text('导出预览'), findsOneWidget);
     expect(find.text('会议记录.pdf'), findsOneWidget);
-    expect(find.text('公布 *进度*'), findsOneWidget);
+    expect(find.text('公布 进度'), findsOneWidget);
     expect(find.text('逐字稿原文'), findsNothing);
     expect(find.text('导出并分享'), findsOneWidget);
     await tester.tap(find.byTooltip('调整导出内容'));
@@ -248,25 +189,21 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, 'MD');
     await tap(tester, '预览文件');
-    expect(find.textContaining(r'公布 \*进度\*'), findsOneWidget);
+    expect(find.textContaining('公布 *进度*'), findsOneWidget);
     expect(jsonEncode(m), original);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('仅手填的待办可预览，缺少逐字稿时禁止导出字幕', (tester) async {
+  testWidgets('仅手写的 Markdown 可预览，缺少逐字稿时禁止导出字幕', (tester) async {
     final m = _meeting()
       ..segments.clear()
-      ..minutes = {
-        'actions': [
-          {'text': '手填事项', 'ownerName': '手填负责人'},
-        ],
-      };
+      ..markdown = '- 手填事项（手填负责人）';
     await open(tester, m);
     await tap(tester, 'SRT');
     expect(find.textContaining('暂无可导出的字幕'), findsOneWidget);
     await tap(tester, 'DOCX');
     await tap(tester, '预览文件');
-    expect(find.text('内部报告.docx'), findsOneWidget);
+    expect(find.text('会议记录.docx'), findsOneWidget);
     expect(find.textContaining('手填事项'), findsOneWidget);
     expect(find.textContaining('手填负责人'), findsOneWidget);
     expect(find.text('逐字稿'), findsNothing);
@@ -288,6 +225,8 @@ void main() {
           ),
       ]);
     await open(t, meeting);
+    await tap(t, 'PDF');
+    await tap(t, '全选');
     final window = find.byKey(const ValueKey('export-window'));
     expect(t.getSize(window).width, lessThanOrEqualTo(1024 * .92));
     expect(t.getSize(window).height, lessThanOrEqualTo(768 * .9));
@@ -313,10 +252,10 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tap(t, '会议摘要');
+    await tap(t, 'Markdown 正文');
     await tap(t, 'MD');
     expect(find.text('会议记录.md'), findsOneWidget);
-    expect(find.textContaining(r'公布 \*进度\*'), findsOneWidget);
+    expect(find.textContaining('公布 *进度*'), findsOneWidget);
     expect(find.textContaining('逐字稿原文'), findsNothing);
     t.view.physicalSize = const Size(390, 844);
     await t.pumpAndSettle();
@@ -357,11 +296,7 @@ void main() {
               autofocus: true,
               onPressed: () {
                 for (var i = 0; i < 2; i++) {
-                  showExportPreview(
-                    context,
-                    meeting,
-                    mode: MinuteMode.markdown,
-                  );
+                  showExportPreview(context, meeting);
                 }
               },
               child: const Text('导出'),

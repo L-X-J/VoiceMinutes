@@ -16,9 +16,9 @@ enum UsageStage {
   decisions('提取决议和提案'),
   actions('提取待办'),
   verify('核查原文证据'),
-  merge('汇总结构化纪要'),
+  merge('汇总旧版纪要'),
   markdownPart('Markdown 分段整理'),
-  markdown('自由 Markdown'),
+  markdown('Markdown 纪要'),
   markdownMerge('汇总 Markdown 纪要'),
   revision('对话修订');
 

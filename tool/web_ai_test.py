@@ -1,4 +1,4 @@
-"""Exercise the real browser transport, encoder worker and ADK with mocked HTTP.
+"""Exercise the real browser transport, encoder worker and Markdown probe with mocked HTTP.
 
 Run from the repository root with Dart, Playwright and Chromium installed.
 The Playwright route intercepts *all* requests, including the artificial localhost
@@ -90,9 +90,8 @@ def mock(route, probe, counts, long):
     if url == "https://text.example.invalid/v1/chat/completions":
         counts["custom"] += 1
         assert req.headers["authorization"] == "Bearer mock"
-        text = json.dumps({"decisions": [
-            {"text": "同意周五发布。", "evidenceSegmentIds": ["t0"]},
-        ], "proposals": []})
+        assert "response_format" not in req.post_data_json
+        text = "同意周五发布。"
         chunk = json.dumps({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}]})
         return route.fulfill(headers=cors, content_type="text/event-stream",
                              body="data: " + chunk + "\n\ndata: [DONE]\n\n")
@@ -119,7 +118,7 @@ def run(probe, long):
         else:
             page.goto(origin)
             page.wait_for_function("document.title === 'passed'", timeout=90000)
-        assert counts == {"policy": 1, "upload": 1, "submit": 1, "poll": 2, "result": 2, "custom": 2}
+        assert counts == {"policy": 1, "upload": 1, "submit": 1, "poll": 2, "result": 2, "custom": 1}
         print(browser.version, counts)
         browser.close()
 

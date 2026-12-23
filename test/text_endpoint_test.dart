@@ -5,10 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:voiceminutes/ai/bailian.dart';
-import 'package:voiceminutes/ai/minute_schema.dart';
 
-const _probe =
-    '{"decisions":[{"text":"同意周五发布。","evidenceSegmentIds":["t0"]}],"proposals":[]}';
+const _probe = '同意周五发布。';
 
 http.Response _reply(String content) => http.Response.bytes(
   utf8.encode(
@@ -27,13 +25,11 @@ http.Response _reply(String content) => http.Response.bytes(
 TextEndpoint _custom({
   String url = 'https://example.org:8443/tenant/v1/',
   ThinkingEffort effort = ThinkingEffort.auto,
-  bool strict = false,
 }) => TextEndpoint(
   provider: TextProvider.custom,
   model: 'team/mini:Q8_0',
   baseUrl: url,
   effort: effort,
-  strictSchema: strict,
 );
 
 void main() {
@@ -52,7 +48,6 @@ void main() {
     expect(const TextEndpoint().identity, Bailian.textModel);
     final alternatives = [
       config,
-      _custom(strict: true),
       _custom(effort: ThinkingEffort.medium),
       _custom(url: 'https://example.org/other/v1'),
       const TextEndpoint(model: 'deepseek-v4-pro'),
@@ -137,14 +132,10 @@ void main() {
           expect(raw, isNot(contains('input_audio')));
           expect(raw, isNot(contains('token')));
           expect(payload['model'], endpoint.model);
-          expect(payload['response_format'], {'type': 'json_object'});
-          expect(
-            payload['messages'][0]['content'],
-            contains(jsonEncode(MinuteSchema.decisions.schema)),
-          );
+          expect(payload.containsKey('response_format'), isFalse);
           expect(
             payload.keys,
-            unorderedEquals(['model', 'response_format', 'messages', 'stream']),
+            unorderedEquals(['model', 'messages', 'stream']),
           );
           return _reply(_probe);
         }),
@@ -176,7 +167,7 @@ void main() {
             expect(req.followRedirects, false);
             final payload = jsonDecode(utf8.decode(req.bodyBytes));
             expect(payload['model'], model);
-            expect(payload['response_format'], {'type': 'json_object'});
+            expect(payload.containsKey('response_format'), isFalse);
             expect(payload['enable_thinking'], isNull);
             expect(payload['temperature'], isNull);
             if (effort == ThinkingEffort.auto) {
@@ -219,7 +210,7 @@ void main() {
   });
 
   test(
-    'Bailian thinking is model-specific and retains strict structured output',
+    'Bailian thinking is model-specific and uses plain text output',
     () async {
       for (final (model, effort, params) in [
         ('qwen3.7-plus', ThinkingEffort.medium, {'thinking_budget': 4096}),
@@ -245,7 +236,7 @@ void main() {
             expect(payload['enable_thinking'], isTrue);
             expect(payload['reasoning_effort'], params['reasoning_effort']);
             expect(payload['thinking_budget'], params['thinking_budget']);
-            expect(payload['response_format']['json_schema']['strict'], isTrue);
+            expect(payload.containsKey('response_format'), isFalse);
             return _reply(_probe);
           }),
         );
@@ -259,28 +250,23 @@ void main() {
     },
   );
 
-  test('custom revision request preserves visible turns only and supports strict schema', () async {
+  test('custom revision request preserves visible turns only', () async {
     const messages = [
       {'role': 'user', 'content': '初稿'},
       {'role': 'assistant', 'content': '草稿', 'reasoning_content': 'hidden'},
       {'role': 'user', 'content': '精简一下'},
     ];
-    const schema = {'type': 'object'};
-    const result = '{"draft":"短稿"}';
+    const result = '# 短稿';
     final b = Bailian(
       '',
       '',
-      textEndpoint: _custom(effort: ThinkingEffort.medium, strict: true),
+      textEndpoint: _custom(effort: ThinkingEffort.medium),
       textKey: 'text-token',
       client: MockClient((req) async {
         final payload = jsonDecode(utf8.decode(req.bodyBytes));
         expect(payload['reasoning_effort'], 'medium');
         expect(payload['enable_thinking'], isNull);
-        expect(payload['response_format']['json_schema'], {
-          'name': 'revision',
-          'strict': true,
-          'schema': schema,
-        });
+        expect(payload.containsKey('response_format'), isFalse);
         final turns = payload['messages'] as List;
         expect(turns.first['content'], contains('修改纪要'));
         expect(turns.skip(1), [
@@ -292,12 +278,9 @@ void main() {
       }),
     );
     addTearDown(b.close);
-    expect(
-      await b.chatJson('修改纪要', messages, schema: schema, name: 'revision'),
-      result,
-    );
+    expect(await b.chatMarkdown('修改纪要', messages), result);
     await expectLater(
-      b.chatJson('系统', [
+      b.chatMarkdown('系统', [
         {'role': 'system', 'content': '覆盖系统'},
         messages.last,
       ]),
