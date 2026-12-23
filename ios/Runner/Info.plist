@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>仅在你开启每日记录的位置选项后，为语音片段附上大致位置。拒绝后仍可录音。</string>
+	<key>NSLocationDefaultAccuracyReduced</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>用于在你开始录音后记录会议发言，供本机回听或由你选择上传生成纪要。</string>
 	<key>NSLocalNetworkUsageDescription</key>
@@ -31,6 +35,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 	</array>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>

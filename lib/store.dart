@@ -12,6 +12,7 @@ import 'ai/catalog.dart';
 import 'ai/offline_models.dart';
 import 'ai/text_endpoint.dart';
 import 'import_progress.dart';
+import 'journal/journal.dart';
 import 'models.dart';
 import 'pipeline.dart';
 import 'platforms/bridge.dart';
@@ -190,6 +191,22 @@ Future<void> chooseAudioEncryption(BuildContext context, bool enabled) async {
 
 class Store extends ChangeNotifier {
   late Vault db;
+  late final journal = Journal(this)..addListener(_journalChanged);
+  var _journalState = (false, false);
+
+  void _journalChanged() {
+    final next = (journal.occupied, journal.active);
+    if (_journalState == next) return;
+    _journalState = next;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    journal.dispose();
+    super.dispose();
+  }
+
   late String root;
   String key = '', workspace = '';
   bool auto = false, notice = false, busy = false;
@@ -545,7 +562,7 @@ class Store extends ChangeNotifier {
     _active?.cancel();
   }
 
-  bool get running => _active != null || _endingCloud;
+  bool get running => _active != null || _endingCloud || journal.occupied;
   Meeting? recording;
   String micState = 'idle', micError = '';
   double level = 0;
@@ -569,6 +586,8 @@ class Store extends ChangeNotifier {
     root = '$path/audio';
     db = await Vault.open(path);
     final rows = await db.readAll();
+    journal.restore(rows);
+    if (supportsOfflineModels) await journal.recover();
     final options = rows.remove('_settings') ?? {};
     offlineIntroShown = options['offlineIntroShown'] == true;
     onboarded =
@@ -683,15 +702,25 @@ class Store extends ChangeNotifier {
         'workspace': workspace,
         'notice': notice,
       }),
+      ...journal.records(),
       for (final m in meetings) m.id: jsonEncode(m.toJson()),
     };
-    final write = (_queue ?? Future<void>.value()).then((_) async {
+    return _serializeWrite(() async {
       await db.replace(records);
       if (usageWriteFailed) {
         usageWriteFailed = false;
         notifyListeners();
       }
     });
+  }
+
+  Future<void> saveJournal(
+    Map<String, String> rows, [
+    List<String> deleted = const [],
+  ]) => _serializeWrite(() => db.patch(rows, deleted));
+
+  Future<void> _serializeWrite(Future<void> Function() task) {
+    final write = (_queue ?? Future<void>.value()).then((_) => task());
     final tail = write.catchError((_) {});
     _queue = tail;
     return write.whenComplete(() {
@@ -857,6 +886,16 @@ class Store extends ChangeNotifier {
       final data =
           snapshot ?? (await audio.invokeMapMethod<String, dynamic>('status'))!;
       if (epoch != _micEpoch) return null;
+      if (data['journal'] == true) {
+        // An Android activity may be recreated while its service still owns
+        // the microphone. A fresh UI must never silently extend consent.
+        if (!journal.active && !journal.changing) {
+          if (data['state'] != 'idle') await audio.invokeMethod('stop');
+          await audio.invokeMethod('ack');
+          journal.error = '上次长录音已中断，已保存的语音仍可查看';
+        }
+        return null;
+      }
       final dir = data['dir'] as String? ?? '';
       if (dir.isEmpty) return null;
       // Android canonicalizes /data/user/0 to /data/data on some devices.
@@ -892,7 +931,13 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> start({bool? encrypted}) async {
-    if (busy || recording != null || changingEncryption) return;
+    if (busy ||
+        recording != null ||
+        changingEncryption ||
+        journal.active ||
+        journal.changing) {
+      return;
+    }
     busy = true;
     busyLabel = '正在启动麦克风';
     final m = _fresh(encrypted)..status = 'recording';

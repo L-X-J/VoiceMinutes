@@ -1,14 +1,61 @@
 import AVFoundation
 import Foundation
+import Flutter
+
+// Confined to AudioEngine.queue. Never write microphone input before VAD.
+final class JournalInput {
+  private var pcm = Data()
+  private var epoch = 0, start = 0
+  private var tail: [String: Any]?
+  private(set) var bytes = 0
+  var stopped = false
+  var location: (lat: Double, lon: Double, time: Date)?
+
+  func append(_ data: Data) throws {
+    guard pcm.count + data.count <= 30_000 * 32 else {
+      throw AudioProblem("长录音处理超时，已停止麦克风")
+    }
+    if pcm.isEmpty { start = Int(Date().timeIntervalSince1970 * 1000) - data.count / 32 }
+    pcm.append(data)
+    bytes += data.count
+  }
+
+  private func take() -> [String: Any] {
+    var result: [String: Any] = ["pcm": FlutterStandardTypedData(bytes: pcm), "start": start, "epoch": epoch]
+    if let location, abs(location.time.timeIntervalSinceNow) <= 300 {
+      result["lat"] = location.lat
+      result["lon"] = location.lon
+    }
+    pcm = Data()
+    return result
+  }
+
+  func pause() throws {
+    if !pcm.isEmpty {
+      guard tail == nil else { throw AudioProblem("长录音处理超时，已停止麦克风") }
+      tail = take()
+    }
+    epoch += 1
+  }
+
+  func drain() -> [[String: Any]] {
+    defer { tail = nil }
+    return [tail, take()].compactMap { $0 }
+  }
+}
 
 // Keep one converter per stream so fractional sample positions survive buffer boundaries.
 final class PCMWriter {
   private let converter: AVAudioConverter
   private let output: AVAudioPCMBuffer
-  private let vault: AudioVault
+  private let append: (Data) throws -> Void
   private(set) var level = 0.0
 
-  init(format: AVAudioFormat, vault: AudioVault) throws {
+  convenience init(format: AVAudioFormat, vault: AudioVault) throws {
+    try self.init(format: format, append: vault.append)
+  }
+
+  init(format: AVAudioFormat, append: @escaping (Data) throws -> Void) throws {
     guard format.sampleRate > 0, format.channelCount > 0,
           let mono = AVAudioFormat(
             commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: false),
@@ -18,7 +65,7 @@ final class PCMWriter {
     converter.downmix = format.channelCount > 1
     self.converter = converter
     self.output = buffer
-    self.vault = vault
+    self.append = append
   }
 
   // A nil input drains the converter at pause, stop, or EOF. It does not seal
@@ -47,7 +94,7 @@ final class PCMWriter {
           for i in stride(from: 0, to: count, by: 4) { peak = max(peak, abs(Int(samples[i]))) }
           level = Double(peak) / 32768
         }
-        try vault.append(Data(bytes: samples, count: count * 2))
+        try append(Data(bytes: samples, count: count * 2))
       }
       if status != .haveData || count == 0 { return }
     } while true
@@ -63,6 +110,9 @@ final class AudioEngine {
   private var capture: AVAudioEngine?
   private var writer: PCMWriter?
   private var vault: AudioVault?
+  private(set) var journal: JournalInput?
+  private var active: Bool { vault != nil || journal?.stopped == false }
+  var onJournalCapture: ((Bool) -> Void)?
   private var micError = ""
   private var lastDir = ""
   private var savedMs = 0
@@ -104,34 +154,38 @@ final class AudioEngine {
 
   func status() -> [String: Any] {
     [
-      "state": vault == nil ? "idle" : capture == nil ? "paused" : "recording",
-      "dir": lastDir, "ms": vault?.ms ?? savedMs, "level": writer?.level ?? 0, "error": micError,
+      "journal": journal != nil,
+      "state": !active ? "idle" : capture == nil ? "paused" : "recording",
+      "dir": lastDir, "ms": journal.map { $0.bytes / 32 } ?? vault?.ms ?? savedMs, "level": writer?.level ?? 0, "error": micError,
     ]
   }
 
   func acknowledge() {
-    guard vault == nil else { return }
+    guard !active else { return }
+    journal = nil
     lastDir = ""
     savedMs = 0
     micError = ""
   }
 
-  func start(folder: URL, encrypted: Bool) throws {
-    guard vault == nil, lastDir.isEmpty else { throw AudioProblem("请先保存当前录音") }
+  func start(folder: URL, encrypted: Bool, daily: Bool = false) throws {
+    guard !active, lastDir.isEmpty else { throw AudioProblem("请先保存当前录音") }
     stopPlayer()
-    vault = try AudioVault.create(folder, encrypted: encrypted)
+    if daily { journal = JournalInput() }
+    else { vault = try AudioVault.create(folder, encrypted: encrypted) }
     do {
       try resume()
       lastDir = folder.path
     } catch {
       vault = nil
-      try? FileManager.default.removeItem(at: folder)
+      journal = nil
+      if !daily { try? FileManager.default.removeItem(at: folder) }
       throw error
     }
   }
 
   func resume() throws {
-    guard let vault, capture == nil else { return }
+    guard active, capture == nil else { return }
     do {
       try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
       try session.setActive(true)
@@ -141,7 +195,10 @@ final class AudioEngine {
       guard session.isInputAvailable, format.channelCount > 0, format.sampleRate > 0 else {
         throw AudioProblem("没有可用的麦克风")
       }
-      let converter = try PCMWriter(format: format, vault: vault)
+      let converter: PCMWriter
+      if let journal { converter = try PCMWriter(format: format, append: journal.append) }
+      else if let vault { converter = try PCMWriter(format: format, vault: vault) }
+      else { throw AudioProblem("录音已结束") }
       node.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self, weak engine] buffer, _ in
         // AVAudioEngine owns the tap buffer. Copy it before leaving the callback.
         guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength)
@@ -171,6 +228,7 @@ final class AudioEngine {
       engine.prepare()
       try engine.start()
       capture = engine
+      if journal != nil { onJournalCapture?(true) }
       writer = converter
       micError = ""
     } catch {
@@ -184,16 +242,25 @@ final class AudioEngine {
     capture = nil
     engine.inputNode.removeTap(onBus: 0)
     engine.stop()
-    do { try writer?.consume(nil) }
+    do { try writer?.consume(nil); try journal?.pause() }
     catch { micError = "录音中断，已保留写入的片段" }
     writer = nil
+    if let journal {
+      journal.location = nil
+      onJournalCapture?(false)
+    }
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
   }
 
   func stop(reason: String = "") {
-    guard let vault else { return }
+    guard active else { return }
     pause()
+    if let journal {
+      journal.stopped = true
+      onJournalCapture = nil
+    }
     if !reason.isEmpty { micError = reason }
+    guard let vault else { return }
     do { try vault.finish() }
     catch { micError = "录音未完整写入，请检查存储空间。已保留写入的片段" }
     savedMs = vault.committedMs
@@ -225,7 +292,7 @@ final class AudioEngine {
   }
 
   func play(folder: URL, offset: Int, speed: Double) throws {
-    guard vault == nil else { throw AudioProblem("请先结束录音再回听") }
+    guard !active else { throw AudioProblem("请先结束录音再回听") }
     stopPlayer()
     let source = try AudioVault.open(folder)
     end = try source.duration()

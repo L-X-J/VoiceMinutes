@@ -74,6 +74,8 @@ Future<String> initializeLibrary() async {
   return 'browser';
 }
 
+Future<bool> hasClip(String path) async => false;
+
 Future<void> removeAudio(String path) async {
   await _remove(path.toJS).toDart;
 }

@@ -22,6 +22,7 @@ private const val RESUME = "vm.resume"
 private const val STOP = "vm.stop"
 
 internal object Mic {
+    @Volatile var journal: JournalInput? = null
     @Volatile var state = "idle"
     @Volatile var level = 0.0
     @Volatile var error: String? = null
@@ -48,6 +49,7 @@ internal object Mic {
     fun acknowledge(context: Context) {
         check(state == "idle" && finished.count == 0L)
         prefs(context).edit().remove("current").commit()
+        journal = null
         dir = ""
         ms = 0L
         error = null
@@ -55,10 +57,13 @@ internal object Mic {
 
     fun status(context: Context): Map<String, Any?> {
         initialize(context)
-        return mapOf("state" to state, "dir" to dir, "ms" to ms, "level" to level, "error" to error)
+        // The in-memory queue is gone after process death. The marker still
+        // identifies an interrupted journal session so the UI can report it.
+        val daily = journal != null || dir.substringAfterLast('/').let { it.length == 32 && it.startsWith("journal_") }
+        return mapOf("journal" to daily, "state" to state, "dir" to dir, "ms" to ms, "level" to level, "error" to error)
     }
 
-    fun begin(context: Context, folder: File, encrypted: Boolean = true) {
+    fun begin(context: Context, folder: File, encrypted: Boolean = true, daily: Boolean = false, location: Boolean = false) {
         synchronized(this) {
             initialize(context)
             if (state != "idle" || finished.count != 0L || dir.isNotBlank()) {
@@ -67,6 +72,7 @@ internal object Mic {
             error = null
             ms = 0
             stopping = false
+            journal = if (daily) JournalInput() else null
             dir = folder.path
             started = CountDownLatch(1)
             finished = CountDownLatch(1)
@@ -74,7 +80,7 @@ internal object Mic {
             try {
                 if (!prefs(context).edit().putString("current", dir).commit()) throw AudioProblem("无法保存录音状态")
                 context.startForegroundService(Intent(context, RecordingService::class.java).setAction(BEGIN)
-                    .putExtra("encrypted", encrypted))
+                    .putExtra("encrypted", encrypted).putExtra("location", daily && location))
             } catch (e: Exception) {
                 done("无法启动录音，请在应用前台重试")
                 acknowledge(context)
@@ -135,14 +141,29 @@ class RecordingService : Service() {
             BEGIN -> if (worker == null) {
                 try {
                     manager.createNotificationChannel(NotificationChannel(CHANNEL, "正在录音", NotificationManager.IMPORTANCE_LOW))
+                    val provider = if (intent.getBooleanExtra("location", false) &&
+                        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    ) JournalInput.availableProvider(this) else null
                     if (Build.VERSION.SDK_INT >= 30) {
-                        startForeground(NOTE, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                        val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        try {
+                            startForeground(NOTE, notification(), if (provider != null) type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else type)
+                            if (provider != null) Mic.journal?.enableLocation(this, provider)
+                        } catch (_: SecurityException) {
+                            startForeground(NOTE, notification(), type)
+                        }
                     } else {
-                        startForeground(NOTE, notification())
+                        if (Build.VERSION.SDK_INT == 29) {
+                            startForeground(NOTE, notification(), if (provider != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+                        } else {
+                            startForeground(NOTE, notification())
+                        }
+                        if (provider != null) Mic.journal?.enableLocation(this, provider)
                     }
                     val encrypted = intent.getBooleanExtra("encrypted", true)
                     worker = Thread({ capture(encrypted) }, "VM.microphone").also { it.start() }
                 } catch (e: Exception) {
+                    Mic.journal?.stopLocation()
                     Mic.done("无法开启后台录音，请检查麦克风权限")
                     stopSelf()
                 }
@@ -174,7 +195,7 @@ class RecordingService : Service() {
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(activity)
-            .setContentTitle(if (paused) "声笺 · 录音已暂停" else "声笺 · 正在录音")
+            .setContentTitle(if (paused) "声笺 · 录音已暂停" else if (Mic.journal != null) "声笺 · 长录音中" else "声笺 · 正在录音")
             .setContentText(Mic.error ?: "轻触返回录音")
             .setWhen(System.currentTimeMillis() - Mic.ms)
             .setShowWhen(!paused)
@@ -211,9 +232,13 @@ class RecordingService : Service() {
         var wake: PowerManager.WakeLock? = null
         var issue: String? = null
         try {
-            val file = AudioVault.create(AudioVault.dir(this, Mic.dir), encrypted = encrypted)
-            vault = file
-            val sink = MonoSink(file)
+            val journal = Mic.journal
+            val sink = if (journal != null) MonoSink(journal::append) else {
+                val file = AudioVault.create(AudioVault.dir(this, Mic.dir), encrypted = encrypted)
+                vault = file
+                MonoSink(file)
+            }
+            var frames = 0L
             val recorder = microphone()
             mic = recorder
             val rate = recorder.sampleRate
@@ -228,6 +253,8 @@ class RecordingService : Service() {
                 if (Mic.state == "paused") {
                     if (running) {
                         recorder.stop()
+                        journal?.pause()
+                        journal?.stopLocation()
                         running = false
                         manager.notify(NOTE, notification())
                         lock.release()
@@ -242,6 +269,7 @@ class RecordingService : Service() {
                         throw AudioProblem("无法开始录音，麦克风可能被占用")
                     }
                     running = true
+                    journal?.locate(this)
                     manager.notify(NOTE, notification())
                     Mic.ready()
                 }
@@ -262,12 +290,14 @@ class RecordingService : Service() {
                     sink.sample(value, rate)
                 }
                 sink.drain()
-                Mic.ms = file.ms
+                frames += count
+                Mic.ms = vault?.ms ?: (frames * 1000 / rate)
                 Mic.level = sqrt(peak / 32768.0)
             }
         } catch (e: Exception) {
             issue = if (e is AudioProblem) e.message else "录音中断，请检查麦克风与可用存储空间"
         } finally {
+            Mic.journal?.stopLocation()
             runCatching { mic?.release() }
             if (vault != null) {
                 try {

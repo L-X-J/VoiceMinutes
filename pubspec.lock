@@ -752,7 +752,7 @@ packages:
     source: hosted
     version: "7.2.0"
   sherpa_onnx:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: sherpa_onnx
       sha256: d890890e71eb3d3f32f40871df1b412e457bf82f1fd27094f7fdab0e285d8536

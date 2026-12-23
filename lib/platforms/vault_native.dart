@@ -61,7 +61,14 @@ class Vault extends GeneratedDatabase {
     return out;
   }
 
-  Future<void> replace(Map<String, String> records) async {
+  Future<void> replace(Map<String, String> records) => patch(
+    records,
+    _last.keys.where((id) => !records.containsKey(id)).toList(),
+  );
+
+  // Caller serializes patches with full library replacements. Completed
+  // utterances should not re-encode a whole day's earlier conversations.
+  Future<void> patch(Map<String, String> records, List<String> removed) async {
     final changed = <String, Uint8List>{};
     for (final e in records.entries) {
       if (_last[e.key] == e.value) continue;
@@ -73,7 +80,7 @@ class Vault extends GeneratedDatabase {
       changed[e.key] = box.concatenation();
     }
     await transaction(() async {
-      for (final id in _last.keys.where((id) => !records.containsKey(id))) {
+      for (final id in removed) {
         await customStatement('DELETE FROM vault WHERE id=?', [id]);
       }
       for (final e in changed.entries) {
@@ -83,8 +90,9 @@ class Vault extends GeneratedDatabase {
         ]);
       }
     });
-    _last
-      ..clear()
-      ..addAll(records);
+    for (final id in removed) {
+      _last.remove(id);
+    }
+    _last.addAll(records);
   }
 }

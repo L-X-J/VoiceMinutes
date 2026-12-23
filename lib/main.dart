@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ai/offline_models.dart';
+import 'journal/page.dart';
 import 'audio_storage.dart';
 import 'onboarding.dart';
 import 'transitions.dart';
@@ -35,6 +36,7 @@ void main() async {
   try {
     if (isBrowser) await BrowserContextMenu.disableContextMenu();
     await store.init();
+    if (supportsOfflineModels) store.journal.attach();
     assert(() {
       if (isIOS && const bool.fromEnvironment('VM_LAUNCH_CHECK')) {
         confirmLibraryReady(store.root);
@@ -421,7 +423,10 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(incoming());
+    if (state == AppLifecycleState.resumed) {
+      if (supportsOfflineModels) store.journal.maintain();
+      unawaited(incoming());
+    }
   }
 
   Meeting? get _pending =>
@@ -552,6 +557,10 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
       return;
     }
     if (recorderOpen || store.busy || reviewing) return;
+    if (store.journal.active || store.journal.changing) {
+      openJournal(context);
+      return;
+    }
     recorderOpen = true;
     try {
       if (store.recording == null) {
@@ -737,7 +746,11 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
                                 ImportPanel(progress)
                               else
                                 _CapturePanel(onRecord: record, onImport: pick),
-                              if (supportsOfflineModels) const ModelSummary(),
+                              if (supportsOfflineModels) ...[
+                                const SizedBox(height: 12),
+                                const JournalTile(),
+                                const ModelSummary(),
+                              ],
                               if (store.key.isEmpty) ...[
                                 const SizedBox(height: 12),
                                 Card(
@@ -966,6 +979,7 @@ class _CapturePanel extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final dark = c.brightness == Brightness.dark;
     final active = store.recording;
+    if (store.journal.active) return const SizedBox.shrink();
     final disabled = store.busy || store.changingEncryption;
     return Container(
       decoration: BoxDecoration(

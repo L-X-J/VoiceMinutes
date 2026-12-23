@@ -28,6 +28,7 @@ jobs:
       - run: python3 tool/prepare_offline_asr.py
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub
+      - run: dart tool/journal_probe.dart
       - name: Test native PCM conversion
         run: |
           g++ -std=c++17 -O2 -fsanitize=address,undefined -no-pie android/app/src/test/cpp/stereo48_test.cpp -o "$RUNNER_TEMP/stereo48_test"

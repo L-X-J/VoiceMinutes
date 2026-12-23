@@ -204,12 +204,28 @@ class MainActivity : FlutterActivity() {
                     list.add(Manifest.permission.POST_NOTIFICATIONS)
                     getSharedPreferences("active_mic", MODE_PRIVATE).edit().putBoolean("notified", true).apply()
                 }
+                if (call.argument<Boolean>("location") == true &&
+                    checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                    list.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
                 if (list.isEmpty()) {
                     startMic(call, result)
                 } else {
                     permission = call to result
                     requestPermissions(list.toTypedArray(), REQUEST_MIC)
                 }
+            }
+            "journalDrain" -> execute(result) {
+                val input = Mic.journal ?: throw AudioProblem("长录音已中断")
+                val status = Mic.status(applicationContext)
+                status + ("chunks" to input.drain())
+            }
+            "journalSave" -> execute(result, io) {
+                val bytes = call.argument<ByteArray>("pcm") ?: throw AudioProblem("缺少语音片段")
+                val vault = AudioVault.create(dir(), encrypted = true, importing = true)
+                vault.append(bytes, bytes.size)
+                vault.flush()
+                null
             }
             "status" -> execute(result) { Mic.status(applicationContext) }
             "ack" -> execute(result) { Mic.acknowledge(applicationContext); null }
@@ -314,7 +330,8 @@ class MainActivity : FlutterActivity() {
         execute(result) {
             player.stop()
             Mic.begin(applicationContext, AudioVault.dir(applicationContext, call.argument("dir")),
-                call.argument<Boolean>("encrypted") != false)
+                call.argument<Boolean>("encrypted") != false,
+                call.argument<Boolean>("journal") == true, call.argument<Boolean>("location") == true)
             null
         }
     }

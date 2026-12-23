@@ -15,6 +15,25 @@ final class RunnerTests: XCTestCase {
     return url
   }
 
+  func testJournalBoundariesAndLocationFreshness() throws {
+    let input = JournalInput()
+    input.location = (31.2, 121.4, Date())
+    let before = Data(repeating: 1, count: 320)
+    try input.append(before)
+    try input.pause()
+    input.location = (31.2, 121.4, Date(timeIntervalSinceNow: -301))
+    let after = Data(repeating: 2, count: 640)
+    try input.append(after)
+    let batches = input.drain()
+    XCTAssertEqual(batches.compactMap { $0["epoch"] as? Int }, [0, 1])
+    XCTAssertEqual((batches.first?["pcm"] as? FlutterStandardTypedData)?.data, before)
+    XCTAssertEqual((batches.last?["pcm"] as? FlutterStandardTypedData)?.data, after)
+    XCTAssertNotNil(batches.first?["lat"])
+    XCTAssertNil(batches.last?["lat"])
+    XCTAssertEqual((input.drain().first?["pcm"] as? FlutterStandardTypedData)?.data.count, 0)
+    XCTAssertThrowsError(try input.append(Data(count: 30_001 * 32)))
+  }
+
   func testStorageBoundariesAndRecovery() throws {
     let pcm = Data((0..<(33_145 * 32)).map { UInt8(truncatingIfNeeded: $0 * 3) })
     for encrypted in [true, false] {

@@ -8,6 +8,8 @@ import 'package:voiceminutes/models.dart';
 import 'package:voiceminutes/pipeline.dart';
 import 'package:voiceminutes/platforms/model_files.dart';
 
+import 'journal_device_probe.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final manifest = await ModelManifest.load();
@@ -38,5 +40,6 @@ Future<void> main() async {
       )) {
     throw StateError('VM_OFFLINE_PROBE_FAILED');
   }
+  await checkJournal(root, pcm);
   app.main();
 }

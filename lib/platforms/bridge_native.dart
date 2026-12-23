@@ -22,6 +22,8 @@ Future<String> initializeLibrary() async {
   return path;
 }
 
+Future<bool> hasClip(String path) => Directory(path).exists();
+
 Future<void> removeAudio(String path) async {
   final dir = Directory(path);
   if (await dir.exists()) await dir.delete(recursive: true);

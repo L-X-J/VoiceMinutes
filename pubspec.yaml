@@ -7,6 +7,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  sherpa_onnx: 2.0.4
   offline_asr_module:
     git:
       url: https://github.com/L-X-J/VoxWeave.git

@@ -138,7 +138,10 @@ Future<void>? modelProgressClosedFor(BuildContext context) {
   return sheet.closed.future;
 }
 
-Future<void> showModelProgress(BuildContext context) async {
+Future<void> showModelProgress(
+  BuildContext context, {
+  bool journal = false,
+}) async {
   if (_sheet != null) return;
   final closed = Completer<void>();
   _sheet = (owner: ModalRoute.of(context), closed: closed);
@@ -164,6 +167,11 @@ Future<void> showModelProgress(BuildContext context) async {
                   const SizedBox(height: 20),
                   modelProgress(context),
                   const SizedBox(height: 16),
+                  if (journal)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Text('每日记录只使用本机转写，不区分发言人。普通会议的自动上传设置不影响每日记录。'),
+                    ),
                   if (models.active) ...[
                     if (models.canCancel) ...[
                       Text(
@@ -175,7 +183,8 @@ Future<void> showModelProgress(BuildContext context) async {
                       const Text('请等待安装完成。若系统暂停准备过程，回到应用后会继续。'),
                   ] else if (models.canStart) ...[
                     const Text('下载后可在本机免费转写，无需密钥。准确率可能低于在线转写。安装还需临时空间。'),
-                    if (store.auto) const Text('自动转写与生成纪要已开启，新录音仍可能上传并计费。'),
+                    if (store.auto && !journal)
+                      const Text('自动转写与生成纪要已开启，新录音仍可能上传并计费。'),
                     const SizedBox(height: 16),
                     FilledButton.icon(
                       icon: const Icon(Icons.download_rounded),
@@ -186,7 +195,7 @@ Future<void> showModelProgress(BuildContext context) async {
                             : '使用 Wi-Fi 下载',
                       ),
                     ),
-                  ] else if (models.ready)
+                  ] else if (models.ready && !journal)
                     const Text('X-ASR 识别语音，Nemotron 区分发言人。生成纪要仍需单独确认发送文字。'),
                   if (models.canAllow)
                     TextButton(

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -169,4 +170,11 @@ Future<void> clearModelPackages(String root, ModelManifest manifest) async {
       // A valid installation is usable even if cleanup must wait.
     }
   }
+}
+
+Future<String> prepareVad(String root, Uint8List data) async {
+  final file = File('$root/silero_vad.onnx');
+  await file.parent.create(recursive: true);
+  await file.writeAsBytes(data, flush: true);
+  return file.path;
 }
