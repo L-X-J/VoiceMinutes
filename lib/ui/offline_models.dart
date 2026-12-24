@@ -187,7 +187,7 @@ Future<void> showModelProgress(BuildContext context) async {
                       ),
                     ),
                   ] else if (models.ready)
-                    const Text('X-ASR 识别语音，Nemotron 区分发言人。生成纪要仍需单独确认发送文字。'),
+                    const Text('X-ASR 识别语音，Nemotron 区分发言人。云端生成纪要需单独确认发送文字。'),
                   if (models.canAllow)
                     TextButton(
                       onPressed: () async {

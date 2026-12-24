@@ -21,6 +21,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		C30AA1000000000000000000 /* AudioBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000000 /* AudioBridge.swift */; };
 		C30AA1000000000000000006 /* MeetingProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000006 /* MeetingProcessing.swift */; };
+		C30AA100000000000000000A /* AppleMinutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA000000000000000000A /* AppleMinutes.swift */; };
 		C30AA1000000000000000007 /* MeetingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000007 /* MeetingActivityAttributes.swift */; };
 		C30AA1000000000000000008 /* MeetingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000007 /* MeetingActivityAttributes.swift */; };
 		C30AA1000000000000000009 /* MeetingWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000009 /* MeetingWidget.swift */; };
@@ -102,6 +103,7 @@
 		C13A4C08F9AABBF81211C523 /* OfflineModelActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OfflineModelActivityAttributes.swift; sourceTree = "<group>"; };
 		C30AA0000000000000000000 /* AudioBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioBridge.swift; sourceTree = "<group>"; };
 		C30AA0000000000000000006 /* MeetingProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingProcessing.swift; sourceTree = "<group>"; };
+		C30AA000000000000000000A /* AppleMinutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMinutes.swift; sourceTree = "<group>"; };
 		C30AA0000000000000000007 /* MeetingActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingActivityAttributes.swift; sourceTree = "<group>"; };
 		C30AA0000000000000000009 /* MeetingWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingWidget.swift; sourceTree = "<group>"; };
 		C30AA0000000000000000001 /* AudioVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioVault.swift; sourceTree = "<group>"; };
@@ -203,6 +205,7 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				C30AA0000000000000000000 /* AudioBridge.swift */,
 				C30AA0000000000000000006 /* MeetingProcessing.swift */,
+				C30AA000000000000000000A /* AppleMinutes.swift */,
 				C30AA0000000000000000007 /* MeetingActivityAttributes.swift */,
 				C30AA0000000000000000001 /* AudioVault.swift */,
 				C30AA0000000000000000002 /* AudioEngine.swift */,
@@ -430,6 +433,7 @@
 			files = (
 				C30AA1000000000000000000 /* AudioBridge.swift in Sources */,
 				C30AA1000000000000000006 /* MeetingProcessing.swift in Sources */,
+				C30AA100000000000000000A /* AppleMinutes.swift in Sources */,
 				C30AA1000000000000000007 /* MeetingActivityAttributes.swift in Sources */,
 				C30AA1000000000000000001 /* AudioVault.swift in Sources */,
 				C30AA1000000000000000002 /* AudioEngine.swift in Sources */,

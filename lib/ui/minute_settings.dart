@@ -8,6 +8,7 @@ class _MinuteSettings extends StatefulWidget {
 }
 
 class _MinuteSettingsState extends State<_MinuteSettings> {
+  final _localMinutes = LocalMinutesAvailability();
   final _prompt = TextEditingController(text: store.markdownPrompt);
   final _focus = FocusNode();
   bool _expanded = false;
@@ -18,6 +19,7 @@ class _MinuteSettingsState extends State<_MinuteSettings> {
 
   @override
   void dispose() {
+    _localMinutes.dispose();
     _focus.dispose();
     _prompt.dispose();
     super.dispose();
@@ -163,13 +165,29 @@ class _MinuteSettingsState extends State<_MinuteSettings> {
                   ),
                   if (!_expanded)
                     Text(
-                      '保存后加密存储，随加密备份导出。生成纪要时会将提示词、发言人显示名、时间和逐字稿发给所选文字服务。请勿填写密钥。已有纪要不会被修改。',
+                      '保存后加密存储，随加密备份导出。云端生成时会将提示词、发言人显示名、时间和逐字稿发给所选文字服务。请勿填写密钥。已有纪要不会被修改。',
                       style: TextStyle(
                         color: colors.onSurfaceVariant,
                         fontSize: 13,
                         height: 1.6,
                       ),
                     ),
+                  if (!_expanded && _localMinutes.isIOS) ...[
+                    ValueListenableBuilder(
+                      valueListenable: _localMinutes,
+                      builder: (_, status, _) => Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(
+                          status?.message ?? '正在检查 Apple 智能端侧模型…',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: LocalMinutesDiagnosticsButton(),
+                    ),
+                  ],
                 ],
               ),
             ),

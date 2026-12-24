@@ -4,7 +4,7 @@
 
 ## 在 macOS 上编译
 
-使用 Flutter 3.50.3 stable、Xcode 26 和随附的 iOS SDK。首次使用 Xcode 时完成许可确认和 iOS Simulator 运行时安装。以下命令从仓库根目录执行。
+本地 Flutter 版本以 [FVM 配置](../.fvmrc) 为准，CI 使用 Flutter 3.50.3。使用 Xcode 26 或更新版本和随附的 iOS SDK。首次使用 Xcode 时完成许可确认和 iOS Simulator 运行时安装。以下命令从仓库根目录执行。
 
 ```sh
 flutter doctor -v
@@ -30,9 +30,17 @@ GitHub Actions 使用 `python3 tool/prepare_offline_asr.py --ios --stage build/a
 3. 按实际启用的云端服务核对 App Store Connect 隐私说明。只有用户确认或开启自动处理后，音频或文字才会发送至相应服务。自定义局域网 HTTPS 纪要服务可能请求本地网络权限。工程保留系统默认的网络传输安全要求。
 4. 应用使用 AES-GCM、PBKDF2 和 Dart 加密库。由发行者按发行地区核对加密出口合规信息，工程未预填豁免结论。
 
-## 后台转写与纪要
+## Apple 智能本机纪要
 
-在前台开始在线或离线转写、生成 Markdown 纪要后，查看会议详情中的后台提示。iOS 26 起，声笺向系统申请[持续后台任务](https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados)。获准后由系统实时活动显示阶段、总进度和取消操作。转写后先核对发言人、离线转写都在逐字稿保存后结束，生成纪要仍需另行确认。
+Runner 最低版本保持 15.1。仅在 iOS 26 起调用 [SystemLanguageModel.default](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)。以设备的模型状态和 [supportsLocale](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel/supportslocale(_:)) 结果为准，不按机型或地区硬编码。模型不可用时，仍可阅读原稿和手动编辑。
+
+每次 [LanguageModelSession](https://developer.apple.com/documentation/foundationmodels/languagemodelsession) 只处理一段材料。按[上下文预算](https://developer.apple.com/documentation/foundationmodels/managing-the-context-window)为指令、会话格式和输出留出空间。使用 26.4 或更新 SDK 时读取 `contextSize`，旧 SDK 按 4096 token 估算。系统和 SDK 均支持 26.4 时用 `tokenCount(for:)` 计算指令和输入，旧版本保守估算。长稿处理和草稿预览仅在前台进行，退出后不保留未保存的分段结果。
+
+模拟模型测试见 [local_minutes_test.dart](../test/local_minutes_test.dart)，原生可用性与取消测试见 [RunnerTests](../ios/RunnerTests/RunnerTests.swift)。还需在 Apple 智能已就绪的真机关闭网络，用合成中文短稿和长稿分别验证。短稿检查否定、明确指派和未指定负责人，长稿在末段撤销开头的提议并重复一项行动，核对最终正文的更正和去重。记录系统版本、分段数量、耗时和错误类型，不记录正文或提示词。
+
+## 后台转写与云端纪要
+
+在前台开始在线或离线转写、云端生成 Markdown 纪要后，查看会议详情中的后台提示。iOS 26 起，声笺向系统申请[持续后台任务](https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados)。获准后由系统实时活动显示阶段、总进度和取消操作。转写后先核对发言人、离线转写都在逐字稿保存后结束，生成纪要仍需另行选择。
 
 旧版系统或申请未获准时，声笺只使用 [UIKit 提供的有限后台时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。iOS 16.1 起在允许时通过随应用嵌入的扩展显示实时活动。后台时间用完后，系统可能挂起应用。回到前台时，仍在内存中的工作可以继续。网络请求可能超时，系统也可能回收进程。已保存的云端任务编号可在会议详情继续查询，未完成的离线识别在进程终止后需要重新开始。
 
@@ -47,7 +55,7 @@ GitHub Actions 使用 `python3 tool/prepare_offline_asr.py --ios --stage build/a
 | 切换新录音加密，导入 WAV、M4A 和 MP3，拖动进度并切换倍速 | 加密标记与实际存储一致。导入由系统解码器支持，回听按原始时间轴定位。 |
 | 在两台设备间交换 `.vmb` 备份，另试错误密码和截断文件 | 恢复的音频重新加密，损坏文件不覆盖原会议。应用会请求系统将会议库排除在自动备份之外，换机前应主动创建密码备份。 |
 | 发起较长的导入 | 导入期间保持前台。iOS 文件转写使用 WAV。 |
-| iOS 26 真机分别启动离线转写、在线转写及 Markdown 纪要生成，切换应用并锁屏超过一分钟 | 获准后能持续处理，系统实时活动显示阶段和进度，支持灵动岛的机型可展开查看。核对只有一个会议进度活动，结果落盘后结束。 |
+| iOS 26 真机分别启动离线转写、在线转写及云端 Markdown 纪要生成，切换应用并锁屏超过一分钟 | 获准后能持续处理，系统实时活动显示阶段和进度，支持灵动岛的机型可展开查看。核对只有一个会议进度活动，结果落盘后结束。 |
 | 在系统实时活动中取消，再回到原会议 | 停止本机处理，保留已保存的步骤。已有 Filetrans 编号时可继续查询，不自动重新提交。取消查询不保证云端停止计费。 |
 | 旧系统或后台受限，另试禁用实时活动 | 有限时间耗尽时提示返回。重新打开后检查进度和已有结果。实时活动不可用时仍可在应用内处理。 |
 

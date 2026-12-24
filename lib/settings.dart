@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'platforms/bridge.dart' show isBrowser;
+import 'platforms/bridge.dart' show isBrowser, isIOS;
 
 import 'ai/bailian.dart';
 import 'ai/offline_models.dart';
@@ -14,6 +14,7 @@ import 'updates.dart';
 import 'pipeline.dart';
 import 'store.dart';
 import 'ui/desktop_window.dart';
+import 'ui/local_minutes.dart';
 import 'ui/offline_models.dart';
 import 'ui/settings_guard.dart';
 
@@ -1090,7 +1091,12 @@ class _InfoPage extends StatelessWidget {
     if (supportsOfflineModels)
       (
         '离线模型与本机转写',
-        '首次下载模型会连接 Cloudflare R2（file.voiceminutes.icxl.net），失败时自动切换至 GitHub。下载服务可见 IP 地址、请求时间和文件路径。下载请求不含录音、会议内容或密钥。离线转写在本机完成，生成纪要需另行确认发送文字。下载模型不会关闭自动云端处理。',
+        '首次下载模型会连接 Cloudflare R2（file.voiceminutes.icxl.net），失败时自动切换至 GitHub。下载服务可见 IP 地址、请求时间和文件路径。下载请求不含录音、会议内容或密钥。离线转写在本机完成，云端生成纪要需另行确认发送文字。下载模型不会关闭自动云端处理。',
+      ),
+    if (isIOS)
+      (
+        '本机生成纪要',
+        '在支持 Apple 智能的 iOS 26 及以上设备上，可以用本机模型根据逐字稿、发言人、时间和纪要提示词生成草稿。这个入口不上传文字，不会自动改用云端。自动处理和对话修订仍使用云端服务。',
       ),
     (
       '云端处理及费用',
@@ -1142,7 +1148,7 @@ class _InfoPage extends StatelessWidget {
     ),
     (
       '处理意外中断怎么办？',
-      'Android 支持后台导入和处理。iOS 26 起，转写和生成纪要时可按提示切到后台，在锁屏或灵动岛查看进度。旧版或系统限制时只有短暂后台时间。请勿强制退出。导入中断请重新选择文件，云处理可从会议详情继续，超时请求可能重复计费。',
+      'Android 支持后台导入和处理。iOS 26 起，转写和云端生成纪要时可按提示切到后台，在锁屏或灵动岛查看进度。本机生成纪要请保持前台。旧版或系统限制时只有短暂后台时间。请勿强制退出。导入中断请重新选择文件，云处理可从会议详情继续，超时请求可能重复计费。',
     ),
     (
       '哪些模型能区分发言人？',

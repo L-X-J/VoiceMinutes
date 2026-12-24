@@ -10,6 +10,7 @@ import 'models.dart';
 import 'revision.dart';
 import 'store.dart';
 import 'platforms/bridge.dart' as bridge;
+import 'ui/local_minutes.dart';
 import 'ui/split_view.dart';
 import 'ui/offline_models.dart';
 import 'ui/usage_details.dart';
@@ -373,6 +374,7 @@ class DetailPage extends StatefulWidget {
 class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   Meeting get m => widget.meeting;
   late final _Audio audio;
+  final _localMinutes = LocalMinutesAvailability();
   bool _sideBySide = false;
   bool _source = false;
   OfflineGrant? _offlineGrant;
@@ -423,7 +425,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
         '${offlineModels.sizes}。默认仅用 Wi-Fi，已有下载会继续。\n\n'
             '模型就绪后，若仍在此会议，将自动在本机转写这段录音并区分发言人。'
             '无需密钥，不上传录音，准确率可能低于在线转写。'
-            '转写开始前请保持此页面在前台，离开后需返回手动开始。生成纪要需另行确认发送文字。',
+            '转写开始前请保持此页面在前台，离开后需返回手动开始。云端生成纪要需另行确认发送文字。',
         '下载并转写',
       );
       if (!accepted ||
@@ -526,6 +528,27 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   bool get _paused => m.status == 'transcribed' || _resumeDocument;
   bool get _canEditMinutes =>
       !_processing && m.status != 'recording' && !m.pendingReview;
+  bool get _labelCloud => _localMinutes.isIOS && m.transcriptionComplete;
+  bool get _canGenerateLocal =>
+      _localMinutes.ready &&
+      _canEditMinutes &&
+      m.transcriptionComplete &&
+      !store.busy &&
+      !store.running &&
+      store.recording == null &&
+      m.segments.any(
+        (s) => (s.text.isEmpty ? s.raw : s.text).trim().isNotEmpty,
+      );
+
+  Widget _localMinutesButton() => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: OutlinedButton.icon(
+      onPressed: () => showLocalMinutes(context, m),
+      icon: const Icon(Icons.phone_iphone_rounded, size: 18),
+      label: const Text('本机生成纪要 · 无需密钥'),
+    ),
+  );
+
   bool _hasLabel(Segment s) =>
       s.speaker.isNotEmpty && s.speaker != 'unknown' && s.speaker != 'overlap';
   List<String> get _speakers =>
@@ -571,6 +594,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
     HardwareKeyboard.instance.removeHandler(_handleKey);
     store.removeListener(_followJob);
     if (supportsOfflineModels) offlineModels.removeListener(_modelChanged);
+    _localMinutes.dispose();
     audio.dispose();
     super.dispose();
   }
@@ -771,6 +795,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
         await _save();
       case 'regenerate':
         await store.process(context, m, regenerate: true);
+      case 'localMinutes':
+        if (_canGenerateLocal) await showLocalMinutes(context, m);
       case 'delete':
         if (await _confirm(
               '删除这场会议？',
@@ -867,7 +893,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: store,
+      listenable: Listenable.merge([store, _localMinutes]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, size) {
           final cs = Theme.of(context).colorScheme;
@@ -992,10 +1018,15 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                         value: 'marks',
                         child: Text('重点标记（${m.marks.length}）'),
                       ),
-                      if (_canEditMinutes && _canEditTurns)
+                      if (_canGenerateLocal)
                         const PopupMenuItem(
+                          value: 'localMinutes',
+                          child: Text('本机生成纪要'),
+                        ),
+                      if (_canEditMinutes && _canEditTurns)
+                        PopupMenuItem(
                           value: 'regenerate',
-                          child: Text('重新生成纪要'),
+                          child: Text(_labelCloud ? '云端重新生成纪要' : '重新生成纪要'),
                         ),
                       if (!_processing)
                         PopupMenuItem(
@@ -1112,10 +1143,11 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
           ),
           if (_canEditMinutes) ...[
             const SizedBox(height: 14),
+            if (_canGenerateLocal) _localMinutesButton(),
             FilledButton.icon(
               icon: const Icon(Icons.auto_awesome_outlined, size: 18),
               onPressed: () => store.process(context, m),
-              label: Text('生成纪要'),
+              label: Text(_labelCloud ? '云端生成纪要' : '生成纪要'),
             ),
           ],
         ],
@@ -1226,7 +1258,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                       case 'history':
                         showMarkdownHistory(context, m);
                       case 'regenerate':
-                        _more('regenerate');
+                      case 'localMinutes':
+                        _more(choice);
                       case 'export':
                         showExportPreview(context, m);
                     }
@@ -1243,10 +1276,15 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                           _canEditMinutes && m.markdownRevisions.isNotEmpty,
                       child: const Text('历史版本'),
                     ),
-                    if (_canEditMinutes && _canEditTurns)
+                    if (_canGenerateLocal)
                       const PopupMenuItem(
+                        value: 'localMinutes',
+                        child: Text('本机生成纪要'),
+                      ),
+                    if (_canEditMinutes && _canEditTurns)
+                      PopupMenuItem(
                         value: 'regenerate',
-                        child: Text('重新生成'),
+                        child: Text(_labelCloud ? '云端重新生成' : '重新生成'),
                       ),
                     if (!_processing || m.transcriptionComplete)
                       const PopupMenuItem(
@@ -1346,6 +1384,8 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 ? store.processingHint
                 : failed && m.error.isNotEmpty
                 ? m.error
+                : _canGenerateLocal
+                ? '请先核对逐字稿和发言人。本机生成使用 Apple 智能，选择云端并确认后才会发送文字。'
                 : local
                 ? '请核对逐字稿和发言人。继续生成纪要时，经你确认后才会发送文字。'
                 : _paused
@@ -1405,6 +1445,7 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
               padding: EdgeInsets.only(bottom: 12),
               child: Text('暂停查询后，百炼仍会继续转写并计费。请及时返回领取结果。'),
             ),
+          if (_canGenerateLocal) _localMinutesButton(),
           if (_processing)
             OutlinedButton(
               onPressed: store.cancel,
@@ -1418,7 +1459,9 @@ class _DetailState extends State<DetailPage> with WidgetsBindingObserver {
                 size: 19,
               ),
               label: Text(
-                _canEditTurns
+                _labelCloud
+                    ? '云端生成纪要'
+                    : _canEditTurns
                     ? '继续生成纪要'
                     : failed
                     ? (m.checkpoint['taskId'] != null ? '继续查询原任务' : '继续处理')

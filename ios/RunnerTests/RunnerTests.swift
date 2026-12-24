@@ -6,6 +6,58 @@ import XCTest
 final class RunnerTests: XCTestCase {
   private let files = FileManager.default
 
+  @MainActor
+  func testAppleMinutesPreflightAndCancellation() async {
+    let bridge = AppleMinutes()
+    // Listing the actions must work without a meeting, task ID or prompt.
+    let query = FlutterMethodCall(methodName: "availability", arguments: nil)
+    let statuses = ["os", "available", "device", "disabled", "notReady", "language", "unavailable"]
+    for _ in 0..<2 {
+      var status: String?
+      bridge.handle(query) { status = $0 as? String }
+      XCTAssertTrue(statuses.contains(status ?? ""))
+    }
+    var report: [String: Any]?
+    bridge.handle(FlutterMethodCall(methodName: "diagnostics", arguments: nil)) {
+      report = $0 as? [String: Any]
+    }
+    XCTAssertTrue(statuses.contains(report?["status"] as? String ?? ""))
+    XCTAssertNotNil(report?["iOS"] as? String)
+    XCTAssertNotNil(report?["model"] as? String)
+    if #available(iOS 18.2, *) {
+      XCTAssertNotNil(report?["writingToolsSupported"] as? Bool)
+    }
+    let allowed = ["status", "appVersion", "build", "model", "iOS", "language", "region", "writingToolsSupported"]
+    XCTAssertTrue((report ?? [:]).keys.allSatisfy(allowed.contains))
+    let request = FlutterMethodCall(methodName: "prepare", arguments: [
+      "id": "synthetic", "text": "今天暂缓上线，等待确认。", "rules": ["整理成纪要。"],
+    ])
+    let ready = expectation(description: "Local capability or a safe reason")
+    bridge.handle(request) { value in
+      defer { ready.fulfill() }
+      if let error = value as? FlutterError {
+        XCTAssertTrue(["os", "device", "disabled", "notReady", "language", "unavailable"].contains(error.code))
+        XCTAssertNil(error.details)
+        XCTAssertNil(error.message)
+      } else {
+        let budget = value as? [String: Int]
+        XCTAssertGreaterThan(budget?["tokens"] ?? 0, 0)
+        XCTAssertGreaterThan(budget?["units"] ?? 0, 0)
+      }
+    }
+    await fulfillment(of: [ready], timeout: 15)
+    guard #available(iOS 26.0, *) else { return }
+    let cancelled = expectation(description: "Stop the current request before inference")
+    bridge.handle(request) { value in
+      XCTAssertEqual((value as? FlutterError)?.code, "cancelled")
+      cancelled.fulfill()
+    }
+    bridge.handle(FlutterMethodCall(methodName: "cancel", arguments: ["id": "synthetic"])) {
+      XCTAssertNil($0)
+    }
+    await fulfillment(of: [cancelled], timeout: 5)
+  }
+
   private func fresh(_ prefix: String = "") throws -> URL {
     let parent = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("audio", isDirectory: true)

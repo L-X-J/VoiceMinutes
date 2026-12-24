@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'ai/catalog.dart';
+import 'ai/local_minutes.dart';
 import 'ai/offline_models.dart';
 import 'ai/text_endpoint.dart';
 import 'import_progress.dart';
@@ -488,21 +489,86 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> replaceMarkdown(Meeting m, String next) async {
+  Future<LocalMinutesDraft> generateLocalMinutes(
+    Meeting m,
+    LocalMinutesJob job,
+    void Function(String) progress,
+  ) async {
+    if (busy ||
+        running ||
+        recording != null ||
+        m.pendingReview ||
+        m.status == 'processing' ||
+        m.status == 'recording' ||
+        !meetings.contains(m)) {
+      throw const ProcessingFailure('会议不可用或已有任务在执行，请稍后重试。');
+    }
+    // This is a preview. Do not persist transient progress, change a cloud
+    // checkpoint, or expose the local result to exports before acceptance.
+    _generatingLocal = true;
+    notifyListeners();
+    try {
+      if (isIOS) await WakelockPlus.enable().catchError((_) {});
+      final draft = await job.generate(m, markdownPrompt, progress);
+      if (!meetings.contains(m)) throw const ProcessingFailure('会议已变化。');
+      return draft;
+    } finally {
+      if (isIOS) await WakelockPlus.disable().catchError((_) {});
+      _generatingLocal = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> replaceMarkdown(
+    Meeting m,
+    String next, {
+    LocalMinutesDraft? generated,
+  }) async {
     if (m.status == 'processing' || m.status == 'recording' || busy) {
       throw StateError('会议正在处理');
     }
-    if (next == m.markdown) return;
+    if (generated != null) {
+      if (running || m.pendingReview || !meetings.contains(m)) {
+        throw const ProcessingFailure('会议已变化或正在处理，请重新打开会议。');
+      }
+      generated.verify(m);
+    } else if (next == m.markdown) {
+      return;
+    }
     final before = m.markdown;
     final history = m.markdownRevisions;
     final stale = m.markdownStale;
+    final state = (
+      status: m.status,
+      stage: m.stage,
+      progress: m.progress,
+      error: m.error,
+      checkpoint: m.checkpoint,
+    );
     m.applyMarkdown(next);
-    m.markdownStale = stale;
+    if (generated == null) {
+      m.markdownStale = stale;
+    } else {
+      m.status = 'ready';
+      m.stage = '纪要已生成';
+      m.progress = 1;
+      m.error = '';
+      // Preserve ASR provenance. Only the superseded text job is retired.
+      m.checkpoint = {...m.checkpoint}..remove('markdownJob');
+    }
     try {
       await save();
     } catch (_) {
       m.markdown = before;
       m.markdownRevisions = history;
+      if (generated != null) {
+        m.markdownStale = stale;
+        m.status = state.status;
+        m.stage = state.stage;
+        m.progress = state.progress;
+        m.error = state.error;
+        m.checkpoint = state.checkpoint;
+      }
       notifyListeners();
       rethrow;
     }
@@ -549,7 +615,8 @@ class Store extends ChangeNotifier {
     }
   }
 
-  bool get running => _active != null || _endingCloud;
+  bool _generatingLocal = false;
+  bool get running => _active != null || _endingCloud || _generatingLocal;
   Meeting? recording;
   String micState = 'idle', micError = '';
   double level = 0;
@@ -1050,7 +1117,7 @@ class Store extends ChangeNotifier {
             '在本机离线转写？',
             'VoxWeave 将在本机区分发言人并生成逐字稿，'
                 '无需密钥，录音和文字都留在设备上。长录音处理时间较长，请留意后台处理提示。'
-                '完成后可核对逐字稿，再决定是否发送文字生成纪要。',
+                '完成后可核对逐字稿，再决定是否生成纪要。云端生成需另行确认发送文字。',
             '离线转写',
           );
       if (!accepted ||

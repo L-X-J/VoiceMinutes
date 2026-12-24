@@ -1,8 +1,6 @@
-import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
@@ -10,6 +8,7 @@ import 'ai/bailian.dart';
 import 'ai/aac.dart' if (dart.library.js_interop) 'ai/mp3_web.dart';
 import 'ai/offline_transcription.dart';
 import 'ai/markdown_minutes.dart';
+import 'ai/minute_source.dart';
 import 'ai/catalog.dart';
 import 'models.dart';
 import 'usage.dart';
@@ -114,9 +113,6 @@ class Pipeline {
     };
   }
 
-  Digest _source(Meeting m) =>
-      sha256.convert(utf8.encode(jsonEncode([m.segments, m.names])));
-
   Future<void> run(
     Meeting m, {
     required ReadPcm read,
@@ -193,7 +189,7 @@ class Pipeline {
         await stage('转写已完成，请核对发言人', .71);
         return;
       }
-      final original = _source(m);
+      final original = transcriptFingerprint(m);
       final cp = m.checkpoint;
       final document = await MarkdownProcessor(
         _cloud,
@@ -202,7 +198,7 @@ class Pipeline {
         onMarkdownDelta,
       ).generate(m);
       _check();
-      if (original != _source(m)) {
+      if (original != transcriptFingerprint(m)) {
         throw const ProcessingFailure('逐字稿或发言人已变化，请核对后继续');
       }
 
@@ -226,7 +222,7 @@ class Pipeline {
         m.markdown = previousMarkdown.$1;
         m.markdownRevisions = previousMarkdown.$2;
         m.markdownStale = previousMarkdown.$3;
-        if (original != _source(m)) m.markTranscriptChanged();
+        if (original != transcriptFingerprint(m)) m.markTranscriptChanged();
         rethrow;
       }
     } on ProcessingFailure {

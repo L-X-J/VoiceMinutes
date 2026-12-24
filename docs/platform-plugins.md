@@ -22,6 +22,12 @@
 
 ## iOS 会议处理
 
+[`vm/apple_minutes`](../lib/platforms/apple_minutes.dart) 仅用于[本机纪要](../ios/Runner/AppleMinutes.swift)。无参数的 `availability` 查询系统模型状态和简体中文支持，无需会议编号、逐字稿或提示词。原生层观察模型状态并通过 `availabilityChanged` 通知 Flutter 重新查询。界面进入前台也会刷新。只有最新查询返回 `available` 才显示生成入口。
+
+无参数的 `diagnostics` 在用户打开日志时重新查询同一模型，返回 `status`、机型、iOS 与应用版本、首选语言和地区。iOS 18.2 起另列 [UIKit 写作工具支持状态](https://developer.apple.com/documentation/uikit/uiwritingtoolscoordinator/iswritingtoolsavailable)，该值不参与入口判断。系统模型不可用时，简体中文检查记作 `notChecked`。Dart 仅保留最近 16 条带 UTC 时间的阶段和固定结果码，调试构建以 `[AppleMinutes]` 为前缀输出这些记录。
+
+同一轮生成调用共用随机 `id`。每次 `prepare` 传逐字稿文字和各阶段的指令，检查模型、主要输入语言和简体中文支持。返回预留指令及输出后的输入预算 `tokens` 和用于切分的估算 UTF-16 长度 `units`。`respond` 接收独立的 `instructions`、`text` 和 `tokens`，只返回完整字符串。超限时 Dart 在原位置切分重试，每段最多重拆三次，最多十轮整理与汇总。其他失败直接停止。`cancel` 只取消相同编号的 Swift 任务。只向 UI 传递预定义错误，不把原始异常、材料、指令或响应写入日志。
+
 [`vm/processing`](../lib/platforms/ios_processing.dart) 将一次前台发起的处理绑定到 [MeetingProcessing](../ios/Runner/MeetingProcessing.swift)。`start` 传本次随机编号及通用任务标题，返回 `continued`、`limited` 或 `foreground`。`update` 传同一编号、应用生成的阶段文案及百分比。系统持续任务取消或到期时，原生层用 `expired` 和本次编号通知 Dart 停止。最终存储完成后用 `end` 传成功标志及通用结束文案。迟到的其他任务消息无效。
 
 iOS 26 起按 `$(PRODUCT_BUNDLE_IDENTIFIER).meeting.*` 注册每次运行的唯一标识。系统接管时通过任务的 `Progress` 与标题更新实时活动，未接管时由 UIKit 提供短时后台执行，iOS 16.1 起可使用独立的会议实时活动。两条路径共用同一份 Dart 工作和加密断点，均不启动新的模型请求。

@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'ai/local_minutes.dart';
+import 'ai/text_endpoint.dart' show ProcessingFailure;
 import 'exports.dart';
 import 'models.dart';
 import 'store.dart';
@@ -183,9 +185,15 @@ Future<void> showMarkdownDocument(
   Meeting meeting, {
   bool edit = false,
   String? version,
+  LocalMinutesDraft? generated,
 }) => showDialog<void>(
   context: context,
-  builder: (_) => _DocumentDialog(meeting, edit: edit, version: version),
+  builder: (_) => _DocumentDialog(
+    meeting,
+    edit: edit,
+    version: version,
+    generated: generated,
+  ),
 );
 
 Future<void> showMarkdownHistory(BuildContext context, Meeting meeting) async {
@@ -232,23 +240,31 @@ Future<void> showMarkdownHistory(BuildContext context, Meeting meeting) async {
 }
 
 class _DocumentDialog extends StatefulWidget {
-  const _DocumentDialog(this.meeting, {required this.edit, this.version});
+  const _DocumentDialog(
+    this.meeting, {
+    required this.edit,
+    this.version,
+    this.generated,
+  });
 
   final Meeting meeting;
   final bool edit;
   final String? version;
+  final LocalMinutesDraft? generated;
 
   @override
   State<_DocumentDialog> createState() => _DocumentDialogState();
 }
 
 class _DocumentDialogState extends State<_DocumentDialog> {
-  late final String _original = widget.meeting.markdown;
+  late final String _original =
+      widget.generated?.original ?? widget.meeting.markdown;
   late final _controller = TextEditingController(
-    text: widget.version ?? _original,
+    text: widget.generated?.markdown ?? widget.version ?? _original,
   );
-  late bool _editing = widget.edit;
-  bool _preview = false, _confirming = false, _saving = false;
+  late bool _editing = widget.edit || widget.generated != null;
+  late bool _preview = widget.generated != null;
+  bool _confirming = false, _saving = false;
   String? _error;
 
   @override
@@ -273,6 +289,22 @@ class _DocumentDialogState extends State<_DocumentDialog> {
   Future<void> _save() async {
     final value = _controller.text;
     if (_saving || _confirming || value.trim().isEmpty) return;
+    final paused = widget.meeting.checkpoint['markdownJob'] != null;
+    if (widget.generated != null && (_original.isNotEmpty || paused)) {
+      _confirming = true;
+      final accepted = await confirm(
+        context,
+        _original.isEmpty ? '保存本机纪要？' : '替换原纪要？',
+        [
+          if (_original.isNotEmpty && value != _original) '原纪要会保留在历史版本中。',
+          if (paused) '保存后将结束之前暂停的云端纪要任务，已发生的费用不变。',
+          '逐字稿不会改变。',
+        ].join(),
+        _original.isEmpty ? '确认保存' : '确认替换',
+      );
+      _confirming = false;
+      if (!accepted || !mounted) return;
+    }
     if (widget.version != null &&
         !await confirm(
           context,
@@ -294,15 +326,17 @@ class _DocumentDialogState extends State<_DocumentDialog> {
     }
     setState(() => _saving = true);
     try {
-      await store.replaceMarkdown(meeting, value);
+      await store.replaceMarkdown(meeting, value, generated: widget.generated);
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = '未能保存。草稿仍在，请检查本机存储后重试。';
+          _error = error is ProcessingFailure
+              ? error.message
+              : '未能保存。草稿仍在，请检查本机存储后重试。';
         });
       }
     }
@@ -328,6 +362,8 @@ class _DocumentDialogState extends State<_DocumentDialog> {
         title: Text(
           history
               ? '历史版本'
+              : widget.generated != null
+              ? '本机纪要草稿'
               : _editing
               ? '编辑 Markdown'
               : widget.meeting.title,
@@ -337,7 +373,9 @@ class _DocumentDialogState extends State<_DocumentDialog> {
         actions: [
           if (_editing)
             IconButton(
-              tooltip: _preview ? '返回源码' : '预览草稿',
+              tooltip: _preview
+                  ? (widget.generated == null ? '返回源码' : '编辑源码')
+                  : '预览草稿',
               onPressed: _saving
                   ? null
                   : () => setState(() => _preview = !_preview),
@@ -351,7 +389,8 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                   _saving ||
                       !canEdit ||
                       _controller.text.trim().isEmpty ||
-                      _controller.text == _original
+                      (widget.generated == null &&
+                          _controller.text == _original)
                   ? null
                   : _save,
               child: Text(history ? '恢复' : '保存'),
@@ -370,6 +409,14 @@ class _DocumentDialogState extends State<_DocumentDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Divider(height: 1),
+            if (widget.generated != null && _preview)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                child: Text(
+                  '请对照逐字稿核对决定、负责人和期限，保存后生效。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(12),
@@ -385,6 +432,7 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                       maxLines: null,
                       autocorrect: false,
                       enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
                       smartDashesType: SmartDashesType.disabled,
                       smartQuotesType: SmartQuotesType.disabled,
                       textAlignVertical: TextAlignVertical.top,
