@@ -4,7 +4,10 @@ import WidgetKit
 
 @main
 struct OfflineModelWidgetBundle: WidgetBundle {
-  var body: some Widget { OfflineModelWidget() }
+  var body: some Widget {
+    OfflineModelWidget()
+    JournalWidget()
+  }
 }
 
 struct OfflineModelWidget: Widget {

@@ -4,6 +4,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JournalInputTest {
+    @Test fun onlyAnInterruptedJournalCanResumeWhenAndroidRestoresInput() {
+        Mic.state = "recording"
+        try {
+            assertFalse(Mic.updateSilenced(true))
+            Mic.journal = JournalInput()
+            assertTrue(Mic.updateSilenced(true))
+            assertEquals("waiting", Mic.state)
+            assertFalse(Mic.updateSilenced(true))
+            assertTrue(Mic.updateSilenced(false))
+            assertEquals("recording", Mic.state)
+
+            assertTrue(Mic.updateSilenced(true))
+            Mic.pause()
+            assertFalse(Mic.updateSilenced(false))
+            assertEquals("paused", Mic.state)
+            Mic.resume()
+            assertTrue(Mic.updateSilenced(true))
+            Mic.stopping = true
+            assertFalse(Mic.updateSilenced(false))
+        } finally {
+            Mic.state = "idle"
+            Mic.journal = null
+            Mic.stopping = false
+        }
+    }
+
     @Test fun convertsToMono16kAndDrainsExactlyOnce() {
         val input = JournalInput()
         val sink = MonoSink(input::append)

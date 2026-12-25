@@ -254,6 +254,9 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (supportsOfflineModels) {
+      setJournalOpenHandler(() {
+        if (mounted && store.journal.active) openJournal(context);
+      });
       offlineModels.addListener(_modelChanged);
       offlineModels.attach();
     }
@@ -409,6 +412,7 @@ class _LibraryState extends State<LibraryPage> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     if (supportsOfflineModels) {
+      setJournalOpenHandler(null);
       offlineModels.removeListener(_modelChanged);
       offlineModels.detach();
     }

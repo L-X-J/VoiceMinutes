@@ -15,6 +15,27 @@ final class RunnerTests: XCTestCase {
     return url
   }
 
+  func testJournalRecoveryIgnoresLateEventsAndSupersededAttempts() throws {
+    var recovery = JournalRecovery()
+    XCTAssertFalse(recovery.interrupt(capturing: false, waitForEnd: true))
+    XCTAssertNil(recovery.schedule(ended: true))
+
+    XCTAssertTrue(recovery.interrupt(capturing: true, waitForEnd: false))
+    let routeAttempt = try XCTUnwrap(recovery.schedule())
+    XCTAssertTrue(recovery.interrupt(capturing: false, waitForEnd: true))
+    XCTAssertNotEqual(recovery.ticket, routeAttempt)
+    XCTAssertFalse(recovery.interrupt(capturing: false, waitForEnd: false))
+    XCTAssertTrue(recovery.waitingForEnd)
+    let resumeAttempt = try XCTUnwrap(recovery.schedule(ended: true))
+    XCTAssertFalse(recovery.waitingForEnd)
+    recovery.cancel()
+    XCTAssertNil(recovery.schedule(ended: true))
+    XCTAssertFalse(recovery.pending)
+
+    XCTAssertTrue(recovery.interrupt(capturing: true, waitForEnd: false))
+    XCTAssertNotEqual(recovery.schedule(), resumeAttempt)
+  }
+
   func testJournalBoundariesAndLocationFreshness() throws {
     let input = JournalInput()
     input.location = (31.2, 121.4, Date())

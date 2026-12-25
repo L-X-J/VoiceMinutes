@@ -16,6 +16,8 @@
 ## 音频协议
 
 - `start({dir, encrypted})` 请求权限并建立录音。轮询 `status` 取得 dir、state、ms、level 和 error。暂停与恢复调用 pause、resume。stop 等待缓冲区写完，最后一次状态保存后由 ack 确认。recover 返回已提交时长。书签与会议元数据一起保存。
+- 手机端传入 `journal: true` 时，Android 前台通知和 iOS 实时活动跟随原生采集状态。轻触卡片通过 `vm/audio` 向 Flutter 发送无参数的 `openJournal`，仅在长录音会话仍存在时打开管理页，不触发麦克风操作。
+- 长录音的 `status` 和 `journalDrain` 保留 `state: paused`。仅当 `autoResume: true` 时表示系统暂时中断、原生端等待自动恢复，缺省按手动暂停处理。等待期间的 `pause` 取消恢复，`stop` 结束会话。恢复后从新的 `epoch` 继续采集，`ms` 不累计等待时间。
 - `pick` 与 `importShare` 接收暂存目录、加密开关和自动处理选择。Web 的拖放事件触发共享导入确认。成功返回 name 和 ms，取消返回空值。importStatus 提供阶段和毫秒进度，cancelImport 请求取消。Worker 等待持久化确认后才解码下一块，避免无限排队。
 - `read({dir,start,end})` 使用整数毫秒、左闭右开区间，返回小端 PCM16 单声道 16 kHz，每毫秒 32 字节。分块长度由音频元数据决定，恢复备份与现场录音可能不同。Web 编解码以 5 秒窗口提交。禁止拼装整场 PCM 进行模型上传。
 - `play({dir,ms,speed})` 建立播放窗口。position 返回整数毫秒、播放标志和错误。定位时替换旧播放队列，最多提前调度三个音频块。暂停和停止分别调用 pausePlayer、stopPlayer。Web 的音量范围是 0 至 1，倍速会改变音调。禁止把通道的错误栈、原件内容或认证信息写入日志。

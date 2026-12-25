@@ -8,11 +8,15 @@ import '../store.dart';
 import '../ui/offline_models.dart';
 import 'entry.dart';
 
+Route<void>? _journalRoute;
+
 void openJournal(BuildContext context) {
-  Navigator.push<void>(
-    context,
-    MaterialPageRoute(builder: (_) => const JournalPage()),
-  );
+  if (_journalRoute?.isActive == true) return;
+  final route = MaterialPageRoute<void>(builder: (_) => const JournalPage());
+  _journalRoute = route;
+  Navigator.push(context, route).whenComplete(() {
+    if (_journalRoute == route) _journalRoute = null;
+  });
 }
 
 class JournalTile extends StatelessWidget {
@@ -32,9 +36,7 @@ class JournalTile extends StatelessWidget {
             vertical: 4,
           ),
           leading: Icon(Icons.graphic_eq_rounded, color: colors.primary),
-          title: Text(
-            journal.active ? (journal.paused ? '长录音已暂停' : '长录音中') : '每日记录',
-          ),
+          title: Text(journal.active ? journal.captureLabel : '每日记录'),
           subtitle: Text(
             journal.active
                 ? '${durationLabel(journal.elapsed, full: true)} · 点击管理'
@@ -62,6 +64,7 @@ class _JournalPageState extends State<JournalPage> {
   final journal = store.journal;
   String? selected;
   bool location = false;
+  bool keepAudio = true;
   VoiceClip? playing;
   Timer? playback;
 
@@ -79,8 +82,9 @@ class _JournalPageState extends State<JournalPage> {
     if (!await confirm(
       context,
       '开始长录音？',
-      '请先告知在场的人并取得同意。锁屏或切到后台后麦克风仍会工作，可能增加耗电。人声检测可能误收电视或环境音。\n\n'
-          '片段和转写仅加密保存在本机，不上传，也不包含在会议备份中。'
+      '请先告知在场的人并取得同意。锁屏或切到后台后仍会录音，可能增加耗电。系统中断后会尝试自动继续，手动暂停或结束后不会自动录音。外放声音可能被收录。\n\n'
+          '${keepAudio ? '本次保留录音，可在结束后回听。' : '本次每段转写完成后立即删除录音，即使未识别出文字也无法回听。转写失败时暂存录音供重试。'}'
+          '录音和文字仅在本机加密保存，不上传，不进入会议备份。'
           '${location ? '本次会使用定位，给片段附上大致坐标。拒绝定位仍可录音。' : '本次不记录位置。'}',
       '已获同意，开始',
     )) {
@@ -88,10 +92,12 @@ class _JournalPageState extends State<JournalPage> {
     }
     if (!mounted) return;
     setState(() => selected = null);
-    await journal.start(location: location);
+    await journal.start(location: location, keepAudio: keepAudio);
+    if (mounted && journal.active) setState(() => keepAudio = true);
   }
 
   Future<void> play(VoiceClip clip) async {
+    if (clip.audioState != ClipAudio.retained) return;
     playback?.cancel();
     try {
       if (playing == clip) {
@@ -187,11 +193,7 @@ class _JournalPageState extends State<JournalPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    journal.active
-                        ? journal.paused
-                              ? '长录音已暂停'
-                              : '长录音中'
-                        : '长录音',
+                    journal.active ? journal.captureLabel : '长录音',
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
@@ -221,6 +223,8 @@ class _JournalPageState extends State<JournalPage> {
                   journal.place == null ? '暂无可用位置' : '大致位置  ${journal.place}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+              if (journal.autoResume) const Text('麦克风暂时不可用。系统允许后会自动继续录音。'),
+              if (!journal.keepAudio) const Text('本次转写完成后自动删除录音'),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -229,9 +233,17 @@ class _JournalPageState extends State<JournalPage> {
                       onPressed: journal.changing
                           ? null
                           : () => journal.control(
-                              journal.paused ? 'resume' : 'pause',
+                              journal.paused && !journal.autoResume
+                                  ? 'resume'
+                                  : 'pause',
                             ),
-                      child: Text(journal.paused ? '继续' : '暂停'),
+                      child: Text(
+                        journal.autoResume
+                            ? '保持暂停'
+                            : journal.paused
+                            ? '继续'
+                            : '暂停',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -246,7 +258,18 @@ class _JournalPageState extends State<JournalPage> {
                 ],
               ),
             ] else ...[
-              const Text('锁屏后持续检测人声，只保存语音片段。转写和总结均在本机完成。'),
+              const Text('锁屏后持续检测人声，转写和总结均在本机完成。'),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('保留录音'),
+                subtitle: Text(
+                  keepAudio ? '结束后可回听本次录音' : '每段转写完成后删除录音，保留文字和总结',
+                ),
+                value: keepAudio,
+                onChanged: journal.changing
+                    ? null
+                    : (v) => setState(() => keepAudio = v),
+              ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('记录大致位置'),
@@ -292,20 +315,30 @@ class _JournalPageState extends State<JournalPage> {
               Expanded(
                 child: Text('${clip.time}   ·   ${durationLabel(clip.ms)}'),
               ),
-              IconButton(
-                tooltip: playing == clip
-                    ? '停止回听'
-                    : journal.active
-                    ? '结束录音后可回听'
-                    : '回听',
-                color: Theme.of(context).colorScheme.primary,
-                onPressed: journal.active ? null : () => play(clip),
-                icon: Icon(
-                  playing == clip
-                      ? Icons.stop_circle_outlined
-                      : Icons.play_circle_outline_rounded,
+              if (clip.audioState == ClipAudio.retained)
+                IconButton(
+                  tooltip: playing == clip
+                      ? '停止回听'
+                      : journal.active
+                      ? '结束录音后可回听'
+                      : '回听',
+                  color: Theme.of(context).colorScheme.primary,
+                  onPressed: journal.active ? null : () => play(clip),
+                  icon: Icon(
+                    playing == clip
+                        ? Icons.stop_circle_outlined
+                        : Icons.play_circle_outline_rounded,
+                  ),
+                )
+              else
+                Text(
+                  clip.audioState == ClipAudio.removed
+                      ? '录音已删除'
+                      : clip.pendingRemoval
+                      ? '录音待清理'
+                      : '转写后删除录音',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-              ),
               IconButton(
                 tooltip: '删除片段',
                 onPressed: () => remove([clip]),
@@ -333,6 +366,11 @@ class _JournalPageState extends State<JournalPage> {
                         : clip.text!,
                   ),
           ),
+          if (clip.pendingRemoval && !journal.decoding)
+            TextButton(
+              onPressed: () => journal.retry(clip),
+              child: const Text('重试保存文字并删除录音'),
+            ),
         ],
       ),
     ),
@@ -480,7 +518,7 @@ class _JournalPageState extends State<JournalPage> {
                         ),
                         const SizedBox(height: 18),
                         Text(
-                          '${clips.length} 段语音 · ${durationLabel(clips.fold<int>(0, (sum, c) => sum + c.ms))}${pending > 0 ? ' · $pending 段未转写' : ''}',
+                          '${clips.length} 段记录 · ${durationLabel(clips.fold<int>(0, (sum, c) => sum + c.ms))}${pending > 0 ? ' · $pending 段未转写' : ''}',
                         ),
                       ],
                     ],

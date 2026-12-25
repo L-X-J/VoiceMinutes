@@ -20,6 +20,7 @@ private const val BEGIN = "vm.start"
 private const val PAUSE = "vm.pause"
 private const val RESUME = "vm.resume"
 private const val STOP = "vm.stop"
+internal const val OPEN_JOURNAL = "vm.openJournal"
 
 internal object Mic {
     @Volatile var journal: JournalInput? = null
@@ -60,7 +61,9 @@ internal object Mic {
         // The in-memory queue is gone after process death. The marker still
         // identifies an interrupted journal session so the UI can report it.
         val daily = journal != null || dir.substringAfterLast('/').let { it.length == 32 && it.startsWith("journal_") }
-        return mapOf("journal" to daily, "state" to state, "dir" to dir, "ms" to ms, "level" to level, "error" to error)
+        val current = state
+        return mapOf("journal" to daily, "state" to if (current == "waiting") "paused" else current,
+            "autoResume" to (current == "waiting"), "dir" to dir, "ms" to ms, "level" to level, "error" to error)
     }
 
     fun begin(context: Context, folder: File, encrypted: Boolean = true, daily: Boolean = false, location: Boolean = false) {
@@ -109,19 +112,34 @@ internal object Mic {
         ready()
     }
 
+    @Synchronized
     fun pause(reason: String? = null) {
-        if (state == "recording" && started.count == 0L) {
+        if ((state == "recording" || state == "waiting") && started.count == 0L) {
             state = "paused"
             level = 0.0
             error = reason
         }
     }
 
+    @Synchronized
     fun resume() {
         if (state == "paused") {
             error = null
             state = "recording"
         }
+    }
+
+    // Never let a delayed system callback undo a pause from the UI or notification.
+    @Synchronized
+    fun updateSilenced(silenced: Boolean): Boolean {
+        if (journal == null || stopping) return false
+        if (silenced && state == "recording") {
+            state = "waiting"
+            level = 0.0
+        } else if (!silenced && state == "waiting") {
+            state = "recording"
+        } else return false
+        return true
     }
 }
 
@@ -181,10 +199,22 @@ class RecordingService : Service() {
     }
 
     private fun notification(): Notification {
-        val paused = Mic.state == "paused"
+        val state = Mic.state
+        val waiting = state == "waiting"
+        val paused = state == "paused" || waiting
+        val daily = Mic.journal != null
         val flag = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val activity = PendingIntent.getActivity(this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), flag)
+        val open = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (daily) open.action = OPEN_JOURNAL
+        val activity = PendingIntent.getActivity(this, 0, open, flag)
+        val title = when {
+            waiting -> "长录音等待自动恢复"
+            daily && paused -> "长录音已暂停"
+            daily -> "长录音中"
+            paused -> "录音已暂停"
+            else -> "正在录音"
+        }
         fun action(title: String, key: String): Notification.Action {
             val pi = PendingIntent.getService(this, 0, Intent(this, RecordingService::class.java).setAction(key), flag)
             return Notification.Action.Builder(null, title, pi).build()
@@ -195,13 +225,18 @@ class RecordingService : Service() {
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(activity)
-            .setContentTitle(if (paused) "声笺 · 录音已暂停" else if (Mic.journal != null) "声笺 · 长录音中" else "声笺 · 正在录音")
-            .setContentText(Mic.error ?: "轻触返回录音")
+            .setContentTitle("声笺 · $title")
+            .setContentText(Mic.error ?: if (daily) "轻触返回每日记录" else "轻触返回录音")
             .setWhen(System.currentTimeMillis() - Mic.ms)
             .setShowWhen(!paused)
             .setUsesChronometer(!paused)
-            .addAction(if (paused) action("继续", RESUME) else action("暂停", PAUSE))
+            .addAction(when {
+                waiting -> action("保持暂停", PAUSE)
+                paused -> action("继续", RESUME)
+                else -> action("暂停", PAUSE)
+            })
             .addAction(action("结束录音", STOP))
+        if (daily && paused) n.setSubText(android.text.format.DateUtils.formatElapsedTime(Mic.ms / 1000))
         if (Build.VERSION.SDK_INT >= 31) n.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         return n.build()
     }
@@ -269,6 +304,7 @@ class RecordingService : Service() {
                         throw AudioProblem("无法开始录音，麦克风可能被占用")
                     }
                     running = true
+                    lastCheck = 0L
                     journal?.locate(this)
                     manager.notify(NOTE, notification())
                     Mic.ready()
@@ -278,11 +314,25 @@ class RecordingService : Service() {
                 val now = SystemClock.elapsedRealtime()
                 if (Build.VERSION.SDK_INT >= 29 && now - lastCheck > 500) {
                     lastCheck = now
-                    if (recorder.activeRecordingConfiguration?.isClientSilenced == true) {
+                    val silenced = recorder.activeRecordingConfiguration?.isClientSilenced
+                    if (journal != null) {
+                        // Stay subscribed while Android supplies silence. Restarting
+                        // AudioRecord would compete with the foreground microphone.
+                        if (silenced != null && Mic.updateSilenced(silenced)) {
+                            if (silenced) {
+                                journal.pause()
+                                journal.stopLocation()
+                            } else if (Mic.state == "recording" && !Mic.stopping) {
+                                journal.locate(this)
+                            }
+                            manager.notify(NOTE, notification())
+                        }
+                    } else if (silenced == true) {
                         Mic.pause("麦克风被占用或静音，已暂停录音")
                         continue
                     }
                 }
+                if (journal != null && (Mic.state != "recording" || Mic.stopping)) continue
                 var peak = 0
                 for (i in 0 until count) {
                     val value = samples[i].toInt()

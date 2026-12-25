@@ -3,6 +3,8 @@ import 'dart:convert';
 String dayOf(DateTime t) => t.toIso8601String().substring(0, 10);
 String clockOf(DateTime t) => t.toIso8601String().substring(11, 16);
 
+enum ClipAudio { retained, temporary, removed }
+
 class VoiceClip {
   VoiceClip(
     this.id,
@@ -11,6 +13,7 @@ class VoiceClip {
     this.place, {
     this.text,
     this.failed = false,
+    this.audioState = ClipAudio.retained,
   });
   final String id;
   final DateTime start;
@@ -18,6 +21,9 @@ class VoiceClip {
   final String? place;
   String? text;
   bool failed;
+  ClipAudio audioState;
+  bool get pendingRemoval =>
+      audioState == ClipAudio.temporary && text != null && !failed;
   late final String day = dayOf(start);
   late final String time = clockOf(start);
 
@@ -27,6 +33,7 @@ class VoiceClip {
     'place': place,
     'text': text,
     'failed': failed,
+    if (audioState != ClipAudio.retained) 'audioState': audioState.name,
   });
 
   static bool validId(String id) => RegExp(r'^[A-Za-z0-9_-]{24}$').hasMatch(id);
@@ -42,6 +49,11 @@ class VoiceClip {
       data['place'],
       text: data['text'],
       failed: data['failed'] == true,
+      audioState: switch (data['audioState']) {
+        'temporary' => ClipAudio.temporary,
+        'removed' => ClipAudio.removed,
+        _ => ClipAudio.retained,
+      },
     );
   }
 }

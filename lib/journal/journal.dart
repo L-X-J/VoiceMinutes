@@ -49,7 +49,15 @@ class Journal extends ChangeNotifier {
   Future<void>? _reading;
   int? _epoch;
   bool active = false, paused = false, changing = false, decoding = false;
+  bool autoResume = false;
+  String get captureLabel => autoResume
+      ? '等待自动恢复'
+      : paused
+      ? '长录音已暂停'
+      : '长录音中';
   bool locating = false;
+  bool _keepAudio = true;
+  bool get keepAudio => _keepAudio;
   String error = '';
   int elapsed = 0;
   String? place;
@@ -102,7 +110,15 @@ class Journal extends ChangeNotifier {
         if (ms == null || ms <= 0) {
           _deleting.add(clip.id);
         } else {
-          clips.add(VoiceClip(clip.id, clip.start, ms, clip.place));
+          clips.add(
+            VoiceClip(
+              clip.id,
+              clip.start,
+              ms,
+              clip.place,
+              audioState: clip.audioState,
+            ),
+          );
           _dirty.add(clip.day);
         }
         if (ms != clip.ms) error = '上次录音中断，最后一段没有完整保存';
@@ -117,7 +133,21 @@ class Journal extends ChangeNotifier {
       clips.sort((a, b) => a.start.compareTo(b.start));
       _writing = null;
     }
+    // A committed transcript with temporary audio is a durable cleanup request.
+    // Store.init saves the recovered rows before starting any new transcription.
+    for (final clip in clips.where((c) => c.pendingRemoval)) {
+      await _discardAudio(clip);
+    }
     await _cleanup();
+  }
+
+  Future<void> _discardAudio(VoiceClip clip) async {
+    try {
+      await removeAudio(path(clip));
+      clip.audioState = ClipAudio.removed;
+    } catch (_) {
+      error = '录音未能删除，下次打开时将重试';
+    }
   }
 
   Future<void> _cleanup() async {
@@ -172,18 +202,28 @@ class Journal extends ChangeNotifier {
 
   Future<void> _persist([VoiceClip? clip]) async {
     notifyListeners();
+    final discardAfterCommit = clip?.pendingRemoval == true;
     try {
       await library.saveJournal({
         if (clip != null) '_clip_${clip.id}': clip.encode(),
         if (summaries.isNotEmpty) '_journal': jsonEncode(summaries),
       });
+      // Never unlink the only copy until the ASR result is committed. A user
+      // may delete the whole entry during either await; don't recreate its row.
+      if (discardAfterCommit && clip != null && clips.contains(clip)) {
+        await _discardAudio(clip);
+        if (clip.audioState == ClipAudio.removed && clips.contains(clip)) {
+          await library.saveJournal({'_clip_${clip.id}': clip.encode()});
+        }
+        notifyListeners();
+      }
     } catch (_) {
       error = '本机资料保存失败，请检查剩余空间';
       notifyListeners();
     }
   }
 
-  Future<void> start({required bool location}) async {
+  Future<void> start({required bool location, bool keepAudio = true}) async {
     if (active ||
         changing ||
         library.busy ||
@@ -205,9 +245,11 @@ class Journal extends ChangeNotifier {
       });
       active = true;
       locating = location;
+      _keepAudio = keepAudio;
       place = null;
       elapsed = 0;
       paused = false;
+      autoResume = false;
       _epoch = null;
       _poll = Timer.periodic(const Duration(milliseconds: 400), (_) => poll());
     } catch (e) {
@@ -255,10 +297,12 @@ class Journal extends ChangeNotifier {
     final gate = _gate!;
     final oldSecond = elapsed ~/ 1000;
     final wasPaused = paused;
+    final wasWaiting = autoResume;
     final lastPlace = place;
     final oldError = error;
     elapsed = data['ms'];
     paused = data['state'] == 'paused';
+    autoResume = paused && data['autoResume'] == true;
     error = data['error'] ?? '';
     final done = data['state'] == 'idle';
     final speech = <Speech>[];
@@ -291,6 +335,7 @@ class Journal extends ChangeNotifier {
         speech.isNotEmpty ||
         elapsed ~/ 1000 != oldSecond ||
         paused != wasPaused ||
+        autoResume != wasWaiting ||
         lastPlace != place ||
         error != oldError) {
       notifyListeners();
@@ -304,6 +349,7 @@ class Journal extends ChangeNotifier {
       speech.start,
       speech.pcm.length ~/ 32,
       speech.place,
+      audioState: _keepAudio ? ClipAudio.retained : ClipAudio.temporary,
     );
     final pending = '_writing_${clip.id}';
     _writing = clip;
@@ -345,6 +391,7 @@ class Journal extends ChangeNotifier {
     _gate = null;
     active = false;
     paused = false;
+    autoResume = false;
     if (!decoding) _releaseDecoder();
   }
 
@@ -355,6 +402,7 @@ class Journal extends ChangeNotifier {
   }
 
   Future<void> retry(VoiceClip clip) async {
+    if (!clips.contains(clip) || clip.audioState == ClipAudio.removed) return;
     clip.failed = false;
     await _persist(clip);
     maintain();

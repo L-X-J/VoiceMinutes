@@ -22,6 +22,7 @@ class MainActivity : FlutterActivity() {
     private val player by lazy { AudioPlayer(applicationContext) }
     private val aac = AacEncoder()
     private var shared: Uri? = null
+    private var audioChannel: MethodChannel? = null
     private var permissionReady: (() -> Unit)? = null
     private var resumeReady: (() -> Unit)? = null
     @Volatile private var visible = false
@@ -49,6 +50,10 @@ class MainActivity : FlutterActivity() {
 
     @Suppress("DEPRECATION")
     private fun incoming(intent: Intent?) {
+        if (intent?.action == OPEN_JOURNAL && Mic.journal != null) {
+            audioChannel?.invokeMethod("openJournal", null)
+            return
+        }
         if (intent?.action == OfflineModelNotifications.OPEN) {
             OfflineModels.get(applicationContext).markOpen()
             return
@@ -96,14 +101,14 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vm/audio")
-            .setMethodCallHandler { call, result ->
-                try {
-                    dispatch(call, result)
-                } catch (_: Exception) {
-                    result.error("vm_audio", "无法启动系统操作，请稍后重试", null)
-                }
+        audioChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vm/audio")
+        audioChannel?.setMethodCallHandler { call, result ->
+            try {
+                dispatch(call, result)
+            } catch (_: Exception) {
+                result.error("vm_audio", "无法启动系统操作，请稍后重试", null)
             }
+        }
     }
 
     private fun execute(

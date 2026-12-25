@@ -40,6 +40,7 @@ class _Gate implements SpeechGate {
 class _Decoder implements LocalDecoder {
   int calls = 0;
   bool fail = false;
+  String result = '决定周五交付。明天提醒小李。';
   Completer<void>? blocked;
   final entered = Completer<void>();
   @override
@@ -48,7 +49,7 @@ class _Decoder implements LocalDecoder {
     if (!entered.isCompleted) entered.complete();
     if (fail) throw StateError('offline');
     if (blocked != null) await blocked!.future;
-    return '决定周五交付。明天提醒小李。';
+    return result;
   }
 
   @override
@@ -192,7 +193,12 @@ void main() {
           case 'journalDrain':
             final ready = chunks;
             chunks = [];
-            return {'ms': 1000, 'state': mic, 'chunks': ready};
+            return {
+              'ms': 1000,
+              'state': mic == 'waiting' ? 'paused' : mic,
+              if (mic == 'waiting') 'autoResume': true,
+              'chunks': ready,
+            };
           case 'journalSave':
             if (failSave) throw PlatformException(code: 'disk');
             expect(call.arguments['pcm'], pcm);
@@ -261,6 +267,114 @@ void main() {
     });
 
     test(
+      'temporary clips are removed only after a durable transcript',
+      () async {
+        final waiting = Completer<void>();
+        state.decoder.blocked = waiting;
+        await journal.start(location: true, keepAudio: false);
+        chunks.add(chunk());
+        await journal.control('pause');
+        final clip = journal.clips.single;
+        final dir = Directory(journal.path(clip));
+        try {
+          await state.decoder.entered.future.timeout(
+            const Duration(seconds: 5),
+          );
+          expect(dir.existsSync(), isTrue);
+          expect(clip.audioState, ClipAudio.temporary);
+          await state.db.customStatement('PRAGMA query_only = ON');
+        } finally {
+          waiting.complete();
+        }
+        await settle(journal);
+        expect(dir.existsSync(), isTrue);
+        expect((await state.db.readAll())['_clip_${clip.id}']['text'], isNull);
+        await state.db.customStatement('PRAGMA query_only = OFF');
+        await journal.retry(clip);
+        expect(dir.existsSync(), isFalse);
+        expect(journal.active, isTrue);
+        expect(clip.audioState, ClipAudio.removed);
+        expect(clip.place, '31.23, 121.46');
+        expect(journal.summaries[day], contains('明天提醒小李'));
+        await journal.control('stop');
+        final saved = Store();
+        saved.journal.restore(await state.db.readAll());
+        expect(saved.journal.clips.single.text, state.decoder.result);
+        expect(saved.journal.clips.single.audioState, ClipAudio.removed);
+        saved.dispose();
+      },
+    );
+
+    test(
+      'retry follows the original choice after a new session starts',
+      () async {
+        state.decoder.fail = true;
+        await journal.start(location: false, keepAudio: false);
+        chunks.add(chunk());
+        await journal.control('stop');
+        await settle(journal);
+        final first = journal.clips.single;
+        expect(first.failed, isTrue);
+        expect(Directory(journal.path(first)).existsSync(), isTrue);
+        state.decoder.fail = false;
+        await journal.start(location: false);
+        await journal.retry(first);
+        await settle(journal);
+        expect(Directory(journal.path(first)).existsSync(), isFalse);
+        chunks.add(chunk(epoch: 1));
+        await journal.control('stop');
+        await settle(journal);
+        expect(
+          Directory(journal.path(journal.clips.last)).existsSync(),
+          isTrue,
+        );
+        expect(first.text, state.decoder.result);
+      },
+    );
+
+    test(
+      'restart finishes audio cleanup and preserves the writing policy',
+      () async {
+        final saved = VoiceClip(
+          newId(),
+          start,
+          1000,
+          null,
+          text: '已保存',
+          audioState: ClipAudio.temporary,
+        );
+        final writing = VoiceClip(
+          newId(),
+          start.add(const Duration(minutes: 1)),
+          1000,
+          null,
+          audioState: ClipAudio.temporary,
+        );
+        final legacy = VoiceClip(newId(), start, 1000, null, text: '旧记录');
+        for (final clip in [saved, writing, legacy]) {
+          await Directory(journal.path(clip)).create();
+        }
+        journal.restore({
+          '_clip_${saved.id}': jsonDecode(saved.encode()),
+          '_clip_${legacy.id}': jsonDecode(legacy.encode()),
+          '_writing_${writing.id}': jsonDecode(writing.encode()),
+        });
+        await journal.recover();
+        expect(Directory(journal.path(saved)).existsSync(), isFalse);
+        expect(Directory(journal.path(writing)).existsSync(), isTrue);
+        await state.save();
+        state.decoder.result = '';
+        journal.maintain();
+        await settle(journal);
+        expect(Directory(journal.path(writing)).existsSync(), isFalse);
+        expect(Directory(journal.path(legacy)).existsSync(), isTrue);
+        expect(journal.clips.last.text, '');
+        expect(journal.clips.last.audioState, ClipAudio.removed);
+        expect(state.decoder.calls, 1);
+      },
+    );
+
+    test(
       'silence creates no file and no meeting, microphone is exclusive',
       () async {
         await journal.start(location: false);
@@ -315,6 +429,23 @@ void main() {
         expect((await state.db.readAll()).keys, ['_settings']);
       },
     );
+
+    test('system pause can recover or become a manual pause', () async {
+      await journal.start(location: false);
+      mic = 'waiting';
+      await journal.poll();
+      expect(journal.paused && journal.autoResume, isTrue);
+      mic = 'recording';
+      await journal.poll();
+      expect(journal.paused || journal.autoResume, isFalse);
+      mic = 'waiting';
+      await journal.poll();
+      await journal.control('pause');
+      expect(journal.paused, isTrue);
+      expect(journal.autoResume, isFalse);
+      expect(calls, isNot(contains('resume')));
+      await journal.control('stop');
+    });
 
     test(
       'pause seals speech, notification stop drains tail, ASR stays local',
@@ -420,13 +551,17 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     offlineModels.state = ModelState.ready;
     await tester.pumpWidget(const MaterialApp(home: JournalPage()));
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-      false,
-    );
+    final location = find.widgetWithText(SwitchListTile, '记录大致位置');
+    final keep = find.widgetWithText(SwitchListTile, '保留录音');
+    expect(tester.widget<SwitchListTile>(location).value, false);
+    expect(tester.widget<SwitchListTile>(keep).value, true);
+    await tester.tap(find.text('保留录音'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(keep).value, false);
     await tester.tap(find.text('开始长录音'));
     await tester.pumpAndSettle();
     expect(find.text('已获同意，开始'), findsOneWidget);
+    expect(find.textContaining('每段转写完成后立即删除录音'), findsOneWidget);
     expect(store.journal.active, false);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
