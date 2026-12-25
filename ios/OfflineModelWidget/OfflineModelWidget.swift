@@ -7,6 +7,7 @@ struct OfflineModelWidgetBundle: WidgetBundle {
   var body: some Widget {
     OfflineModelWidget()
     MeetingWidget()
+    JournalWidget()
   }
 }
 

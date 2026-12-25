@@ -1,9 +1,48 @@
 import AVFoundation
 import Flutter
+import CoreLocation
 import UIKit
 import UniformTypeIdentifiers
 
-final class AudioBridge: NSObject, UIDocumentPickerDelegate {
+final class AudioBridge: NSObject, UIDocumentPickerDelegate, CLLocationManagerDelegate {
+  private var locator: CLLocationManager?
+
+  private func locate() {
+    let manager = CLLocationManager()
+    locator = manager
+    manager.delegate = self
+    manager.desiredAccuracy = kCLLocationAccuracyKilometer
+    // Keep coarse fixes available during long stationary conversations.
+    manager.distanceFilter = kCLDistanceFilterNone
+    manager.pausesLocationUpdatesAutomatically = false
+    manager.allowsBackgroundLocationUpdates = true
+    manager.showsBackgroundLocationIndicator = true
+    if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+    locationManagerDidChangeAuthorization(manager)
+  }
+
+  func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    guard manager === locator else { return }
+    switch manager.authorizationStatus {
+    case .authorizedWhenInUse, .authorizedAlways: manager.startUpdatingLocation()
+    default:
+      manager.stopUpdatingLocation()
+      engine.queue.async { self.engine.journal?.location = nil }
+    }
+  }
+
+  func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    guard manager === locator, let fix = locations.last, fix.horizontalAccuracy >= 0 else { return }
+    engine.queue.async {
+      self.engine.journal?.location = (fix.coordinate.latitude, fix.coordinate.longitude, fix.timestamp)
+    }
+  }
+
+  func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+    guard manager === locator else { return }
+    engine.queue.async { self.engine.journal?.location = nil }
+  }
+
   private let engine = AudioEngine()
   private let files = DispatchQueue(label: "net.icxl.app.voiceminutes.files", qos: .userInitiated)
   private var selection: ((URL?) -> Void)?
@@ -60,7 +99,21 @@ final class AudioBridge: NSObject, UIDocumentPickerDelegate {
             return
           }
           self.run(engine.queue, result) {
-            try engine.start(folder: AudioVault.directory(dir), encrypted: encrypted)
+            let daily = args["journal"] as? Bool == true
+            try engine.start(folder: AudioVault.directory(dir), encrypted: encrypted, daily: daily)
+            if daily && args["location"] as? Bool == true {
+              engine.onJournalCapture = { [weak self] recording in
+                DispatchQueue.main.async {
+                  if recording {
+                    self?.locate()
+                  } else {
+                    self?.locator?.stopUpdatingLocation()
+                    self?.locator = nil
+                  }
+                }
+              }
+              engine.onJournalCapture?(true)
+            }
             return nil
           }
         }
@@ -69,6 +122,21 @@ final class AudioBridge: NSObject, UIDocumentPickerDelegate {
         AVAudioApplication.requestRecordPermission(completionHandler: granted)
       } else {
         AVAudioSession.sharedInstance().requestRecordPermission(granted)
+      }
+    case "journalDrain":
+      run(engine.queue, result) {
+        guard let journal = engine.journal else { throw AudioProblem("长录音已中断") }
+        var status = engine.status()
+        status["chunks"] = journal.drain()
+        return status
+      }
+    case "journalSave":
+      run(files, result) {
+        guard let bytes = args["pcm"] as? FlutterStandardTypedData else { throw AudioProblem("缺少语音片段") }
+        let vault = try AudioVault.create(AudioVault.directory(dir), encrypted: true, importing: true)
+        try vault.append(bytes.data)
+        try vault.finish()
+        return nil
       }
     case "status": run(engine.queue, result) { engine.status() }
     case "ack": run(engine.queue, result) { engine.acknowledge(); return nil }

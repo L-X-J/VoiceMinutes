@@ -271,7 +271,8 @@ internal class AudioVault(
 
 // Streaming downmix/resampler. A sample covers RATE ticks, an output frame
 // covers sourceRate ticks. Preserve the fractional phase across codec buffers.
-internal class MonoSink(private val vault: AudioVault) {
+internal class MonoSink(private val append: (ByteArray, Int) -> Unit) {
+    constructor(vault: AudioVault) : this(vault::append)
     private val bytes = ByteArray(8192)
     private var size = 0
     private var ticks = 0
@@ -309,7 +310,7 @@ internal class MonoSink(private val vault: AudioVault) {
     }
 
     fun drain() {
-        if (size > 0) vault.append(bytes, size)
+        if (size > 0) append(bytes, size)
         size = 0
     }
 }

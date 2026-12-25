@@ -14,6 +14,7 @@
 		740760E7346F4ABABE8D9C0D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0921A27F6568FFC8D325562A /* Foundation.framework */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		783F073B6ADB1A1DBF722C1C /* OfflineModelLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A35ACBBFB8340B4BD8665416 /* OfflineModelLiveActivity.swift */; };
+		C30AA1000000000000000012 /* JournalLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000012 /* JournalLiveActivity.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -30,9 +31,12 @@
 		C30AA1000000000000000003 /* AudioBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000003 /* AudioBackup.swift */; };
 		C30AA1000000000000000004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000004 /* PrivacyInfo.xcprivacy */; };
 		CD52F5B40877DA6A942340D1 /* OfflineModelActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C13A4C08F9AABBF81211C523 /* OfflineModelActivityAttributes.swift */; };
+		C30AA1000000000000000011 /* JournalActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000011 /* JournalActivityAttributes.swift */; };
 		CF74D628EB92202B18F87E27 /* OfflineModelWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 277E4F8D5CBDE6DD9CDCB949 /* OfflineModelWidget.swift */; };
+		C30AA1000000000000000013 /* JournalWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000013 /* JournalWidget.swift */; };
 		D0EB1243BCBB8F917B68D3BC /* OfflineModelWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 7F54C172F899E0D6D424DF73 /* OfflineModelWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E3918627E2F8320009DBF75F /* OfflineModelActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C13A4C08F9AABBF81211C523 /* OfflineModelActivityAttributes.swift */; };
+		C30AA2000000000000000011 /* JournalActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30AA0000000000000000011 /* JournalActivityAttributes.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -81,6 +85,7 @@
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		277E4F8D5CBDE6DD9CDCB949 /* OfflineModelWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OfflineModelWidget.swift; sourceTree = "<group>"; };
+		C30AA0000000000000000013 /* JournalWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = JournalWidget.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
@@ -100,7 +105,9 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A015B877B7CF5695330F9894 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A35ACBBFB8340B4BD8665416 /* OfflineModelLiveActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OfflineModelLiveActivity.swift; sourceTree = "<group>"; };
+		C30AA0000000000000000012 /* JournalLiveActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = JournalLiveActivity.swift; sourceTree = "<group>"; };
 		C13A4C08F9AABBF81211C523 /* OfflineModelActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OfflineModelActivityAttributes.swift; sourceTree = "<group>"; };
+		C30AA0000000000000000011 /* JournalActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = JournalActivityAttributes.swift; sourceTree = "<group>"; };
 		C30AA0000000000000000000 /* AudioBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioBridge.swift; sourceTree = "<group>"; };
 		C30AA0000000000000000006 /* MeetingProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingProcessing.swift; sourceTree = "<group>"; };
 		C30AA000000000000000000A /* AppleMinutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMinutes.swift; sourceTree = "<group>"; };
@@ -146,6 +153,7 @@
 			children = (
 				277E4F8D5CBDE6DD9CDCB949 /* OfflineModelWidget.swift */,
 				C30AA0000000000000000009 /* MeetingWidget.swift */,
+				C30AA0000000000000000013 /* JournalWidget.swift */,
 				A015B877B7CF5695330F9894 /* Info.plist */,
 			);
 			name = OfflineModelWidget;
@@ -217,7 +225,9 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				65C02A013C5AC822EBF40EED /* OfflineModelDownloads.swift */,
 				A35ACBBFB8340B4BD8665416 /* OfflineModelLiveActivity.swift */,
+				C30AA0000000000000000012 /* JournalLiveActivity.swift */,
 				C13A4C08F9AABBF81211C523 /* OfflineModelActivityAttributes.swift */,
+				C30AA0000000000000000011 /* JournalActivityAttributes.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -423,7 +433,9 @@
 				CF74D628EB92202B18F87E27 /* OfflineModelWidget.swift in Sources */,
 				C30AA1000000000000000009 /* MeetingWidget.swift in Sources */,
 				C30AA1000000000000000008 /* MeetingActivityAttributes.swift in Sources */,
+				C30AA1000000000000000013 /* JournalWidget.swift in Sources */,
 				E3918627E2F8320009DBF75F /* OfflineModelActivityAttributes.swift in Sources */,
+				C30AA2000000000000000011 /* JournalActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -443,7 +455,9 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				01E09EA1F1D47B00708DF7D7 /* OfflineModelDownloads.swift in Sources */,
 				783F073B6ADB1A1DBF722C1C /* OfflineModelLiveActivity.swift in Sources */,
+				C30AA1000000000000000012 /* JournalLiveActivity.swift in Sources */,
 				CD52F5B40877DA6A942340D1 /* OfflineModelActivityAttributes.swift in Sources */,
+				C30AA1000000000000000011 /* JournalActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

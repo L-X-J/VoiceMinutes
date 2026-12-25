@@ -119,6 +119,9 @@ class Vault {
     return rows;
   }
 
+  Future<void> patch(Map<String, String> records, List<String> removed) =>
+      throw UnsupportedError('每日记录仅限手机');
+
   Future<void> replace(Map<String, String> records) => _write(records);
 
   Future<void> _write(

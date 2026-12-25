@@ -22,6 +22,7 @@ class MainActivity : FlutterActivity() {
     private val player by lazy { AudioPlayer(applicationContext) }
     private val aac = AacEncoder()
     private var shared: Uri? = null
+    private var audioChannel: MethodChannel? = null
     private var permissionReady: (() -> Unit)? = null
     private var resumeReady: (() -> Unit)? = null
     @Volatile private var visible = false
@@ -49,6 +50,10 @@ class MainActivity : FlutterActivity() {
 
     @Suppress("DEPRECATION")
     private fun incoming(intent: Intent?) {
+        if (intent?.action == OPEN_JOURNAL && Mic.journal != null) {
+            audioChannel?.invokeMethod("openJournal", null)
+            return
+        }
         if (intent?.action == OfflineModelNotifications.OPEN) {
             OfflineModels.get(applicationContext).markOpen()
             return
@@ -96,14 +101,14 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vm/audio")
-            .setMethodCallHandler { call, result ->
-                try {
-                    dispatch(call, result)
-                } catch (_: Exception) {
-                    result.error("vm_audio", "无法启动系统操作，请稍后重试", null)
-                }
+        audioChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vm/audio")
+        audioChannel?.setMethodCallHandler { call, result ->
+            try {
+                dispatch(call, result)
+            } catch (_: Exception) {
+                result.error("vm_audio", "无法启动系统操作，请稍后重试", null)
             }
+        }
     }
 
     private fun execute(
@@ -204,12 +209,28 @@ class MainActivity : FlutterActivity() {
                     list.add(Manifest.permission.POST_NOTIFICATIONS)
                     getSharedPreferences("active_mic", MODE_PRIVATE).edit().putBoolean("notified", true).apply()
                 }
+                if (call.argument<Boolean>("location") == true &&
+                    checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                    list.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
                 if (list.isEmpty()) {
                     startMic(call, result)
                 } else {
                     permission = call to result
                     requestPermissions(list.toTypedArray(), REQUEST_MIC)
                 }
+            }
+            "journalDrain" -> execute(result) {
+                val input = Mic.journal ?: throw AudioProblem("长录音已中断")
+                val status = Mic.status(applicationContext)
+                status + ("chunks" to input.drain())
+            }
+            "journalSave" -> execute(result, io) {
+                val bytes = call.argument<ByteArray>("pcm") ?: throw AudioProblem("缺少语音片段")
+                val vault = AudioVault.create(dir(), encrypted = true, importing = true)
+                vault.append(bytes, bytes.size)
+                vault.flush()
+                null
             }
             "status" -> execute(result) { Mic.status(applicationContext) }
             "ack" -> execute(result) { Mic.acknowledge(applicationContext); null }
@@ -317,7 +338,8 @@ class MainActivity : FlutterActivity() {
         execute(result) {
             player.stop()
             Mic.begin(applicationContext, AudioVault.dir(applicationContext, call.argument("dir")),
-                call.argument<Boolean>("encrypted") != false)
+                call.argument<Boolean>("encrypted") != false,
+                call.argument<Boolean>("journal") == true, call.argument<Boolean>("location") == true)
             null
         }
     }

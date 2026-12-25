@@ -4,6 +4,18 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 const audio = MethodChannel('vm/audio');
+
+void setJournalOpenHandler(void Function()? onOpen) {
+  audio.setMethodCallHandler(
+    onOpen == null
+        ? null
+        : (call) async {
+            if (call.method != 'openJournal') throw MissingPluginException();
+            onOpen();
+          },
+  );
+}
+
 const isBrowser = false;
 bool get isAndroid => Platform.isAndroid;
 bool get isIOS => Platform.isIOS;
@@ -21,6 +33,8 @@ Future<String> initializeLibrary() async {
   }
   return path;
 }
+
+Future<bool> hasClip(String path) => Directory(path).exists();
 
 Future<void> removeAudio(String path) async {
   final dir = Directory(path);

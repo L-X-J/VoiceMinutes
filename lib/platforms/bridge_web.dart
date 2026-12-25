@@ -9,6 +9,7 @@ const isAndroid = false;
 const isIOS = false;
 const supportsAudio = true;
 const audio = BrowserAudio();
+void setJournalOpenHandler(void Function()? onOpen) {}
 Stream<void> get fileDrops =>
     const web.EventStreamProvider<web.Event>('vm-drop')
         .forTarget(web.window)
@@ -73,6 +74,8 @@ Future<String> initializeLibrary() async {
   await font.load();
   return 'browser';
 }
+
+Future<bool> hasClip(String path) async => false;
 
 Future<void> removeAudio(String path) async {
   await _remove(path.toJS).toDart;

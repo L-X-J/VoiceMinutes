@@ -11,12 +11,14 @@ def check(path):
         prefix = base + 'assets/flutter_assets/assets/'
         assets = Path(__file__).resolve().parents[1] / 'assets'
         for file in (assets / 'offline_asr').iterdir():
-            if file.suffix in ('.json', '.NOTICE', '.LICENSE'):
+            if file.suffix in ('.json', '.NOTICE', '.LICENSE') or file.name == 'silero_vad.onnx':
                 assert apk.read(prefix + 'offline_asr/' + file.name) == file.read_bytes(), file.name
         assert apk.getinfo(prefix + 'probe.wav').file_size > 0
         abis = {}
         for f in apk.namelist():
             assert not f.endswith(('.p12','.jks','.pem','.keystore','.env')), f
+            if f == prefix + 'offline_asr/silero_vad.onnx':
+                continue
             assert not f.lower().endswith(('.onnx', 'x-asr-tokens.txt', '.tar.bz2')), f
             if not f.startswith(base + 'lib/') or not f.endswith('.so'):
                 continue

@@ -172,6 +172,12 @@ extension _Workspace on _LibraryState {
                           ),
                         ],
                         const Spacer(),
+                        if (supportsOfflineModels && !wide)
+                          IconButton(
+                            tooltip: '每日记录',
+                            onPressed: () => openJournal(context),
+                            icon: const Icon(Icons.graphic_eq_rounded),
+                          ),
                         if (!wide) ...[
                           IconButton(
                             tooltip: '立即录音',
@@ -298,7 +304,10 @@ extension _Workspace on _LibraryState {
                   const LinearProgressIndicator(),
                 ],
               ],
-              if (supportsOfflineModels) const ModelSummary(),
+              if (supportsOfflineModels) ...[
+                const JournalTile(),
+                const ModelSummary(),
+              ],
               const SizedBox(height: 12),
               for (final (value, label, icon) in const [
                 ('全部', '会议记录', Icons.history_rounded),

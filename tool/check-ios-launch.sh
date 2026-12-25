@@ -26,7 +26,9 @@ test -s "$assets/probe.wav"
 for file in assets/offline_asr/*.{json,NOTICE,LICENSE}; do
   cmp "$file" "$assets/offline_asr/${file##*/}"
 done
-test -z "$(find "$bundle" \( -iname '*.onnx' -o -iname '*.tar.bz2' -o -iname 'x-asr-tokens.txt' \) -print -quit)"
+vad="$assets/offline_asr/silero_vad.onnx"
+cmp assets/offline_asr/silero_vad.onnx "$vad"
+test -z "$(find "$bundle" ! -path "$vad" \( -iname '*.onnx' -o -iname '*.tar.bz2' -o -iname 'x-asr-tokens.txt' \) -print -quit)"
 xcrun simctl bootstatus "$id" -b
 xcrun simctl install "$id" "$bundle"
 data=$(xcrun simctl get_app_container "$id" "$app" data)
