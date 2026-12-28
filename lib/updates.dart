@@ -15,7 +15,7 @@ const developerUrl = 'https://github.com/L-X-J';
 const projectUrl = 'https://github.com/$_repo';
 const _releases = '$projectUrl/releases';
 const latestReleaseUrl = '$_releases/latest';
-const fallbackAppInfo = (version: '1.1.2', build: 11, arm64: false);
+const fallbackAppInfo = (version: '1.1.2', build: 12, arm64: false);
 final _version = RegExp(
   r'^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$',
 );

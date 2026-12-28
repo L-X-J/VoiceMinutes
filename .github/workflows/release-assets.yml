@@ -103,7 +103,7 @@ jobs:
           mkdir dist guide
           base="VoiceMinutes-${TAG#v}"
           (cd signed && sha256sum -c SHA256SUMS)
-          cp "signed/$base.apk" "signed/$base-arm64.apk" dist/
+          cp "signed/$base.apk" "signed/$base-arm64.apk" "signed/$base.aab" dist/
           git archive "$SHA" -- docs assets tool/manual.py pubspec.yaml | tar -x -C guide
           python3 guide/tool/manual.py dist/VoiceMinutes-Guide.html
           git archive --format=zip --prefix=VoiceMinutes/ -o "dist/$base-source.zip" "$SHA"
@@ -146,5 +146,5 @@ jobs:
             .draft and .target_commitish==$sha and .tag_name==$tag and (.assets | length == 0)'
           gh release upload "$TAG" SHA256SUMS VoiceMinutes*
           gh api "$endpoint" | jq -r '.assets[] | (.digest | ltrimstr("sha256:"))+"  "+.name' > remote
-          test "$(wc -l < remote)" -eq 6
+          test "$(wc -l < remote)" -eq 7
           sha256sum -c remote
