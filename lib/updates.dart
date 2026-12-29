@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show appBuildName, appBuildNumber;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -15,7 +16,11 @@ const developerUrl = 'https://github.com/L-X-J';
 const projectUrl = 'https://github.com/$_repo';
 const _releases = '$projectUrl/releases';
 const latestReleaseUrl = '$_releases/latest';
-const fallbackAppInfo = (version: '1.1.2', build: 12, arm64: false);
+final fallbackAppInfo = (
+  version: appBuildName ?? '0.0.0',
+  build: int.tryParse(appBuildNumber ?? '') ?? 0,
+  arm64: false,
+);
 final _version = RegExp(
   r'^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$',
 );

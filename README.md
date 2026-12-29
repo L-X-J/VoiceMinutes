@@ -59,7 +59,7 @@ Android、iOS 和 Web 从同一份 Flutter 工程启动。网页版现已上线�
 - **浏览会议**。在桌面浏览器拖入文件，拖动分隔条或折叠会议库，点击逐字稿中的发言回听原话。窄窗口自动改为双栏或单页。首次使用可用五场合成示例体验。
 - **本机运行**。安装 Flutter 3.50.3 和 Node.js 24，在根目录运行下列命令，访问 <http://127.0.0.1:8788>。只调试 Flutter 界面也可以用 `flutter run -d chrome`，此时没有 Pages 代理。
 - **隐私与迁移**。浏览器会议保存在同源 IndexedDB，文本加密，录音默认加密。API Key 只在当前页面内存中。旧站数据原样保留，切换域名、换浏览器或清理数据前请验证加密备份。关闭页面可能中断任务。详见[数据迁移](docs/data-migration.md)与[云端请求边界](docs/web-ai.md)。
-- **发布**。[Actions](https://github.com/L-X-J/VoiceMinutes/actions/workflows/cloudflare-pages.yml) 从 Release 提交构建 Flutter Web，并将 `build/web/` 与根目录 Functions 部署到 [生产域名](https://voiceminutes.icxl.net)。[首次配置和人工发布](docs/web-deployment.md)需要项目权限。
+- **发布**。推送到 `main` 并修改 `pubspec.yaml` 的版本名或构建号时，[Android + Cloudflare Pages](https://github.com/L-X-J/VoiceMinutes/actions/workflows/android-release.yml) 同时构建签名 Android 包和 Flutter Web。检查通过后将 Web 与 Functions 部署到[生产域名](https://voiceminutes.icxl.net)。详见[配置和手动发布](docs/web-deployment.md)。
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -157,7 +157,9 @@ export ANDROID_HOME=/path/to/android-sdk
 bash tool/release.sh
 ```
 
-脚本输出通用 APK、ARM64 APK、AAB 和校验和。常规 Android CI 只测试和构建调试包。通过 [Android signed release](https://github.com/L-X-J/VoiceMinutes/actions/workflows/android-release.yml) 选择 `main` 并点 Run workflow 可手动打包。该任务从 `android-release` 环境读取 `VM_KEYSTORE_BASE64` 和 `VM_KEYSTORE_PASSWORD`，核对原始发行证书后构建。将该环境的部署分支限制为 `main`，仅在审核过的代码上运行。签名产物保存在 Actions 的 `VoiceMinutes-signed` 中 7 天，不自动发布 Release。详见[签名和验收步骤](docs/android-distribution.md)。Android 商店上架还需发行方完成政策审核、隐私披露、设备兼容性和真实计费验证。
+本机脚本和 [Android + Cloudflare Pages](https://github.com/L-X-J/VoiceMinutes/actions/workflows/android-release.yml) 都会生成通用 APK、ARM64 APK、Google Play AAB 和校验和。把 `pubspec.yaml` 的 `version` 从 `1.1.2+12` 改为 `1.1.2+13` 并推送到原仓库 `main` 就会触发正式构建。应用从 Flutter 读取版本信息，无需再同步修改 Dart 代码。版本未变时跳过打包和部署。
+
+签名包保存在同一次运行的 `VoiceMinutes-signed` 中 7 天。PR 和手动 `checks` 只做检查和调试构建。手动 `release` 会重新打包并部署 Pages。GitHub Release 和 Google Play 仍由发行者手动发布。详见[签名和验收步骤](docs/android-distribution.md)。Android 商店上架还需发行方完成政策审核、隐私披露、设备兼容性和真实计费验证。
 
 ## 许可
 

@@ -6,12 +6,8 @@ on:
         description: Numeric ID of the existing draft pointing at a full main commit SHA
         required: true
         type: string
-      android_run:
-        description: Signed Android workflow run ID
-        required: true
-        type: string
-      pages_run:
-        description: Pages main build run ID (push or manual)
+      build_run:
+        description: Android + Cloudflare Pages release run ID on main
         required: true
         type: string
       defer_ios:
@@ -41,40 +37,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ inputs.release_id }}
-          ANDROID_RUN: ${{ inputs.android_run }}
-          PAGES_RUN: ${{ inputs.pages_run }}
+          BUILD_RUN: ${{ inputs.build_run }}
           DEFER_IOS: ${{ inputs.defer_ios }}
         run: |
           set -euo pipefail
-          for number in "$RELEASE_ID" "$ANDROID_RUN" "$PAGES_RUN"; do
+          for number in "$RELEASE_ID" "$BUILD_RUN"; do
             [[ "$number" =~ ^[0-9]+$ ]]
           done
           repo="repos/$GITHUB_REPOSITORY"
-          sha=$(gh api "$repo/actions/runs/$ANDROID_RUN" --jq '.head_sha')
+          sha=$(gh api "$repo/actions/runs/$BUILD_RUN" | jq -er '
+            select((.event=="push" or .event=="workflow_dispatch")
+              and .head_branch=="main" and .path==".github/workflows/android-release.yml"
+              and .conclusion=="success") | .head_sha')
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$sha" HEAD
           manifest=$(git show "$sha:pubspec.yaml" | awk '/^version:/ {print $2}')
           [[ "$manifest" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]
-          check_run() {
-            gh api "$repo/actions/runs/$1" | jq -e --arg sha "$sha" --arg path ".github/workflows/$2.yml" '
-              (.event=="workflow_dispatch" or (.event=="push" and $path==".github/workflows/cloudflare-pages.yml"))
-              and .head_branch=="main" and .head_sha==$sha
-              and .path==$path and .conclusion=="success"'
-          }
-          check_run "$ANDROID_RUN" android-release
-          check_run "$PAGES_RUN" cloudflare-pages
-          gh api "$repo/actions/runs/$ANDROID_RUN/jobs" | jq -e '
-            [.jobs[] | select(.conclusion=="success") | .name] | contains(["sign","upgrade"])'
-          # Only the main push also exercises the separate Wasm build.
-          runs() {
-            gh api "$repo/actions/workflows/$1.yml/runs?branch=main&head_sha=$sha" |
-              jq --arg sha "$sha" '[.workflow_runs[] | select(
-                (.event=="push" or .event=="workflow_dispatch") and .head_sha==$sha
-                and .head_branch=="main")]'
-          }
-          runs check | jq -e 'any(.[]; .conclusion=="success")'
-          runs cloudflare-pages | jq -e 'any(.[]; .event=="push" and .conclusion=="success")'
-          ios=$(runs ios)
+          # A skipped push, PR check or access preflight cannot supply release assets.
+          gh api "$repo/actions/runs/$BUILD_RUN/jobs" | jq -e '
+            [.jobs[] | select(.conclusion=="success") | .name] as $passed |
+            (["test","sign","upgrade","wasm","web","deploy"] - $passed) == []'
+          ios=$(gh api "$repo/actions/workflows/ios.yml/runs?branch=main&head_sha=$sha" |
+            jq --arg sha "$sha" '[.workflow_runs[] | select(
+              (.event=="push" or .event=="workflow_dispatch") and .head_sha==$sha
+              and .head_branch=="main")]')
           if ! jq -e 'any(.[]; .conclusion=="success")' <<< "$ios"; then
             [[ "$manifest" == "1.1.2+11" && "$DEFER_IOS" == true ]]
             # Do not override a reported compilation or identity check failure.
@@ -86,8 +72,8 @@ jobs:
             echo "::warning::iOS simulator validation deferred for $manifest (run $run)"
             echo "iOS simulator validation deferred for $manifest (run $run)." >> "$GITHUB_STEP_SUMMARY"
           fi
-          gh run download "$ANDROID_RUN" -n VoiceMinutes-signed -D signed
-          gh run download "$PAGES_RUN" -n "VoiceMinutes-web-$sha" -D static
+          gh run download "$BUILD_RUN" -n VoiceMinutes-signed -D signed
+          gh run download "$BUILD_RUN" -n "VoiceMinutes-web-$sha" -D static
           echo "commit=$sha" >> "$GITHUB_OUTPUT"
           echo "tag=v${manifest%+*}" >> "$GITHUB_OUTPUT"
           echo "build=${manifest#*+}" >> "$GITHUB_OUTPUT"
