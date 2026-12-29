@@ -24,6 +24,16 @@ GitHub Actions 使用 `python3 tool/prepare_offline_asr.py --ios --stage build/a
 
 ## 真机与发布
 
+### Xcode Cloud 与 TestFlight
+
+在 Xcode 打开 `ios/Runner.xcworkspace`，为声笺选择 `Runner` 方案和 iOS Archive 操作，分发方式选 TestFlight 与 App Store。仅监听 `main` 分支根目录的 `pubspec.yaml`。文件筛选也会匹配依赖和注释变化。GitHub 上的 iOS 模拟器检查独立运行。
+
+[克隆后脚本](../ios/ci_scripts/ci_post_clone.sh)按 `.fvmrc` 安装 Flutter，按锁文件恢复依赖，准备 iOS 版 ONNX Runtime 和本地 Swift 包。脚本只生成配置，归档与签名由 Xcode Cloud 执行。主应用和实时活动扩展共用云端团队及构建号。版本名仍取自 `pubspec.yaml`，构建号取自 `CI_BUILD_NUMBER`，不回写仓库。若手动上传过更高的构建号，先在 App Store Connect 的 Xcode Cloud 设置中调整下一构建号，避免重复。
+
+上传后在 TestFlight 核对版本和处理状态。向测试组分发、填写出口合规信息和提交 App Store 审核均由发行者另行确认。
+
+### 本机签名与验收
+
 1. 在 Xcode 的 **Runner → Signing & Capabilities** 中选择有权签名此 Bundle ID 的 Apple Developer 团队。保留自动签名、应用专用钥匙串访问组和 Background Modes 中的 Audio 与 Background processing 选项。
    为 `OfflineModelWidget` 目标使用同一团队，核对 `net.icxl.app.voiceminutes.OfflineModelWidget` 的签名和嵌入。后台传输由 URLSession 管理。iOS 16.1 起按系统授权显示实时活动，低版本或关闭实时活动时仍可在应用内查看。真机需分别验证锁屏、灵动岛、点击返回和禁用后的下载。手动强退可能终止传输，重开应用后核对进度。
 2. 在设备上启用开发者模式，选择已连接的设备并运行。要发布时，确认构建号递增，使用 **Product → Archive** 或 `flutter build ipa --release`，在 Organizer 中验证签名、描述文件与隐私报告。
